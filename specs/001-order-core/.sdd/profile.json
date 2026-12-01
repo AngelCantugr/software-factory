@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "The order core defines the interfaces every later station depends on, so it earns spec-kit's separate tasks stage and converge coverage check.",
+  "explored_from": null
+}
