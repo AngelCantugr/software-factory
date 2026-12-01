@@ -238,8 +238,9 @@ each order's events are in order and never rewritten.
   with owner-only permissions, and MUST refuse symlinked paths with `UNSAFE_STORE_PATH`.
 - **FR-015**: Status and errors returned to callers MUST be fixed fields and reason codes; text
   from a runner MUST NOT be returned or stored.
-- **FR-016**: Sealing MUST scan every sealed text a runner will read: intent, brief, convention
-  text, recalled memories, launch description and the deliverable predicate's verify commands. It
+- **FR-016**: Sealing MUST scan every sealed text a runner will read: intent, brief, repo,
+  convention text, recalled memories, launch description and the deliverable predicate's verify
+  commands (repo added in plan review: a repo URL can embed a token). It
   MUST refuse with `SECRET_IN_BRIEF`, naming the field and line number (for a memory, its index and
   line, for example `memories[2]:5`) but never the value. At minimum it MUST catch:
 
