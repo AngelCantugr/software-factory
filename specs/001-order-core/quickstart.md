@@ -30,8 +30,8 @@ Expected: all tests pass, none skipped (constitution VII).
 | Tampering with the stored model refuses dispatch | US1 AC6 | `tests/integration/test_tamper.py` |
 | Dispatch refusal order, each approval-signal variant, model actor audited | FR-005, FR-019, FR-020 | `tests/unit/test_dispatch_checks.py` |
 | One launch per order under 100 concurrent dispatches; launch log joined to `dispatched` events by hash | SC-001, SC-002 | `tests/integration/test_dispatch_concurrency.py` |
-| Resolve found, not found, inconclusive; marker blocks resolve; late handle | FR-010, US3 | `tests/integration/test_resolve.py` |
-| Crash at each dispatch step recovers without relaunch | FR-021, SC-005 | `tests/integration/test_crash_points.py` |
+| Resolve found, not found, inconclusive; marker blocks resolve; in-process launch error then resolve reaches `running`/`failed`; late handle | FR-010, US3 | `tests/integration/test_resolve.py` |
+| Crash at each dispatch step recovers without relaunch; recovered `dispatched` event passes the SC-002 join | FR-021, SC-005 | `tests/integration/test_crash_points.py` |
 | Runner exception text never stored or returned | FR-015 | `tests/integration/test_runner_text.py` |
 | Only dispatch accepts an approval | FR-009 | `tests/contract/test_approval_surface.py` |
 | Order book listing, filters, cancel, every refusal leaves state unchanged | FR-013, FR-017, SC-004 | `tests/unit/test_order_book.py`, `tests/integration/test_refusal_sweep.py` |

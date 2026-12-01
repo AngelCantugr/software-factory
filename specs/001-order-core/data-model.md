@@ -45,9 +45,10 @@ deliverable_predicate), `INVALID_FIELD`, `UNKNOWN_RUNNER`, `SECRET_IN_BRIEF`.
 | `created_at`, `updated_at` | UTC timestamps | ISO 8601, from the injectable clock |
 | `draft` | object or null | the draft fields before seal; cleared at seal |
 | `approval` | object or null | written once by dispatch: `source` (`operator_signal`), `request_hash`, `at` |
-| `launch_attempt` | object or null | in-flight marker `{pid, started_at}` set at the `launching` commit, cleared when a handle is stored |
+| `launch_attempt` | object or null | in-flight marker `{pid, process_token, started_at}` set at the `launching` commit, cleared when `launch` returns (handle or exception) |
 | `response` | object or null | written once when a handle arrives: `handle`, `launched_at` |
 | `reason` | string or null | reason code of the last failure, for example `LAUNCH_NOT_FOUND` |
+| `last_commit` | object | `{type, actor, reason, from_status, to_status}` of the event this version belongs to; lets reconcile rebuild it exactly |
 
 ## Event (`events.jsonl`, one JSON object per line)
 
@@ -59,7 +60,8 @@ event belongs to, or the current version for a refusal), `type`, `from_status`, 
 Event types: `created`, `sealed`, `dispatched` (also carries `request_hash` and
 `approval_source`), `launched`, `launch_outcome_unknown`, `resolution_inconclusive`,
 `late_handle`, `cancelled`, `failed`, `dispatch_refused`. Exactly one event per `order.json`
-commit; refusals that write an event (`dispatch_refused`) do not change `order.json`.
+commit (`launch_outcome_unknown` and `late_handle` are commits without a status change).
+`resolution_inconclusive` and `dispatch_refused` are event-only and do not change `order.json`.
 
 ## Lifecycle and actors
 

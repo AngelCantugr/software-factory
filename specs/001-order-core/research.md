@@ -55,13 +55,18 @@ constitution principle it follows. Revised after the three-agent plan review (ro
 
 ## R4. Events follow the commit; reconcile
 
-- **Decision**: exactly one event per commit. Every `order.json` replace increments `version`, and
-  the event written for it carries that `version`. A transition replaces `order.json` first, then
+- **Decision**: exactly one event per commit. Every `order.json` replace increments `version` and
+  writes, in the same replace, `last_commit: {type, actor, reason, from_status, to_status}`
+  describing the event that belongs to it; the event carries that `version`. Events that change
+  state without a status change (`launch_outcome_unknown`, which clears the marker; `late_handle`,
+  which stores a response) are commits too. `resolution_inconclusive` and `dispatch_refused`
+  change nothing in `order.json`, so they are event-only and carry the current version. A transition replaces `order.json` first, then
   appends its event, both under the order lock.
 - **Reconcile** runs only inside mutating operations, under the lock, after the lock is taken: if
   `order.json.version` is greater than the last event's `version`, it appends the one missing event,
-  rebuilt from the recorded transition with its original type and actor (from the transition
-  table) and `recovered: true`. Read operations (`get_order`, `get_events`, `list_orders`) never
+  rebuilt exactly from `order.json.last_commit` (original type, actor and reason) with
+  `recovered: true`. A recovered `dispatched` event takes `request_hash` and
+  `approval_source` from `order.json.approval`, so it satisfies the same SC-002 join. Read operations (`get_order`, `get_events`, `list_orders`) never
   write.
 - **Torn last line**: a final line without a terminating newline is a crash during append. Readers
   ignore it; the next append under the lock truncates it before writing. This is the only allowed
@@ -76,19 +81,27 @@ constitution principle it follows. Revised after the three-agent plan review (ro
 - **Decision**: under the order lock: reconcile; check actor, then FR-019 order; check the sealed
   `runner_id` is registered (`UNKNOWN_RUNNER`, before any commit, so no approval is consumed);
   recompute the hash; replace `order.json` with the approval, attempt consumed, status `launching`
-  and an in-flight marker `launch_attempt: {pid, started_at}`; append one `dispatched` event
+  and an in-flight marker `launch_attempt: {pid, process_token, started_at}` (the token is a random
+  value held in the dispatching process's memory, so a reused pid is not mistaken for it); append one `dispatched` event
   carrying `request_hash` and `approval_source`; release the lock; call `runner.launch` once; take
   the lock again and:
-  - status still `launching` and no handle stored → store the handle, clear the marker, move to
-    `running`, append `launched`;
-  - status still `launching` and the same handle already stored (resolve got there first) → do
-    nothing;
-  - status no longer `launching` (for example `failed` or `cancelled`) → store the handle in
-    `response` without a transition and append `late_handle` (actor `core`). Never relaunch.
-  - `launch` raised anything → keep `launching`, clear nothing, append `launch_outcome_unknown`.
-- **Resolve and the marker**: `resolve` returns inconclusive (stays `launching`, appends
-  `resolution_inconclusive`) while the marker's process is alive or the marker is younger than a
-  grace period (default 60 seconds, injectable). Only past that does it call `lookup`.
+  - status still `launching` → store the handle, clear the marker, move to `running`, append
+    `launched`;
+  - status `running` with the same handle already stored (resolve found it first) → clear the
+    marker if present; no event;
+  - otherwise (status not `launching`, and the stored response is absent or differs, for example
+    after `failed` or `cancelled`) → store the handle in `response` without a transition and
+    append `late_handle` (actor `core`). Never relaunch.
+  - `launch` raised anything → keep `launching`, clear the marker, and append
+    `launch_outcome_unknown` in the same commit, so `resolve` may call `lookup` from then on.
+- **Resolve and the marker**: the marker exists only while a `launch` call may still be running;
+  it is cleared whenever `launch` returns, with a handle or an exception. While a marker is present,
+  `resolve` returns inconclusive (stays `launching`, appends `resolution_inconclusive`) if the
+  marker's process is alive or the marker is younger than a grace period (default 60 seconds,
+  injectable). A dead pid with a young marker still waits out the grace period; because pids are
+  reused, the grace period is the real bound. Crash tests pass `launch_grace=0`. A marker whose process is dead and older than the grace period was left by a
+  dispatcher that crashed mid-call (FR-021 crash points 2 and 3), and `resolve` calls `lookup`.
+  With no marker, `resolve` calls `lookup` directly.
 - **Crash points (FR-021)**: before the first replace (still `sealed`, nothing consumed); after it
   but before the runner call (`launching`, marker's process dead, resolved by lookup); after the
   runner call but before the handle is stored (same).
@@ -101,10 +114,12 @@ constitution principle it follows. Revised after the three-agent plan review (ro
 ## R6. Runner interface, exception mapping and the fake
 
 - **Decision**: a `Runner` protocol with `launch(order_id, launch_description) -> handle` and
-  `lookup(order_id) -> handle | None`. The core catches every exception from `launch` and treats it
-  as an unknown outcome, and every exception from `lookup` as an inconclusive lookup. The caught
-  exception is dropped: its text is not stored, logged into events, or chained (`raise ... from
-  None`) into any `FactoryError`.
+  `lookup(order_id) -> handle | None`. The core catches `Exception` (not `BaseException`, so
+  `KeyboardInterrupt` and `SystemExit` still propagate) from `launch` as an unknown outcome and from
+  `lookup` as an inconclusive lookup. Inside the `except` block it records only the outcome; any
+  `FactoryError` is raised after the block ends, so the runner's exception is reachable through
+  neither `__cause__` nor `__context__`. Tests assert the marker string is absent from the store,
+  the error, and both chain attributes.
 - **Fake runner**: test support in `tests/fakes/runner.py`. It appends each call as a JSON line to a
   log file under the test's temporary directory (so counts survive a crashed child process), can
   be set to raise an arbitrary exception carrying a marker string, to block until released, or to
@@ -144,12 +159,15 @@ constitution principle it follows. Revised after the three-agent plan review (ro
 
 ## R10. Crash injection and the entry-point detector
 
-- **Decision**: crash tests run the core in a child process (`multiprocessing` with `spawn`)
-  where the test monkeypatches the store's replace or append function, or uses the fake runner's
-  exit switch, to call `os._exit` at the chosen point. The parent then opens the store, runs
+- **Decision**: crash tests run the core in a child process (`multiprocessing` with `spawn`).
+  The child's target is a module-level helper in `tests/` that installs the patch itself (a
+  parent's monkeypatch does not reach a spawned child), replacing the store's replace or append
+  function, or setting the fake runner's exit switch, to call `os._exit` at the chosen point,
+  and only then builds `OrderCore`. The parent then opens the store, runs
   `resolve` and checks the fake's durable log. No crash hook exists in production code.
 - **Entry points**: a detector function `find_entry_points(project_dir)` reports
   `[project.scripts]`, `[project.gui-scripts]`, `[project.entry-points]`, any `__main__.py`, and
-  imports of known server or MCP modules. It is tested first against synthetic bad trees (real
+  imports of known server or MCP modules, found by parsing each module's import statements with
+  `ast` (so the detector's own list of module names, held as strings, never matches itself). It is tested first against synthetic bad trees (real
   RED), then run against the repository.
 - **Rationale**: review findings that these tests were otherwise unwritable or vacuous.
