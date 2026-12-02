@@ -1526,6 +1526,24 @@
       "expected_files": [
         "tests/integration/test_runner_text.py"
       ]
+    },
+    "T193": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
+    },
+    "T194": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
     }
   }
 }

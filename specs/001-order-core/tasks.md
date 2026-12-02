@@ -565,30 +565,32 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 
 ### Reads and listing
 
-- [ ] T143 [RED] Write failing test: get_order returns only fixed fields (id, repo, status,
+- [x] T143 [RED] Write failing test: get_order returns only fixed fields (id, repo, status,
       timestamps, reason) and an unknown id raises ORDER_NOT_FOUND —
       tests/unit/test_order_book.py::test_get_order_fixed_fields (FR-015, FR-013)
-- [ ] T144 [GREEN] Implement: get_order — src/software_factory/core.py (FR-015, FR-013)
+- [x] T144 [GREEN] Implement: get_order — src/software_factory/core.py (FR-015, FR-013)
       (pairs: T143)
-- [ ] T145 [RED] Write failing test: get_events returns an order's events in seq order, unchanged by
+- [x] T145 [RED] Write failing test: get_events returns an order's events in seq order, unchanged by
       later transitions — tests/unit/test_order_book.py::test_get_events_ordered_and_append_only
       (FR-012)
-- [ ] T146 [GREEN] Implement: get_events — src/software_factory/core.py (FR-012) (pairs: T145)
-- [ ] T147 [RED] Write failing test: orders for repos A and B list with id, repo, status and
+- [x] T146 [GREEN] Implement: get_events — src/software_factory/core.py (FR-012) (pairs: T145)
+- [x] T147 [RED] Write failing test: orders for repos A and B list with id, repo, status and
       updated_at, filtered by status running and by repo A —
       tests/unit/test_order_book.py::test_list_across_repos_with_filters (FR-013, US4)
-- [ ] T148 [GREEN] Implement: list_orders with status and repo filters —
+- [x] T148 [GREEN] Implement: list_orders with status and repo filters —
       src/software_factory/core.py (FR-013, US4) (pairs: T147)
-- [ ] T149 [RED] Write failing test: a repo with no orders returns an empty list, an unknown status
+- [x] T149 [RED] Write failing test: a repo with no orders returns an empty list, an unknown status
       raises INVALID_FILTER, and incomplete directories are not listed —
       tests/unit/test_order_book.py::test_list_edge_cases (FR-013)
-- [ ] T150 [GREEN] Implement: empty and invalid filter handling — src/software_factory/core.py
+- [x] T150 [GREEN] Implement: empty and invalid filter handling — src/software_factory/core.py
       (FR-013) (pairs: T149)
-- [ ] T151 [RED] Write failing test: get_order, get_events and list_orders each raise INVALID_ACTOR
+- [x] T151 [RED] Write failing test: get_order, get_events and list_orders each raise INVALID_ACTOR
       for a missing or unknown actor and accept model, operator and core —
       tests/unit/test_order_book.py::test_reads_check_actor (FR-020)
-- [ ] T152 [GREEN] Implement: actor check on read operations — src/software_factory/core.py (FR-020)
+- [x] T152 [GREEN] Implement: actor check on read operations — src/software_factory/core.py (FR-020)
       (pairs: T151)
+- [ ] T193 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: get_events on an unknown order id raises ORDER_NOT_FOUND, and the three read operations leave the whole store tree byte-identical even when the order has an unlogged commit that a mutating call would reconcile — tests/unit/test_order_book.py::test_get_events_unknown_id_and_reads_never_write (FR-012, FR-013) (from: T146)
+- [ ] T194 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: list_orders skips an order that vanishes between listing and read but does not swallow any other error from reading an order — tests/unit/test_order_book.py::test_list_skips_only_vanished_orders (FR-012, FR-013) (from: T150)
 
 ### Cancel
 

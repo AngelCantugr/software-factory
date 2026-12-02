@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.hashing import check_sealed_values, request_hash
-from software_factory.lifecycle import check_actor, transition
+from software_factory.lifecycle import TRANSITIONS, check_actor, transition
 from software_factory.secrets_scan import scan_secrets
 from software_factory.store import Store
 
@@ -86,6 +86,10 @@ def _scan_draft(draft: dict) -> None:
 
 
 _MAX_ID_ATTEMPTS = 8
+
+# The fixed fields reads return (FR-015); nothing approval-, hash- or runner-derived.
+_SUMMARY_FIELDS = ("order_id", "repo", "status", "created_at", "updated_at", "reason")
+_LIST_FIELDS = ("order_id", "repo", "status", "updated_at")
 
 # Tokens of launches in flight in this process; a marker's token must be here to count as live.
 _LIVE_TOKENS: set[str] = set()
@@ -294,13 +298,36 @@ class OrderCore:
             return self._commit_resolution(order_id, order, "running", handle)
 
     def get_order(self, actor, order_id):
-        return None
+        """The fixed-field summary of one order; read-only, never reconciles (FR-015, FR-013)."""
+        check_actor("get_order", actor)
+        order = self._store.read_order(order_id)
+        return {name: order.get(name) for name in _SUMMARY_FIELDS}
 
     def get_events(self, actor, order_id):
-        return None
+        """The order's events in seq order; read-only (FR-012)."""
+        check_actor("get_events", actor)
+        self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, not an empty list
+        return self._store.read_events(order_id)
 
     def list_orders(self, actor, repo=None, status=None):
-        return None
+        """List `{order_id, repo, status, updated_at}` for complete orders; read-only (FR-013)."""
+        check_actor("list_orders", actor)
+        if status is not None and (not isinstance(status, str) or status not in TRANSITIONS):
+            raise FactoryError(ReasonCode.INVALID_FILTER, field="status")
+        listed = []
+        for order_id in self._store.list_order_ids():
+            try:
+                order = self._store.read_order(order_id)
+            except FactoryError as refusal:
+                if refusal.code != ReasonCode.ORDER_NOT_FOUND:
+                    raise
+                continue  # vanished between the listing and the read
+            if repo is not None and order.get("repo") != repo:
+                continue
+            if status is not None and order.get("status") != status:
+                continue
+            listed.append({name: order.get(name) for name in _LIST_FIELDS})
+        return listed
 
     def _launch_in_flight(self, marker):
         """True while a marker may belong to a launch that is still running or too young to doubt."""
