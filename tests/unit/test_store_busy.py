@@ -38,3 +38,10 @@ def test_non_positive_wait_refused(store_root, wait):
         SqliteStore(store_root, wait_seconds=wait)
     assert caught.value.code == ReasonCode.INVALID_FIELD
     assert not store_root.exists() or not (store_root / "factory.db").exists()
+
+
+@pytest.mark.parametrize("wait", [float("nan"), float("inf")])
+def test_non_finite_wait_refused(store_root, wait):
+    with pytest.raises(FactoryError) as caught:
+        SqliteStore(store_root, wait_seconds=wait)
+    assert caught.value.code == ReasonCode.INVALID_FIELD

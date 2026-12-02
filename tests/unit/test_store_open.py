@@ -237,3 +237,17 @@ def test_header_current_without_connecting(store_root):
             header = fh.read(100)
         assert struct.unpack(">I", header[60:64])[0] == 1
         assert struct.unpack(">I", header[68:72])[0] == APPLICATION_ID
+
+
+def test_foreign_wal_file_is_refused_untouched(store_root):
+    """SC-008: a foreign database with no ids but a schema is refused before SQLite opens it."""
+    make_db(store_root, tables=True, wal=True)
+    keeper = sqlite3.connect(store_root / DB, isolation_level=None)
+    keeper.execute("INSERT INTO t VALUES (1)")  # leaves frames in the -wal
+    keeper.execute("PRAGMA wal_autocheckpoint = 0")
+    before = snapshot(store_root)
+    keeper_wal = (store_root / "factory.db-wal").stat().st_size
+    refused(ReasonCode.STORE_CORRUPT, store_root)
+    assert snapshot(store_root) == before
+    assert (store_root / "factory.db-wal").stat().st_size == keeper_wal
+    keeper.close()

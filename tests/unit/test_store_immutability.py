@@ -134,3 +134,33 @@ def test_read_request_tampered_body_refused(store, store_root, body):
     seal(store)
     set_request_body(store_root, ORDER_A, body)
     refused_by_store(ReasonCode.HASH_MISMATCH, lambda: store.read_request(ORDER_A))
+
+
+def test_sealed_request_survives_status_regression(store, store_root):
+    seal(store)
+    sealed = store.read_order(ORDER_A)
+    with raw(store_root) as conn:
+        with pytest.raises(sqlite3.IntegrityError, match="STORE_IMMUTABLE"):
+            conn.execute("UPDATE orders SET status='draft', version=version+1 WHERE order_id=?", (ORDER_A,))
+    refused_by_store(
+        ReasonCode.STORE_IMMUTABLE,
+        lambda: store.commit(ORDER_A, {**sealed, "status": "draft"}, event("draft_updated", "sealed", "draft"), sealed["version"]),
+    )
+    assert store.read_order(ORDER_A) == sealed
+
+
+def test_a_dispatched_event_consumes_approval_and_attempt_once(store):
+    seal(store)
+    sealed = store.read_order(ORDER_A)
+    dispatched = event("dispatched", "sealed", "launching", request_hash=HASH, approval_source="operator_signal")
+    refused_by_store(  # no approval and no marker: nothing would be consumed
+        ReasonCode.STORE_IMMUTABLE,
+        lambda: store.commit(ORDER_A, {**sealed, "status": "launching"}, dispatched, sealed["version"]),
+    )
+    refused_by_store(ReasonCode.STORE_IMMUTABLE, lambda: store.append_event(ORDER_A, dispatched, sealed["version"]))
+    launching = dispatch(store)
+    refused_by_store(  # a second dispatched event, even with the same rows
+        ReasonCode.ALREADY_DISPATCHED,
+        lambda: store.commit(ORDER_A, {**launching, "launch_attempt": None}, dispatched, launching["version"]),
+    )
+    assert [e["type"] for e in store.read_events(ORDER_A)].count("dispatched") == 1

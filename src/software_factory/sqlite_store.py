@@ -9,6 +9,7 @@ FR-006).
 
 import errno
 import json
+import math
 import os
 import re
 import sqlite3
@@ -159,6 +160,12 @@ def _schema() -> list[str]:
             immutable,
         ),
         (
+            "orders_no_unseal",
+            "BEFORE UPDATE ON orders",
+            "NEW.status = 'draft' AND OLD.status != 'draft'",
+            immutable,
+        ),
+        (
             "orders_version_steps",
             "BEFORE UPDATE ON orders",
             "NEW.version != OLD.version + 1 OR NEW.order_id != OLD.order_id",
@@ -169,6 +176,16 @@ def _schema() -> list[str]:
         clause = f"WHEN {when} " if when else ""
         statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {body} END")
     return statements
+
+
+def _loads(text):
+    """Decode a stored JSON column; a body that is not JSON means the file was tampered with."""
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise FactoryError(ReasonCode.STORE_CORRUPT) from exc
 
 
 def _refused(code: ReasonCode, **kwargs) -> FactoryError:
@@ -215,6 +232,7 @@ class SqliteStore:
         if (
             isinstance(wait_seconds, bool)
             or not isinstance(wait_seconds, int | float)
+            or not math.isfinite(wait_seconds)
             or wait_seconds <= 0
         ):
             raise FactoryError(ReasonCode.INVALID_FIELD, field="wait_seconds")
@@ -293,7 +311,7 @@ class SqliteStore:
             # A non-empty journal may be hot: SQLite rolls it back on connect, and until then the
             # header can be unwritten. The decision is made after connecting (R3 step 4).
             if st.st_size > 0 and not self._journal_pending():
-                self._check_header(os.pread(fd, 100, 0))
+                self._check_header(os.pread(fd, 105, 0))
             return (st.st_dev, st.st_ino)
         finally:
             os.close(fd)
@@ -316,12 +334,16 @@ class SqliteStore:
 
     @staticmethod
     def _check_header(header: bytes) -> None:
-        if len(header) < 100 or header[:16] != _MAGIC:
+        if len(header) < 105 or header[:16] != _MAGIC:
             raise _refused(ReasonCode.STORE_CORRUPT)
         user_version = struct.unpack(">I", header[60:64])[0]
         application_id = struct.unpack(">I", header[68:72])[0]
         if application_id == 0 and user_version == 0:
-            return  # an empty database a hot journal rolled back to; decided after connecting
+            # Empty only if page 1 holds no schema (zero cells); any other file with no ids is
+            # foreign and must be refused before SQLite touches it (SC-008).
+            if struct.unpack(">H", header[103:105])[0] != 0:
+                raise _refused(ReasonCode.STORE_CORRUPT)
+            return
         if application_id != APPLICATION_ID:
             raise _refused(ReasonCode.STORE_CORRUPT)
         if user_version > SCHEMA_VERSION:
@@ -542,13 +564,13 @@ class SqliteStore:
             "version": row[3],
             "created_at": row[4],
             "updated_at": row[5],
-            "draft": json.loads(row[6]) if row[6] is not None else None,
+            "draft": _loads(row[6]),
             "approval": (
                 {"source": approval[0], "request_hash": approval[1], "at": approval[2]}
                 if approval
                 else None
             ),
-            "launch_attempt": json.loads(attempt[0]) if attempt and attempt[0] is not None else None,
+            "launch_attempt": _loads(attempt[0]) if attempt else None,
             "response": {"handle": response[0], "launched_at": response[1]} if response else None,
             "reason": row[7],
         }
@@ -729,6 +751,13 @@ class SqliteStore:
 
     @staticmethod
     def _write_side_tables(conn, order_id, stored, record, event) -> None:
+        has_attempt = conn.execute("SELECT 1 FROM attempts WHERE order_id = ?", (order_id,)).fetchone()
+        if event["type"] == "dispatched":
+            # A dispatch consumes the approval and the attempt in this very commit, once.
+            if stored["approval"] is not None or has_attempt:
+                raise FactoryError(ReasonCode.ALREADY_DISPATCHED)
+            if record.get("approval") is None or record.get("launch_attempt") is None:
+                raise FactoryError(ReasonCode.STORE_IMMUTABLE)
         approval = record.get("approval")
         if approval is not None:
             current = stored["approval"]
@@ -777,6 +806,8 @@ class SqliteStore:
 
     def append_event(self, order_id, event, expected_version=None):
         self._check_id(order_id)
+        if event.get("type") == "dispatched":
+            raise FactoryError(ReasonCode.STORE_IMMUTABLE)  # only a dispatch commit may log one
         with self._write("append_event") as conn:
             version = self._load_version(conn, order_id)
             if expected_version is not None and version != expected_version:
