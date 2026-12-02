@@ -5,6 +5,8 @@ implement. Any other name (``lock``, ``reconcile``, a private helper) fails the 
 that still reaches around the seam cannot pass.
 """
 
+import re
+
 import pytest
 
 from software_factory.core import OrderCore
@@ -184,8 +186,8 @@ def test_file_store_and_recovery_code_removed():
         if path == me:
             continue
         text = path.read_text(encoding="utf-8")
-        assert "software_factory.store " not in text and "software_factory.store\n" not in text, (
-            f"{path.name} imports the removed file store"
+        assert not re.search(r"\bsoftware_factory(\.| import )store\b", text), (
+            f"{path.name} names the removed file store"
         )
-        assert "from software_factory.store import" not in text, path.name
         assert ".reconcile(" not in text and "last_commit" not in text, path.name
+        assert "write_request" not in text, path.name
