@@ -258,26 +258,28 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 
 ### Create and draft
 
-- [ ] T059 [RED] Write failing test: OrderCore(store_root, runners, clock=, ids=) `create_order`
+- [x] T059 [RED] Write failing test: OrderCore(store_root, runners, clock=, ids=) `create_order`
       returns an ord_ id, status draft, with one created event whose actor is the caller's —
       tests/unit/test_create.py::test_create_order_draft_and_created_event (FR-001, FR-012, FR-020)
-- [ ] T060 [GREEN] Implement: OrderCore construction and create_order — src/software_factory/core.py
+- [x] T060 [GREEN] Implement: OrderCore construction and create_order — src/software_factory/core.py
       (FR-001, FR-012, FR-020) (pairs: T059)
-- [ ] T061 [RED] Write failing test: create_order and update_draft refuse a field name outside
+- [x] T061 [RED] Write failing test: create_order and update_draft refuse a field name outside
       FR-001 (including approval) with INVALID_FIELD and write nothing —
       tests/unit/test_create.py::test_unknown_draft_field_refused (FR-001, FR-009)
-- [ ] T062 [GREEN] Implement: FR-001 field allow-list — src/software_factory/core.py (FR-001,
+- [x] T062 [GREEN] Implement: FR-001 field allow-list — src/software_factory/core.py (FR-001,
       FR-009) (pairs: T061)
-- [ ] T063 [RED] Write failing test: create_order and update_draft refuse a missing actor or actor
+- [x] T063 [RED] Write failing test: create_order and update_draft refuse a missing actor or actor
       core with INVALID_ACTOR — tests/unit/test_create.py::test_draft_operations_check_actor
       (FR-020)
-- [ ] T064 [GREEN] Implement: actor check on draft operations — src/software_factory/core.py
+- [x] T064 [GREEN] Implement: actor check on draft operations — src/software_factory/core.py
       (FR-020) (pairs: T063)
-- [ ] T065 [RED] Write failing test: update_draft changes a draft's fields, and on any non-draft
+- [x] T065 [RED] Write failing test: update_draft changes a draft's fields, and on any non-draft
       order is refused with ORDER_SEALED with the stored order unchanged —
       tests/unit/test_create.py::test_update_draft_and_sealed_refused (FR-004)
-- [ ] T066 [GREEN] Implement: update_draft with the sealed-field refusal —
+- [x] T066 [GREEN] Implement: update_draft with the sealed-field refusal —
       src/software_factory/core.py (FR-004) (pairs: T065)
+- [ ] T175 [RED] Write failing test: if create_order is interrupted after the order directory is created but before its created event is appended (Store.commit or Store.append_event raising), the stored order can be completed by Store.reconcile, which yields exactly one created event (actor and draft status intact) and an order that carries its order_id and last_commit — tests/unit/test_create.py::test_create_order_interrupted_is_recoverable (FR-012, FR-014) (from: T060)
+- [ ] T176 [GREEN] Implement: create_order writes its order_id and last_commit into the record it creates, so every interruption leaves an order that reconcile can finish — src/software_factory/core.py (FR-012, FR-014) (from: T060) (pairs: T175)
 
 ### Seal
 

@@ -1365,6 +1365,24 @@
         "src/software_factory/store.py"
       ]
     },
+    "T175": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_create.py"
+      ]
+    },
+    "T176": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
     "T178": {
       "added_by": "add-task",
       "depends_on_packages": [
