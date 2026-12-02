@@ -1434,7 +1434,7 @@
         "."
       ],
       "expected_files": [
-        ".spec-kit-dev/implement/001-order-core/t182-expected.txt"
+        "tests/unit/test_fake_runner.py"
       ]
     }
   }
