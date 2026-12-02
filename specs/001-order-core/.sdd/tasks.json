@@ -1292,6 +1292,96 @@
       "expected_files": [
         "tests/unit/test_entry_points.py"
       ]
+    },
+    "T167": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_store_atomicity.py"
+      ]
+    },
+    "T168": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store.py"
+      ]
+    },
+    "T169": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store.py"
+      ]
+    },
+    "T170": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/store.py"
+      ]
+    },
+    "T171": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store.py"
+      ]
+    },
+    "T172": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/store.py"
+      ]
+    },
+    "T173": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store.py"
+      ]
+    },
+    "T174": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/store.py"
+      ]
+    },
+    "T178": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_store_atomicity.py"
+      ]
+    },
+    "T179": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/store.py"
+      ]
     }
   }
 }

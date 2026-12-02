@@ -116,92 +116,102 @@ at the chosen point (research R10).
 
 ### Path safety and creation
 
-- [ ] T020 [RED] Write failing test: order ids not matching ^ord_[0-9a-f]{16}$ (including ../x and
+- [x] T020 [RED] Write failing test: order ids not matching ^ord_[0-9a-f]{16}$ (including ../x and
       absolute paths) raise ORDER_NOT_FOUND before any file is touched —
       tests/unit/test_store.py::test_invalid_order_id_is_not_found (FR-014)
-- [ ] T021 [GREEN] Implement: order id validation — src/software_factory/store.py (FR-014)
+- [x] T021 [GREEN] Implement: order id validation — src/software_factory/store.py (FR-014)
       (pairs: T020)
-- [ ] T022 [RED] Write failing test: a generated id is ord_ plus 16 lowercase hex characters from
+- [x] T022 [RED] Write failing test: a generated id is ord_ plus 16 lowercase hex characters from
       the injected id source — tests/unit/test_store.py::test_generated_id_format (FR-001)
-- [ ] T023 [GREEN] Implement: id generation through the injectable source —
+- [x] T023 [GREEN] Implement: id generation through the injectable source —
       src/software_factory/store.py (FR-001) (pairs: T022)
-- [ ] T024 [RED] Write failing test: a symlinked store root raises UNSAFE_STORE_PATH, and a new root
+- [x] T024 [RED] Write failing test: a symlinked store root raises UNSAFE_STORE_PATH, and a new root
       is created with mode 0700 —
       tests/unit/test_store.py::test_symlinked_root_refused_and_root_mode (FR-014)
-- [ ] T025 [GREEN] Implement: open the root with O_DIRECTORY|O_NOFOLLOW and create it 0700 —
+- [x] T025 [GREEN] Implement: open the root with O_DIRECTORY|O_NOFOLLOW and create it 0700 —
       src/software_factory/store.py (FR-014) (pairs: T024)
-- [ ] T026 [RED] Write failing test: an order is built in a .tmp-<random> directory and renamed into
+- [x] T026 [RED] Write failing test: an order is built in a .tmp-<random> directory and renamed into
       place, and an id collision retries with a new id instead of merging —
       tests/unit/test_store.py::test_create_renames_into_place_and_collision_retries (FR-014)
-- [ ] T027 [GREEN] Implement: temp-directory build, exclusive rename and collision retry —
+- [x] T027 [GREEN] Implement: temp-directory build, exclusive rename and collision retry —
       src/software_factory/store.py (FR-014) (pairs: T026)
-- [ ] T028 [RED] Write failing test: enumeration skips .tmp-* directories, directories without
+- [x] T028 [RED] Write failing test: enumeration skips .tmp-* directories, directories without
       order.json, symlinks and invalid ids —
       tests/unit/test_store.py::test_enumeration_skips_unsafe_entries (FR-013, FR-014)
-- [ ] T029 [GREEN] Implement: safe enumeration of order ids — src/software_factory/store.py (FR-013,
+- [x] T029 [GREEN] Implement: safe enumeration of order ids — src/software_factory/store.py (FR-013,
       FR-014) (pairs: T028)
-- [ ] T030 [RED] Write failing test: files are created mode 0600 and a symlinked order directory or
+- [x] T030 [RED] Write failing test: files are created mode 0600 and a symlinked order directory or
       file raises UNSAFE_STORE_PATH —
       tests/unit/test_store.py::test_files_owner_only_and_symlinks_refused (FR-014)
-- [ ] T031 [GREEN] Implement: directory-descriptor file opens with O_NOFOLLOW and 0600 modes —
+- [x] T031 [GREEN] Implement: directory-descriptor file opens with O_NOFOLLOW and 0600 modes —
       src/software_factory/store.py (FR-014) (pairs: T030)
 
 ### Events
 
-- [ ] T032 [RED] Write failing test: `store.append_event()` writes one fsynced JSON line per event,
+- [x] T032 [RED] Write failing test: `store.append_event()` writes one fsynced JSON line per event,
       with seq increasing from 1 and the order.json version recorded —
       tests/unit/test_store.py::test_append_event_assigns_sequential_seq (FR-012)
-- [ ] T033 [GREEN] Implement: append-only events.jsonl with sequential seq —
+- [x] T033 [GREEN] Implement: append-only events.jsonl with sequential seq —
       src/software_factory/store.py (FR-012) (pairs: T032)
-- [ ] T034 [RED] Write failing test: readers ignore a final line with no terminating newline —
+- [x] T034 [RED] Write failing test: readers ignore a final line with no terminating newline —
       tests/unit/test_store.py::test_torn_last_line_ignored_by_readers (FR-012)
-- [ ] T035 [GREEN] Implement: reader that drops an unterminated last line —
+- [x] T035 [GREEN] Implement: reader that drops an unterminated last line —
       src/software_factory/store.py (FR-012) (pairs: T034)
-- [ ] T036 [RED] Write failing test: the next append truncates a torn last line before writing —
+- [x] T036 [RED] Write failing test: the next append truncates a torn last line before writing —
       tests/unit/test_store.py::test_append_truncates_torn_line (FR-012)
-- [ ] T037 [GREEN] Implement: torn-line truncation on append — src/software_factory/store.py
+- [x] T037 [GREEN] Implement: torn-line truncation on append — src/software_factory/store.py
       (FR-012) (pairs: T036)
 
 ### Lock and commit
 
-- [ ] T038 [RED] Write failing test: 100 threads appending to one order's events concurrently get
+- [x] T038 [RED] Write failing test: 100 threads appending to one order's events concurrently get
       distinct, gap-free seq numbers, because append runs under a per-order flock that opens a fresh
       descriptor on order.lock per acquisition —
       tests/integration/test_store_atomicity.py::test_concurrent_appends_distinct_seq (FR-008,
       FR-012, FR-014)
-- [ ] T039 [GREEN] Implement: per-order `store.lock()` context manager with a fresh descriptor per
+- [x] T039 [GREEN] Implement: per-order `store.lock()` context manager with a fresh descriptor per
       acquisition, and seq assignment inside it — src/software_factory/store.py (FR-008, FR-012,
       FR-014) (pairs: T038)
-- [ ] T040 [RED] Write failing test: a spawn child that exits inside `store.commit()` before
+- [x] T040 [RED] Write failing test: a spawn child that exits inside `store.commit()` before
       os.replace leaves order.json with its old content —
       tests/integration/test_store_atomicity.py::test_crash_before_replace_keeps_old_state (FR-014,
       SC-005)
-- [ ] T041 [GREEN] Implement: `store.commit()` atomic replace: temp file in the same directory,
+- [x] T041 [GREEN] Implement: `store.commit()` atomic replace: temp file in the same directory,
       fsync, replace via directory descriptors, directory fsync — src/software_factory/store.py
       (FR-014, SC-005) (pairs: T040)
-- [ ] T042 [RED] Write failing test: `store.commit(order_id, record, last_commit)` writes version+1
+- [x] T042 [RED] Write failing test: `store.commit(order_id, record, last_commit)` writes version+1
       and the given last_commit {type, actor, reason, from_status, to_status} in the same replace,
       and a spawn child that exits right after os.replace leaves that new content; later layers seed
       test states through this same call —
       tests/integration/test_store_atomicity.py::test_commit_writes_version_and_last_commit (FR-012,
       FR-014, SC-005)
-- [ ] T043 [GREEN] Implement: version increment and last_commit inside the commit replace —
+- [x] T043 [GREEN] Implement: version increment and last_commit inside the commit replace —
       src/software_factory/store.py (FR-012, FR-014, SC-005) (pairs: T042)
+- [x] T167 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/integration/test_store_atomicity.py::test_nested_lock_and_commit_contract: in one thread, lock() held while calling append_event and commit on the same order does not deadlock, while a second thread trying lock() on that order blocks until the first releases; commit returns the written record (version and last_commit); and commit on a missing order raises ORDER_NOT_FOUND (FR-014) (from: T039)
 
 ### Reconcile
 
-- [ ] T044 [RED] Write failing test: `store.reconcile()` appends exactly one missing event rebuilt
+- [x] T044 [RED] Write failing test: `store.reconcile()` appends exactly one missing event rebuilt
       from order.json.last_commit with its original type, actor and reason and recovered=true, and a
       recovered dispatched event takes request_hash and approval_source from order.json.approval —
       tests/unit/test_store.py::test_reconcile_rebuilds_missing_event_from_last_commit (FR-012,
       SC-005)
-- [ ] T045 [GREEN] Implement: reconcile from last_commit and approval —
+- [x] T045 [GREEN] Implement: reconcile from last_commit and approval —
       src/software_factory/store.py (FR-012, SC-005) (pairs: T044)
-- [ ] T046 [RED] Write failing test: reconcile appends nothing when the last event's version equals
+- [x] T046 [RED] Write failing test: reconcile appends nothing when the last event's version equals
       order.json.version, and the store's read functions never write —
       tests/unit/test_store.py::test_reconcile_noop_and_reads_never_write (FR-012)
-- [ ] T047 [GREEN] Implement: version comparison and write-free read functions —
+- [x] T047 [GREEN] Implement: version comparison and write-free read functions —
       src/software_factory/store.py (FR-012) (pairs: T046)
+- [x] T168 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_store.py::test_reconcile_timestamp_and_missing_fields: with a Store built on the fixed_clock fixture, a recovered event takes at from the record updated_at when present and from the injected clock otherwise; reconcile on an order whose record lacks last_commit, or a dispatched last_commit with no approval, raises MISSING_FIELD and appends nothing (FR-012) (from: T045)
+- [x] T169 [RED] Write failing test: a store root reached through a symlinked ancestor (<link>/nested) or given as a symlink with a trailing slash (<link>/) raises UNSAFE_STORE_PATH and creates nothing in the symlink target — tests/unit/test_store.py::test_symlinked_root_ancestor_refused (FR-014) (from: T025)
+- [x] T170 [GREEN] Implement: open the store root component by component through directory descriptors with O_NOFOLLOW, creating missing parents the same way — src/software_factory/store.py (FR-014) (from: T025) (pairs: T169)
+- [x] T171 [RED] Write failing test: the first append_event on an order fsyncs the order directory after creating events.jsonl, so the new file name is durable — tests/unit/test_store.py::test_first_append_fsyncs_order_directory (FR-012, FR-014) (from: T033)
+- [x] T172 [GREEN] Implement: fsync the order directory when append_event creates events.jsonl — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T171)
+- [x] T173 [RED] Write failing test: creating a missing store root (or missing ancestors) fsyncs each parent directory after creating its child, so the new root entry survives a host crash — tests/unit/test_store.py::test_created_root_components_fsync_parent (FR-012, FR-014) (from: T025)
+- [x] T174 [GREEN] Implement: fsync the parent directory descriptor after each directory _open_root creates — src/software_factory/store.py (FR-012, FR-014) (from: T025) (pairs: T173)
+- [x] T178 [RED] Write failing test: a read_events that overlaps the first append after a crash left a torn final line never returns a partial or merged event: with the reader paused after its first read of the torn file, the append repairs the tail and writes the event, and the reader then returns either the events before the repair or the complete log, never a fragment spliced with the new bytes — tests/integration/test_store_atomicity.py::test_read_events_never_sees_spliced_torn_tail (FR-012, FR-014) (from: T033)
+- [x] T179 [GREEN] Implement: the appender holds an exclusive flock on the events file while it repairs a torn tail and appends, and read_events takes a shared flock on the descriptor it already opened, which still creates and modifies nothing — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T178)
 
 ## PR 3: Create and seal
 
