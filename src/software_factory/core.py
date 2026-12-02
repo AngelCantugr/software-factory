@@ -302,6 +302,7 @@ class OrderCore:
                 # resolve finds the launch (FR-007, FR-008).
                 unknown = True
                 status = "launching"
+                self._release_marker_best_effort(order_id)
         finally:
             _LIVE_TOKENS.discard(token)
         if unknown:
@@ -544,6 +545,18 @@ class OrderCore:
         record = {**order, "launch_attempt": None, "updated_at": now}
         self._store.commit(order_id, record, event, order["version"])
         return "launching"
+
+    def _release_marker_best_effort(self, order_id):
+        """After a busy second phase, try once more to clear the persisted marker.
+
+        Another process's resolve treats a marker whose pid is alive as a live launch, so a marker
+        left behind by a long-lived dispatcher would block recovery. A store that is still busy
+        leaves it, and resolve recovers once this process exits or the store frees up.
+        """
+        try:
+            self._retrying(lambda: self._clear_marker(order_id, self._store.read_order(order_id)))
+        except FactoryError:
+            pass
 
     def _clear_marker(self, order_id, order):
         """Clear the in-flight marker without a commit: no version bump, so no event is owed."""
