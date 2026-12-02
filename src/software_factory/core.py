@@ -87,6 +87,9 @@ def _scan_draft(draft: dict) -> None:
 
 _MAX_ID_ATTEMPTS = 8
 
+# Tokens of launches in flight in this process; a marker's token must be here to count as live.
+_LIVE_TOKENS: set[str] = set()
+
 
 class _IdCollision(Exception):
     """The store wanted a second id for one create: the offered one is already taken."""
@@ -236,20 +239,25 @@ class OrderCore:
                 self._audit_refusal(order_id, order, refusal.code)
                 raise
             runner = self._runners[request["runner_id"]]
-            self._commit_launching(order_id, order, request["request_hash"], actor)
+            token = self._commit_launching(order_id, order, request["request_hash"], actor)
         # No lock is held across the runner call (research R5): other dispatches are refused
         # ALREADY_DISPATCHED meanwhile, and the in-flight marker tells resolve a launch is live.
+        # The token was registered in `_commit_launching`, before the lock was released, and stays
+        # live until the second lock phase has cleared the marker (so resolve never sees a gap).
         handle, unknown = None, False
         try:
-            handle = runner.launch(order_id, request["launch_description"])
-        except Exception:  # noqa: BLE001 - any runner failure is an unknown outcome (R6)
-            # Record only that it happened; the runner's exception is never stored or chained.
-            unknown = True
-        with self._store.lock(order_id):
-            if unknown:
-                status = self._record_unknown_outcome(order_id)
-            else:
-                status = self._store_handle(order_id, handle, actor)
+            try:
+                handle = runner.launch(order_id, request["launch_description"])
+            except Exception:  # noqa: BLE001 - any runner failure is an unknown outcome (R6)
+                # Record only that it happened; the runner's exception is never stored or chained.
+                unknown = True
+            with self._store.lock(order_id):
+                if unknown:
+                    status = self._record_unknown_outcome(order_id)
+                else:
+                    status = self._store_handle(order_id, handle, actor)
+        finally:
+            _LIVE_TOKENS.discard(token)
         if unknown:
             # Raised outside the except block, so the runner's exception is neither
             # __cause__ nor __context__ (research R6).
@@ -257,11 +265,100 @@ class OrderCore:
         return status
 
     def resolve(self, actor, order_id):
-        return None
+        """Settle a `launching` order by runner lookup only; never launches (FR-010, FR-021)."""
+        check_actor("resolve", actor)
+        self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
+        with self._store.lock(order_id):
+            self._store.reconcile(order_id)
+            order = self._store.read_order(order_id)
+            if order["status"] != "launching":
+                raise FactoryError(ReasonCode.INVALID_TRANSITION)
+            if self._launch_in_flight(order.get("launch_attempt")):
+                return self._record_inconclusive(order_id, order)
+            runner = self._runners[self._read_request(order_id)["runner_id"]]
+        # No lock is held across the runner call (research R5).
+        handle, failed = None, False
+        try:
+            handle = runner.lookup(order_id)
+        except Exception:  # noqa: BLE001 - any lookup failure is inconclusive (R6)
+            # Record only that it happened; the runner's exception is never stored or chained.
+            failed = True
+        with self._store.lock(order_id):
+            order = self._store.read_order(order_id)
+            if order["status"] != "launching":
+                return order["status"]  # settled meanwhile (e.g. dispatch stored its handle)
+            if failed:
+                return self._record_inconclusive(order_id, order)
+            if handle is None:
+                return self._commit_resolution(order_id, order, "failed", None)
+            return self._commit_resolution(order_id, order, "running", handle)
+
+    def _launch_in_flight(self, marker):
+        """True while a marker may belong to a launch that is still running or too young to doubt."""
+        if marker is None:
+            return False
+        if self._marker_process_alive(marker):
+            return True
+        started = datetime.fromisoformat(marker["started_at"])
+        return (self._clock() - started).total_seconds() < self._launch_grace
+
+    @staticmethod
+    def _marker_process_alive(marker):
+        pid, token = marker["pid"], marker["process_token"]
+        if pid == os.getpid():
+            # The token lives only in the dispatching process's memory: a reused pid never matches.
+            return token in _LIVE_TOKENS
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True  # exists but is not ours to signal
+        return True
+
+    def _record_inconclusive(self, order_id, order):
+        """Append the one event-only `resolution_inconclusive` event; order.json is not touched."""
+        self._store.append_event(
+            order_id,
+            {
+                "type": "resolution_inconclusive",
+                "actor": "core",
+                "reason": None,
+                "from_status": "launching",
+                "to_status": "launching",
+                "version": order["version"],
+                "at": self._clock().isoformat(),
+            },
+        )
+        return "launching"
+
+    def _commit_resolution(self, order_id, order, target, handle):
+        """Commit launching -> running (handle found) or failed (LAUNCH_NOT_FOUND)."""
+        now = self._clock().isoformat()
+        found = target == "running"
+        last_commit = {
+            "type": "launched" if found else "failed",
+            "actor": "core",
+            "reason": None if found else ReasonCode.LAUNCH_NOT_FOUND.value,
+            "from_status": "launching",
+            "to_status": transition("launching", target),
+        }
+        record = {
+            **order,
+            "status": target,
+            "response": {"handle": handle, "launched_at": now} if found else None,
+            "reason": last_commit["reason"],
+            "launch_attempt": None,
+            "updated_at": now,
+        }
+        written = self._store.commit(order_id, record, last_commit)
+        self._store.append_event(order_id, {**last_commit, "version": written["version"], "at": now})
+        return target
 
     def _commit_launching(self, order_id, order, sealed_hash, actor):
         """Commit sealed -> launching: approval recorded, attempt consumed, marker set."""
         now = self._clock().isoformat()
+        token = secrets.token_hex(8)
         last_commit = {
             "type": "dispatched",
             "actor": actor,
@@ -275,22 +372,30 @@ class OrderCore:
             "approval": {"source": "operator_signal", "request_hash": sealed_hash, "at": now},
             "launch_attempt": {
                 "pid": os.getpid(),
-                "process_token": secrets.token_hex(8),
+                "process_token": token,
                 "started_at": now,
             },
             "updated_at": now,
         }
-        written = self._store.commit(order_id, record, last_commit)
-        self._store.append_event(
-            order_id,
-            {
-                **last_commit,
-                "version": written["version"],
-                "request_hash": sealed_hash,
-                "approval_source": "operator_signal",
-                "at": now,
-            },
-        )
+        # Registered before the commit becomes visible, so a same-process resolve never sees
+        # a marker whose token is missing; dispatch discards it once the launch is settled.
+        _LIVE_TOKENS.add(token)
+        try:
+            written = self._store.commit(order_id, record, last_commit)
+            self._store.append_event(
+                order_id,
+                {
+                    **last_commit,
+                    "version": written["version"],
+                    "request_hash": sealed_hash,
+                    "approval_source": "operator_signal",
+                    "at": now,
+                },
+            )
+        except BaseException:
+            _LIVE_TOKENS.discard(token)
+            raise
+        return token
 
     def _store_handle(self, order_id, handle, actor):
         """Second lock phase after a launch that returned `handle`; returns the final status."""

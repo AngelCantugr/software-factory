@@ -479,49 +479,52 @@ from PR 2. Owns FR-005 to FR-010, FR-015, FR-019, FR-021, SC-001, SC-002 and SC-
 
 ### Resolve
 
-- [ ] T122 [RED] Write failing test: after a launch raised in-process, resolve (actor core) on the
+- [x] T122 [RED] Write failing test: after a launch raised in-process, resolve (actor core) on the
       launching order whose lookup finds the launch moves it to running, with no new launch —
       tests/integration/test_resolve.py::test_resolve_found_goes_running (FR-010, US3)
-- [ ] T123 [GREEN] Implement: resolve operation using lookup only — src/software_factory/core.py
+- [x] T123 [GREEN] Implement: resolve operation using lookup only — src/software_factory/core.py
       (FR-010, US3) (pairs: T122)
-- [ ] T124 [RED] Write failing test: after a launch raised in-process, resolve when lookup returns
+- [x] T124 [RED] Write failing test: after a launch raised in-process, resolve when lookup returns
       None moves the order to failed with reason LAUNCH_NOT_FOUND, with no new launch —
       tests/integration/test_resolve.py::test_resolve_not_found_goes_failed (FR-010, US3)
-- [ ] T125 [GREEN] Implement: LAUNCH_NOT_FOUND transition — src/software_factory/core.py (FR-010,
+- [x] T125 [GREEN] Implement: LAUNCH_NOT_FOUND transition — src/software_factory/core.py (FR-010,
       US3) (pairs: T124)
-- [ ] T126 [RED] Write failing test: resolve when lookup raises keeps launching and appends one
+- [x] T126 [RED] Write failing test: resolve when lookup raises keeps launching and appends one
       resolution_inconclusive event, with the launch count unchanged —
       tests/integration/test_resolve.py::test_lookup_error_is_inconclusive (FR-010, US3)
-- [ ] T127 [GREEN] Implement: catch Exception from lookup as inconclusive —
+- [x] T127 [GREEN] Implement: catch Exception from lookup as inconclusive —
       src/software_factory/core.py (FR-010, US3) (pairs: T126)
-- [ ] T128 [RED] Write failing test: resolve on an order not in launching raises INVALID_TRANSITION,
+- [x] T128 [RED] Write failing test: resolve on an order not in launching raises INVALID_TRANSITION,
       a non-core actor raises INVALID_ACTOR, and resolve runs store.reconcile right after taking the
       lock like seal_order and dispatch —
       tests/integration/test_resolve.py::test_resolve_wrong_state_and_actor (FR-010, FR-020)
-- [ ] T129 [GREEN] Implement: resolve state and actor checks and the reconcile call —
+- [x] T129 [GREEN] Implement: resolve state and actor checks and the reconcile call —
       src/software_factory/core.py (FR-010, FR-020) (pairs: T128)
-- [ ] T130 [RED] Write failing test: while a dispatch is blocked inside launch (fake's block
+- [x] T130 [RED] Write failing test: while a dispatch is blocked inside launch (fake's block
       switch), resolve returns inconclusive, keeps launching, appends resolution_inconclusive and
       never calls lookup —
       tests/integration/test_resolve.py::test_live_marker_makes_resolve_inconclusive (FR-010,
       FR-021)
-- [ ] T131 [GREEN] Implement: marker present means inconclusive — src/software_factory/core.py
+- [x] T131 [GREEN] Implement: marker present means inconclusive — src/software_factory/core.py
       (FR-010, FR-021) (pairs: T130)
-- [ ] T132 [RED] Write failing test: parametrized by crash point: a spawn child that os._exits after
+- [x] T132 [RED] Write failing test: parametrized by crash point: a spawn child that os._exits after
       the launching commit but before launch (point 2) ends failed, and one that exits after launch
       but before the handle is stored (point 3) ends running; in both the marker's process is dead,
       resolve with launch_grace=0 calls lookup, and the fake's log never shows a second launch —
       tests/integration/test_crash_points.py::test_dead_marker_resolved_by_lookup (FR-021, FR-010,
       SC-005)
-- [ ] T133 [GREEN] Implement: dead-process detection on the marker (pid plus process_token); no age
+- [x] T133 [GREEN] Implement: dead-process detection on the marker (pid plus process_token); no age
       check yet, which the next pair adds — src/software_factory/core.py (FR-021, FR-010, SC-005)
       (pairs: T132)
-- [ ] T134 [RED] Write failing test: a marker whose process is dead but which is younger than
+- [x] T134 [RED] Write failing test: a marker whose process is dead but which is younger than
       launch_grace (fixed clock, default 60 seconds) still makes resolve inconclusive without
       calling lookup; once the clock passes the grace period, resolve calls lookup —
       tests/integration/test_resolve.py::test_dead_but_young_marker_waits_out_grace (FR-010, FR-021)
-- [ ] T135 [GREEN] Implement: grace-period bound on the marker age — src/software_factory/core.py
+- [x] T135 [GREEN] Implement: grace-period bound on the marker age — src/software_factory/core.py
       (FR-010, FR-021) (pairs: T134)
+- [ ] T188 [SKIP-TDD: test-only regression guard for mutation gaps reported on resolve, no new behavior] Write a test-only regression guard: resolve that finds the launch and resolve that does not both leave the order with no in-flight marker — tests/integration/test_resolve.py::test_resolve_clears_the_marker (FR-010, FR-021) (from: T123)
+- [ ] T189 [SKIP-TDD: test-only regression guard for mutation gaps reported on resolve, no new behavior] Write a test-only regression guard: when the order changes while resolve is inside lookup (for example it is cancelled), resolve does not overwrite the new state and returns the current status with no extra event — tests/integration/test_resolve.py::test_order_changed_during_lookup_is_not_overwritten (FR-010, FR-021) (from: T129)
+- [ ] T190 [SKIP-TDD: test-only regression guard for mutation gaps reported on resolve, no new behavior] Write a test-only regression guard: a marker carrying this process id but a token that no launch in this process registered is treated as dead, and a marker carrying a live foreign process id with an old started_at still counts as live, so resolve calls lookup in the first case and stays inconclusive without lookup in the second — tests/integration/test_resolve.py::test_marker_liveness_pid_and_token (FR-010, FR-021) (from: T133)
 
 ### Runner text
 
