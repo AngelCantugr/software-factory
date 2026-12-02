@@ -1,0 +1,253 @@
+"""Store path safety and creation (FR-001, FR-013, FR-014).
+
+API pinned by these tests (the GREEN tasks implement against it):
+  Store(store_root, *, ids=<callable returning 16 hex chars>)  opens/creates the root
+  Store.create_order(record: dict) -> order_id   builds the order directory and returns its id
+  Store.read_order(order_id) -> dict             reads order.json
+  Store.list_order_ids() -> list[str]            safe enumeration of valid order ids
+"""
+
+import os
+import re
+import stat
+from contextlib import contextmanager
+
+import pytest
+
+from software_factory.errors import FactoryError, ReasonCode
+
+ID_RE = re.compile(r"^ord_[0-9a-f]{16}$")
+
+
+def _try(fn, *args, **kwargs):
+    """Run fn and return (value, exception) so tests assert on behavior, not on a crash."""
+    try:
+        return fn(*args, **kwargs), None
+    except Exception as exc:  # noqa: BLE001 - reported through the caller's assertion message
+        return None, exc
+
+
+def _ok(what, fn, *args, **kwargs):
+    value, exc = _try(fn, *args, **kwargs)
+    assert exc is None, f"{what} must succeed, but raised {exc!r}"
+    return value
+
+
+def _refused(what, code, fn, *args, **kwargs):
+    _, exc = _try(fn, *args, **kwargs)
+    assert isinstance(exc, FactoryError), f"{what} must raise FactoryError({code}), got {exc!r}"
+    assert exc.code == code, f"{what} must raise {code}, got {exc.code}"
+
+
+def Store(*args, **kwargs):
+    from software_factory.store import Store as _Store
+
+    return _Store(*args, **kwargs)
+
+
+def _new(root, **kw):
+    return _ok("opening the store", Store, root, **kw)
+
+
+@contextmanager
+def _umask(mask):
+    old = os.umask(mask)
+    try:
+        yield
+    finally:
+        os.umask(old)
+
+
+def _record(repo="repo-a"):
+    return {"repo": repo, "status": "draft", "version": 1}
+
+
+def _mode(path):
+    return stat.S_IMODE(os.lstat(path).st_mode)
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    [
+        "../x",
+        "ord_0123456789abcdef/../x",
+        "ord_0123456789abcde",
+        "ord_0123456789abcdef0",
+        "ord_0123456789ABCDEF",
+        "ord_0123456789abcdeg",
+        "ord_0123456789abcdef\n",
+        "0123456789abcdef",
+        "",
+        "ABS",
+    ],
+)
+def test_invalid_order_id_is_not_found(store_root, fixed_ids, tmp_path, monkeypatch, bad_id):
+    store = _new(store_root, ids=fixed_ids)
+    before = sorted(os.listdir(store_root))
+
+    # An "order" outside the root that a traversal or absolute id would reach.
+    outside = tmp_path / "x"
+    outside.mkdir(exist_ok=True)
+    (outside / "order.json").write_text('{"repo": "leak"}')
+    if bad_id == "ABS":
+        bad_id = str(outside)
+
+    opened = []
+    real_open = os.open
+
+    def spy_open(path, *args, **kwargs):
+        opened.append(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", spy_open)
+    _, exc = _try(store.read_order, bad_id)
+    monkeypatch.undo()
+
+    assert isinstance(exc, FactoryError) and exc.code == ReasonCode.ORDER_NOT_FOUND, (
+        f"id {bad_id!r} does not match ^ord_[0-9a-f]{{16}}$ and must raise ORDER_NOT_FOUND "
+        f"(FR-014), got {exc!r}"
+    )
+    assert opened == [], f"no file may be opened for an invalid id, saw {opened!r} (FR-014)"
+    assert sorted(os.listdir(store_root)) == before, "store root must be untouched (FR-014)"
+
+
+def test_generated_id_format(store_root, fixed_ids):
+    store = _new(store_root, ids=fixed_ids)
+
+    first = _ok("create_order", store.create_order, _record())
+    second = _ok("create_order", store.create_order, _record())
+
+    # fixed_ids yields 0000000000000001, 0000000000000002, ... (FR-001: id from injected source)
+    assert first == "ord_0000000000000001", "id must be ord_ + the injected source's value (FR-001)"
+    assert second == "ord_0000000000000002", "each order gets a distinct id (FR-001)"
+    assert os.path.isdir(store_root / first), "the order directory is named by its id (FR-001)"
+
+    # With no injected source, ids still follow the pattern and are unique.
+    default_store = _new(store_root.parent / "store-default")
+    ids = {_ok("create_order", default_store.create_order, _record()) for _ in range(5)}
+    assert len(ids) == 5, "five creations must yield five unique ids (FR-001)"
+    for order_id in ids:
+        assert ID_RE.fullmatch(order_id), f"{order_id!r} must be ord_ + 16 lowercase hex (FR-014)"
+
+
+def test_symlinked_root_refused_and_root_mode(store_root, tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+
+    _refused("opening a symlinked store root (FR-014)", ReasonCode.UNSAFE_STORE_PATH, Store, link)
+
+    with _umask(0o000):  # a permissive umask must not widen the root
+        _new(store_root)
+    assert os.path.isdir(store_root) and not os.path.islink(store_root), (
+        "opening a missing root must create it as a real directory (FR-014)"
+    )
+    assert _mode(store_root) == 0o700, (
+        f"a newly created root must be 0700, got {_mode(store_root):o} (FR-014)"
+    )
+
+
+def test_create_renames_into_place_and_collision_retries(store_root, fixed_ids, monkeypatch):
+    store = _new(store_root, ids=fixed_ids)
+
+    # Occupy the first id the source will produce with a non-empty foreign order.
+    taken = store_root / "ord_0000000000000001"
+    taken.mkdir(mode=0o700)
+    (taken / "order.json").write_text('{"repo": "pre-existing"}')
+
+    renames = []
+    real_rename, real_replace = os.rename, os.replace
+
+    def _wrap(real):
+        def wrapped(src, dst, *args, **kwargs):
+            renames.append((os.fspath(src), os.fspath(dst)))
+            return real(src, dst, *args, **kwargs)
+
+        return wrapped
+
+    monkeypatch.setattr(os, "rename", _wrap(real_rename))
+    monkeypatch.setattr(os, "replace", _wrap(real_replace))
+    order_id, exc = _try(store.create_order, _record("repo-b"))
+    monkeypatch.undo()
+    assert exc is None, f"create_order must succeed after a collision, raised {exc!r} (FR-014)"
+
+    # The first id collided, so the order must take the next id from the source.
+    assert order_id == "ord_0000000000000002", (
+        f"a collision must retry with a new id, got {order_id!r} (FR-014)"
+    )
+    # The foreign order was not merged into or altered (FR-014: no merge on collision).
+    assert sorted(os.listdir(taken)) == ["order.json"], "collided directory must not be merged into"
+    assert (taken / "order.json").read_text() == '{"repo": "pre-existing"}'
+
+    # Built under a .tmp-<random> name and renamed into place under the final id.
+    final_renames = [r for r in renames if os.path.basename(r[1]) == order_id]
+    assert final_renames, f"order must be renamed into place as {order_id}, saw {renames!r} (FR-014)"
+    src_name = os.path.basename(final_renames[0][0])
+    assert re.fullmatch(r"\.tmp-.+", src_name), (
+        f"order must be built in a .tmp-<random> directory, built in {src_name!r} (FR-014)"
+    )
+    # Nothing left behind and the order is complete and readable.
+    assert [n for n in os.listdir(store_root) if n.startswith(".tmp-")] == [], (
+        "no .tmp-* directory may remain after creation (FR-014)"
+    )
+    assert _ok("read_order", store.read_order, order_id)["repo"] == "repo-b", (
+        "the created order must be readable with its fields (FR-014)"
+    )
+
+
+def test_enumeration_skips_unsafe_entries(store_root, fixed_ids, tmp_path):
+    store = _new(store_root, ids=fixed_ids)
+    assert _ok("list_order_ids", store.list_order_ids) == [], "an empty store enumerates to an empty list (FR-013)"
+
+    a = _ok("create_order", store.create_order, _record("repo-a"))
+    b = _ok("create_order", store.create_order, _record("repo-b"))
+
+    # .tmp-* directory, even with an order.json inside
+    (store_root / ".tmp-abc123").mkdir()
+    (store_root / ".tmp-abc123" / "order.json").write_text("{}")
+    # valid id, but no order.json (partial creation)
+    (store_root / "ord_00000000000000aa").mkdir()
+    # invalid ids, even with an order.json inside
+    for name in ("not_an_order", "ord_00000000000000AB", "ord_123"):
+        (store_root / name).mkdir()
+        (store_root / name / "order.json").write_text("{}")
+    # valid-id symlink to a real order directory elsewhere
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "order.json").write_text("{}")
+    (store_root / "ord_00000000000000bb").symlink_to(elsewhere, target_is_directory=True)
+    # valid id that is a plain file, not a directory
+    (store_root / "ord_00000000000000cc").write_text("{}")
+
+    assert sorted(_ok("list_order_ids", store.list_order_ids)) == sorted([a, b]), (
+        "enumeration must return only real order directories with a valid id and order.json, "
+        "skipping .tmp-*, missing order.json, symlinks, files and invalid ids (FR-013, FR-014)"
+    )
+
+
+def test_files_owner_only_and_symlinks_refused(store_root, fixed_ids, tmp_path):
+    with _umask(0o000):  # a permissive umask must not widen anything the store creates
+        store = _new(store_root, ids=fixed_ids)
+        order_id = _ok("create_order", store.create_order, _record())
+        mode_dir = _mode(store_root / order_id)
+        mode_file = _mode(store_root / order_id / "order.json")
+    assert mode_dir == 0o700, f"order directory must be 0700, got {mode_dir:o} (FR-014)"
+    assert mode_file == 0o600, f"order.json must be 0600, got {mode_file:o} (FR-014)"
+
+    # A symlinked order.json is refused, not followed.
+    secret = tmp_path / "secret.json"
+    secret.write_text('{"repo": "leak"}')
+    order_json = store_root / order_id / "order.json"
+    order_json.unlink()
+    order_json.symlink_to(secret)
+    _refused("reading a symlinked order file (FR-014)", ReasonCode.UNSAFE_STORE_PATH,
+             store.read_order, order_id)
+
+    # A symlinked order directory is refused, not followed.
+    other = _ok("create_order", store.create_order, _record("repo-b"))
+    moved = tmp_path / "moved"
+    os.rename(store_root / other, moved)
+    (store_root / other).symlink_to(moved, target_is_directory=True)
+    _refused("reading a symlinked order directory (FR-014)", ReasonCode.UNSAFE_STORE_PATH,
+             store.read_order, other)
