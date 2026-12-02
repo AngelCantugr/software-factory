@@ -102,6 +102,8 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
 - [x] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
       src/software_factory/entry_points.py (FR-018) (pairs: T018)
 - [x] T163 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_unparseable_python_file_is_skipped: find_entry_points() skips a .py file with a syntax error or undecodable bytes and still reports entry points in the other files (FR-018) (from: T019)
+- [ ] T164 [RED] Write failing test: find_entry_points() reports a from-import that names a server submodule (from http import server, from xmlrpc import server) — tests/unit/test_entry_points.py::test_detects_server_submodule_from_import (FR-018) (from: T017)
+- [ ] T165 [GREEN] Implement: check the qualified module.name of each alias in a from-import against the server modules — src/software_factory/entry_points.py (FR-018) (from: T017) (pairs: T164)
 
 ## PR 2: Store and events
 

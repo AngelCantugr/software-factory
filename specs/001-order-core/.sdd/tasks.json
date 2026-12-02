@@ -1271,6 +1271,20 @@
       "expected_files": [
         "tests/unit/test_entry_points.py"
       ]
+    },
+    "T164": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_entry_points.py"
+      ]
+    },
+    "T165": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/entry_points.py"
+      ]
     }
   }
 }
