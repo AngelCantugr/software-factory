@@ -7,8 +7,9 @@ import threading
 from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, ReasonCode
-from software_factory.hashing import request_hash
+from software_factory.hashing import check_sealed_values, request_hash
 from software_factory.lifecycle import check_actor
+from software_factory.secrets_scan import scan_secrets
 from software_factory.store import Store
 
 # The FR-001 draft field names; anything else (an approval, a hash, a status) is INVALID_FIELD.
@@ -37,6 +38,51 @@ def _check_fields(fields) -> None:
     for name in fields:
         if name not in DRAFT_FIELDS:
             raise FactoryError(ReasonCode.INVALID_FIELD, field=str(name))
+
+
+# Required at seal, in the data-model "Seal check order"; `launch_description.model` follows its parent.
+_REQUIRED_AT_SEAL = (
+    "intent",
+    "brief",
+    "repo",
+    "base_sha",
+    "runner_id",
+    "launch_description",
+    "launch_description.model",
+    "deliverable_predicate",
+)
+_SCANNED_FIELDS = ("intent", "brief", "repo", "conventions", "memories", "launch_description")
+_HEX = frozenset("0123456789abcdefABCDEF")
+
+
+def _is_empty(value) -> bool:
+    return value is None or (isinstance(value, str | dict | list) and len(value) == 0)
+
+
+def _check_required(draft: dict) -> None:
+    for name in _REQUIRED_AT_SEAL:
+        if name == "launch_description.model":
+            launch = draft.get("launch_description")
+            value = launch.get("model") if isinstance(launch, dict) else None
+        else:
+            value = draft.get(name)
+        if _is_empty(value):
+            raise FactoryError(ReasonCode.MISSING_FIELD, field=name)
+
+
+def _check_valid(draft: dict) -> None:
+    base_sha = draft["base_sha"]
+    if not (isinstance(base_sha, str) and len(base_sha) == 40 and _HEX.issuperset(base_sha)):
+        raise FactoryError(ReasonCode.INVALID_FIELD, field="base_sha")
+    check_sealed_values(draft)
+
+
+def _scan_draft(draft: dict) -> None:
+    scanned = {name: draft[name] for name in _SCANNED_FIELDS if name in draft}
+    predicate = draft["deliverable_predicate"]
+    if isinstance(predicate, dict) and "verify" in predicate:
+        scanned["deliverable_predicate"] = {"verify": predicate["verify"]}
+    scan_secrets(scanned)
 
 
 _MAX_ID_ATTEMPTS = 8
@@ -143,6 +189,12 @@ class OrderCore:
         check_actor("seal_order", actor)
         with self._store.lock(order_id):
             order = self._store.read_order(order_id)
+            draft = order["draft"]
+            _check_required(draft)
+            _check_valid(draft)
+            if not isinstance(draft["runner_id"], str) or draft["runner_id"] not in self._runners:
+                raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
+            _scan_draft(draft)
             now = self._clock().isoformat()
             request = {
                 **order["draft"],

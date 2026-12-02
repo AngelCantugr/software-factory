@@ -296,31 +296,32 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
       (FR-020) (pairs: T069)
 ### Seal field checks
 
-- [ ] T071 [RED] Write failing test: a draft missing exactly one required field raises MISSING_FIELD
+- [x] T071 [RED] Write failing test: a draft missing exactly one required field raises MISSING_FIELD
       with err.field naming it, one parametrized case per field (intent, brief, repo, base_sha,
       runner_id, launch_description, launch_description.model, deliverable_predicate), status stays
       draft, no event — tests/unit/test_seal.py::test_missing_field_refused (FR-002)
-- [ ] T072 [GREEN] Implement: required-field check in the specified order —
+- [x] T072 [GREEN] Implement: required-field check in the specified order —
       src/software_factory/core.py (FR-002) (pairs: T071)
-- [ ] T073 [RED] Write failing test: a base SHA that is not exactly 40 hexadecimal characters raises
+- [x] T073 [RED] Write failing test: a base SHA that is not exactly 40 hexadecimal characters raises
       INVALID_FIELD with err.field base_sha — tests/unit/test_seal.py::test_bad_base_sha_refused
       (FR-002)
-- [ ] T074 [GREEN] Implement: base SHA format check — src/software_factory/core.py (FR-002)
+- [x] T074 [GREEN] Implement: base SHA format check — src/software_factory/core.py (FR-002)
       (pairs: T073)
-- [ ] T075 [RED] Write failing test: a runner_id not in the runners mapping raises UNKNOWN_RUNNER —
+- [x] T075 [RED] Write failing test: a runner_id not in the runners mapping raises UNKNOWN_RUNNER —
       tests/unit/test_seal.py::test_unknown_runner_refused (FR-002)
-- [ ] T076 [GREEN] Implement: runner registry check — src/software_factory/core.py (FR-002)
+- [x] T076 [GREEN] Implement: runner registry check — src/software_factory/core.py (FR-002)
       (pairs: T075)
-- [ ] T077 [RED] Write failing test: a secret in any scanned field (brief, intent, repo,
+- [x] T077 [RED] Write failing test: a secret in any scanned field (brief, intent, repo,
       conventions, a memory, launch_description, a verify command) raises SECRET_IN_BRIEF —
       tests/unit/test_seal.py::test_secret_in_any_scanned_field_refused (FR-016)
-- [ ] T078 [GREEN] Implement: run the scan across every scanned field at seal —
+- [x] T078 [GREEN] Implement: run the scan across every scanned field at seal —
       src/software_factory/core.py (FR-016) (pairs: T077)
-- [ ] T079 [RED] Write failing test: when several field conditions apply the first in MISSING_FIELD,
+- [x] T079 [RED] Write failing test: when several field conditions apply the first in MISSING_FIELD,
       INVALID_FIELD, UNKNOWN_RUNNER, SECRET_IN_BRIEF order wins (a bad SHA plus a secret gives
       INVALID_FIELD) — tests/unit/test_seal.py::test_seal_check_order (FR-002)
-- [ ] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
+- [x] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
       (pairs: T079)
+- [ ] T180 [SKIP-TDD: test-only regression guard for the check_sealed_values call and the non-string runner_id refusal that T072-T076 added; the behavior already exists, so there is no RED step] Add test: seal_order refuses a draft whose sealed values hold a float, NaN or non-string key with INVALID_FIELD naming the path (for example launch_description.args.temperature), and a non-string runner_id with UNKNOWN_RUNNER, leaving the store unchanged — tests/unit/test_seal.py::test_seal_refuses_unsealable_values_and_non_string_runner (FR-002) (from: T074)
 ### Seal state and crash safety
 
 - [ ] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
