@@ -45,7 +45,7 @@ deliverable_predicate), `INVALID_FIELD`, `UNKNOWN_RUNNER`, `SECRET_IN_BRIEF`.
 | `created_at`, `updated_at` | UTC timestamps | ISO 8601, from the injectable clock |
 | `draft` | object or null | the draft fields before seal; cleared at seal |
 | `approval` | object or null | written once by dispatch: `source` (`operator_signal`), `request_hash`, `at` |
-| `launch_attempt` | object or null | in-flight marker `{pid, process_token, started_at}` set at the `launching` commit, cleared when `launch` returns (handle or exception) |
+| `launch_attempt` | object or null | in-flight marker `{pid, process_token, started_at, pid_start} (`pid_start` is the integer start-time ticks of the dispatching process, field 22 of `/proc/<pid>/stat`; a live foreign pid with a different start time is a reused pid, not the launcher)` set at the `launching` commit, cleared when `launch` returns (handle or exception) |
 | `response` | object or null | written once when a handle arrives: `handle`, `launched_at` |
 | `reason` | string or null | reason code of the last failure, for example `LAUNCH_NOT_FOUND` |
 | `last_commit` | object | `{type, actor, reason, from_status, to_status}` of the event this version belongs to; lets reconcile rebuild it exactly |
