@@ -34,49 +34,49 @@ as shims inside the file store until PR 5. Owns FR-009, SC-006 and the retry par
 
 ### Store operations on the file store
 
-- [ ] T001 [RED] Write failing test: commit(order_id, record, event, expected_version) writes the
+- [x] T001 [RED] Write failing test: commit(order_id, record, event, expected_version) writes the
       record at version+1 and appends its one event, deriving last_commit from the event so
       reconcile still finds nothing missing —
       tests/unit/test_store.py::test_commit_writes_record_and_its_event (FR-009, FR-014)
-- [ ] T002 [GREEN] Implement: commit(order_id, record, event, expected_version) writes the record
+- [x] T002 [GREEN] Implement: commit(order_id, record, event, expected_version) writes the record
       at version+1 and appends its one event, deriving last_commit from the event so reconcile
       still finds nothing missing — src/software_factory/store.py (FR-009, FR-014) (pairs: T001)
-- [ ] T003 [RED] Write failing test: a commit whose expected_version is stale raises
+- [x] T003 [RED] Write failing test: a commit whose expected_version is stale raises
       StoreConflict, an internal exception and not a reason code, and writes nothing —
       tests/unit/test_store.py::test_stale_expected_version_raises_store_conflict (FR-007)
-- [ ] T004 [GREEN] Implement: a commit whose expected_version is stale raises StoreConflict, an
+- [x] T004 [GREEN] Implement: a commit whose expected_version is stale raises StoreConflict, an
       internal exception and not a reason code, and writes nothing —
       src/software_factory/errors.py, src/software_factory/store.py (FR-007) (pairs: T003)
-- [ ] T005 [RED] Write failing test: append_event(order_id, event, expected_version) refuses a
+- [x] T005 [RED] Write failing test: append_event(order_id, event, expected_version) refuses a
       stale version with StoreConflict and appends nothing —
       tests/unit/test_store.py::test_append_event_checks_expected_version (FR-002, FR-007)
-- [ ] T006 [GREEN] Implement: append_event(order_id, event, expected_version) refuses a stale
+- [x] T006 [GREEN] Implement: append_event(order_id, event, expected_version) refuses a stale
       version with StoreConflict and appends nothing — src/software_factory/store.py (FR-002,
       FR-007) (pairs: T005)
-- [ ] T007 [RED] Write failing test: clear_marker(order_id, expected_version) clears
+- [x] T007 [RED] Write failing test: clear_marker(order_id, expected_version) clears
       launch_attempt's marker with no event and no version change, and refuses a stale version —
       tests/unit/test_store.py::test_clear_marker_writes_no_event_and_keeps_version (FR-002)
-- [ ] T008 [GREEN] Implement: clear_marker(order_id, expected_version) clears launch_attempt's
+- [x] T008 [GREEN] Implement: clear_marker(order_id, expected_version) clears launch_attempt's
       marker with no event and no version change, and refuses a stale version —
       src/software_factory/store.py (FR-002) (pairs: T007)
-- [ ] T009 [RED] Write failing test: create_order(record, event) writes the order at version 1
+- [x] T009 [RED] Write failing test: create_order(record, event) writes the order at version 1
       with the created event at version 1, and a duplicate id leaves the first order unchanged —
       tests/unit/test_store.py::test_create_order_writes_version_one_and_created_event (FR-009,
       FR-014)
-- [ ] T010 [GREEN] Implement: create_order(record, event) writes the order at version 1 with the
+- [x] T010 [GREEN] Implement: create_order(record, event) writes the order at version 1 with the
       created event at version 1, and a duplicate id leaves the first order unchanged —
       src/software_factory/store.py (FR-009, FR-014) (pairs: T009)
-- [ ] T011 [RED] Write failing test: read_request and write_request are public operations, and
+- [x] T011 [RED] Write failing test: read_request and write_request are public operations, and
       read_request refuses a body that is not valid JSON or not an object with HASH_MISMATCH —
       tests/unit/test_store.py::test_read_request_refuses_invalid_or_non_object_body (FR-005,
       FR-009)
-- [ ] T012 [GREEN] Implement: read_request and write_request are public operations, and
+- [x] T012 [GREEN] Implement: read_request and write_request are public operations, and
       read_request refuses a body that is not valid JSON or not an object with HASH_MISMATCH —
       src/software_factory/store.py (FR-005, FR-009) (pairs: T011)
-- [ ] T013 [RED] Write failing test: commit accepts request= and writes the sealed request, then
+- [x] T013 [RED] Write failing test: commit accepts request= and writes the sealed request, then
       the order, as seal does today — tests/unit/test_store.py::test_commit_accepts_request
       (FR-002, FR-009)
-- [ ] T014 [GREEN] Implement: commit accepts request= and writes the sealed request, then the
+- [x] T014 [GREEN] Implement: commit accepts request= and writes the sealed request, then the
       order, as seal does today — src/software_factory/store.py (FR-002, FR-009) (pairs: T013)
 
 ### Seeding helper on the new operations

@@ -728,3 +728,161 @@ def test_created_root_components_fsync_parent(tmp_path, fixed_ids, monkeypatch):
         "creating a store-root component must fsync its parent directory so the new directory "
         f"entry survives a crash; parents never fsynced: {missing!r} (FR-014)"
     )
+
+
+# -- the seam operations the new store shares (PR 1; FR-002, FR-005, FR-007, FR-009, FR-014) -------
+
+ORDER_ID = "ord_00000000000000aa"
+
+
+def _seam_event(type_="created", from_status=None, to_status="draft", **extra):
+    return {
+        "type": type_,
+        "actor": "operator",
+        "reason": None,
+        "from_status": from_status,
+        "to_status": to_status,
+        "at": "2026-01-01T12:00:00+00:00",
+        **extra,
+    }
+
+
+def _seam_order(store, **fields):
+    record = {"order_id": ORDER_ID, "status": "draft", "repo": "repo-a", **fields}
+    _ok("create_order", store.create_order, record, _seam_event())
+    return ORDER_ID
+
+
+def test_commit_writes_record_and_its_event(store_root):
+    store = _new(store_root)
+    order_id = _seam_order(store)
+    record = {**store.read_order(order_id), "status": "sealed"}
+    event = _seam_event("sealed", "draft", "sealed")
+
+    written = _ok("commit", store.commit, order_id, record, event, 1)
+
+    assert written["version"] == 2 and written["status"] == "sealed"
+    assert store.read_order(order_id) == written
+    assert written["last_commit"] == {
+        "type": "sealed", "actor": "operator", "reason": None,
+        "from_status": "draft", "to_status": "sealed",
+    }
+    events = store.read_events(order_id)
+    assert [(e["seq"], e["version"], e["type"]) for e in events] == [(1, 1, "created"), (2, 2, "sealed")]
+    assert "recovered" not in events[1]
+    _ok("reconcile", store.reconcile, order_id)
+    assert len(store.read_events(order_id)) == 2, "nothing was left for reconcile to recover"
+
+
+def test_stale_expected_version_raises_store_conflict(store_root):
+    from software_factory.errors import StoreConflict
+
+    store = _new(store_root)
+    order_id = _seam_order(store)
+    before_order = store.read_order(order_id)
+    before_events = store.read_events(order_id)
+
+    with pytest.raises(StoreConflict) as raised:
+        store.commit(order_id, {**before_order, "status": "sealed"}, _seam_event("sealed"), 0)
+
+    assert not isinstance(raised.value, FactoryError), "a conflict is internal, not a reason code"
+    assert store.read_order(order_id) == before_order
+    assert store.read_events(order_id) == before_events
+
+
+def test_append_event_checks_expected_version(store_root):
+    from software_factory.errors import StoreConflict
+
+    store = _new(store_root)
+    order_id = _seam_order(store)
+    audit = _seam_event("dispatch_refused", "draft", "draft", reason="NOT_SEALED")
+
+    with pytest.raises(StoreConflict):
+        store.append_event(order_id, {**audit, "version": 1}, 2)
+    assert len(store.read_events(order_id)) == 1, "a stale append writes nothing"
+
+    stored = _ok("append", store.append_event, order_id, {**audit, "version": 1}, 1)
+    assert stored["seq"] == 2 and stored["order_id"] == order_id
+    assert store.read_order(order_id)["version"] == 1, "an event-only append bumps no version"
+
+
+def test_clear_marker_writes_no_event_and_keeps_version(store_root):
+    from software_factory.errors import StoreConflict
+
+    store = _new(store_root)
+    order_id = _seam_order(store, launch_attempt={"pid": 1})
+    before = store.read_order(order_id)
+    assert before["launch_attempt"] == {"pid": 1}
+
+    with pytest.raises(StoreConflict):
+        store.clear_marker(order_id, 7)
+    assert store.read_order(order_id) == before, "a stale clear changes nothing"
+
+    _ok("clear_marker", store.clear_marker, order_id, 1)
+    after = store.read_order(order_id)
+    assert after == {**before, "launch_attempt": None}, "only the marker changed, version included"
+    assert len(store.read_events(order_id)) == 1, "clearing the marker writes no event"
+
+
+def test_create_order_writes_version_one_and_created_event(store_root):
+    from software_factory.errors import IdCollision
+
+    store = _new(store_root)
+    order_id = _seam_order(store, version=0)
+
+    assert order_id == ORDER_ID
+    order = store.read_order(order_id)
+    assert order["version"] == 1 and order["last_commit"]["type"] == "created"
+    events = store.read_events(order_id)
+    assert [(e["seq"], e["version"], e["type"], e["order_id"]) for e in events] == [
+        (1, 1, "created", ORDER_ID)
+    ]
+    assert "recovered" not in events[0]
+
+    with pytest.raises(IdCollision):
+        store.create_order({"order_id": ORDER_ID, "status": "draft", "repo": "other"}, _seam_event())
+    assert store.read_order(order_id) == order, "a duplicate id leaves the first order unchanged"
+    assert store.read_events(order_id) == events
+    assert sorted(p.name for p in store_root.iterdir()) == [ORDER_ID], "no temp directory left"
+
+
+def test_read_request_refuses_invalid_or_non_object_body(store_root):
+    store = _new(store_root)
+    order_id = _seam_order(store)
+    _ok("write_request", store.write_request, order_id, {"intent": "x"})
+    assert store.read_request(order_id) == {"intent": "x"}
+    path = store_root / order_id / "request.json"
+    assert _mode(path) == 0o600
+
+    for body in (b"{not json", b"[1, 2]", b'"text"', b"null", b""):
+        path.write_bytes(body)
+        _refused(f"read_request of {body!r}", ReasonCode.HASH_MISMATCH, store.read_request, order_id)
+    path.unlink()
+    _refused("read_request of a missing file", ReasonCode.HASH_MISMATCH, store.read_request, order_id)
+    _refused("read_request of an unknown order", ReasonCode.ORDER_NOT_FOUND,
+             store.read_request, "ord_00000000000000ff")
+
+
+def test_commit_accepts_request(store_root, monkeypatch):
+    store = _new(store_root)
+    order_id = _seam_order(store)
+    order_replaced_after_request = []
+    real_replace = os.replace
+
+    def spy(src, dst, **kwargs):
+        order_replaced_after_request.append(os.fspath(dst))
+        return real_replace(src, dst, **kwargs)
+
+    monkeypatch.setattr(os, "replace", spy)
+    written = _ok(
+        "commit with request", store.commit, order_id,
+        {**store.read_order(order_id), "status": "sealed"}, _seam_event("sealed", "draft", "sealed"),
+        1, request={"intent": "sealed request"},
+    )
+    monkeypatch.undo()
+
+    assert store.read_request(order_id) == {"intent": "sealed request"}
+    assert written["version"] == 2
+    assert order_replaced_after_request == ["request.json", "order.json"], (
+        "the request is written before the order, as seal does"
+    )
