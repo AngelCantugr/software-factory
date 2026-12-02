@@ -1427,6 +1427,105 @@
       "expected_files": [
         "tests/integration/test_seal_crash.py"
       ]
+    },
+    "T182": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_fake_runner.py"
+      ]
+    },
+    "T183": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_dispatch_checks.py"
+      ]
+    },
+    "T184": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_dispatch_checks.py"
+      ]
+    },
+    "T185": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_dispatch_launch.py"
+      ]
+    },
+    "T186": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_dispatch_launch.py"
+      ]
+    },
+    "T187": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_dispatch_concurrency.py"
+      ]
+    },
+    "T188": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_resolve.py"
+      ]
+    },
+    "T189": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_resolve.py"
+      ]
+    },
+    "T190": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_resolve.py"
+      ]
+    },
+    "T191": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_runner_text.py"
+      ]
+    },
+    "T192": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_runner_text.py"
+      ]
     }
   }
 }
