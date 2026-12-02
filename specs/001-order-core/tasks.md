@@ -164,29 +164,30 @@ at the chosen point (research R10).
 
 ### Lock and commit
 
-- [ ] T038 [RED] Write failing test: 100 threads appending to one order's events concurrently get
+- [x] T038 [RED] Write failing test: 100 threads appending to one order's events concurrently get
       distinct, gap-free seq numbers, because append runs under a per-order flock that opens a fresh
       descriptor on order.lock per acquisition —
       tests/integration/test_store_atomicity.py::test_concurrent_appends_distinct_seq (FR-008,
       FR-012, FR-014)
-- [ ] T039 [GREEN] Implement: per-order `store.lock()` context manager with a fresh descriptor per
+- [x] T039 [GREEN] Implement: per-order `store.lock()` context manager with a fresh descriptor per
       acquisition, and seq assignment inside it — src/software_factory/store.py (FR-008, FR-012,
       FR-014) (pairs: T038)
-- [ ] T040 [RED] Write failing test: a spawn child that exits inside `store.commit()` before
+- [x] T040 [RED] Write failing test: a spawn child that exits inside `store.commit()` before
       os.replace leaves order.json with its old content —
       tests/integration/test_store_atomicity.py::test_crash_before_replace_keeps_old_state (FR-014,
       SC-005)
-- [ ] T041 [GREEN] Implement: `store.commit()` atomic replace: temp file in the same directory,
+- [x] T041 [GREEN] Implement: `store.commit()` atomic replace: temp file in the same directory,
       fsync, replace via directory descriptors, directory fsync — src/software_factory/store.py
       (FR-014, SC-005) (pairs: T040)
-- [ ] T042 [RED] Write failing test: `store.commit(order_id, record, last_commit)` writes version+1
+- [x] T042 [RED] Write failing test: `store.commit(order_id, record, last_commit)` writes version+1
       and the given last_commit {type, actor, reason, from_status, to_status} in the same replace,
       and a spawn child that exits right after os.replace leaves that new content; later layers seed
       test states through this same call —
       tests/integration/test_store_atomicity.py::test_commit_writes_version_and_last_commit (FR-012,
       FR-014, SC-005)
-- [ ] T043 [GREEN] Implement: version increment and last_commit inside the commit replace —
+- [x] T043 [GREEN] Implement: version increment and last_commit inside the commit replace —
       src/software_factory/store.py (FR-012, FR-014, SC-005) (pairs: T042)
+- [ ] T167 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/integration/test_store_atomicity.py::test_nested_lock_and_commit_contract: in one thread, lock() held while calling append_event and commit on the same order does not deadlock, while a second thread trying lock() on that order blocks until the first releases; commit returns the written record (version and last_commit); and commit on a missing order raises ORDER_NOT_FOUND (FR-014) (from: T039)
 
 ### Reconcile
 

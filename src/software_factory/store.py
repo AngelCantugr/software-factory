@@ -6,11 +6,13 @@ refused as ``UNSAFE_STORE_PATH`` (research R3).
 """
 
 import errno
+import fcntl
 import json
 import os
 import re
 import secrets
 import stat
+import threading
 from contextlib import contextmanager
 
 from software_factory.errors import FactoryError, ReasonCode
@@ -19,7 +21,10 @@ _ID_RE = re.compile(r"ord_[0-9a-f]{16}")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 ORDER_FILE = "order.json"
 EVENTS_FILE = "events.jsonl"
+LOCK_FILE = "order.lock"
 _MAX_CREATE_ATTEMPTS = 100
+# Locks held by the current thread, keyed by (store root, order id) -> re-entrancy depth.
+_held = threading.local()
 
 
 def _default_ids() -> str:
@@ -213,13 +218,64 @@ class Store:
                 os.close(dir_fd)
         return sorted(result)
 
+    @contextmanager
     def lock(self, order_id):
-        """Per-order exclusive lock (context manager). Not implemented yet (T039)."""
-        raise NotImplementedError
+        """Per-order exclusive lock (context manager).
+
+        Each outermost acquisition opens a fresh descriptor on ``order.lock`` and takes
+        ``flock(LOCK_EX)`` on it. A thread that already holds the lock re-enters without
+        flocking again (a second fresh-descriptor flock in the same thread would deadlock).
+        Held locks are keyed by the order directory's (st_dev, st_ino), so every spelling of
+        the same store root maps to the same lock.
+        """
+        locks = _held.__dict__.setdefault("locks", {})
+        with self._order_dir(order_id) as dir_fd:
+            st = os.fstat(dir_fd)
+            key = (st.st_dev, st.st_ino)
+            if key in locks:
+                locks[key] += 1
+                try:
+                    yield
+                finally:
+                    locks[key] -= 1
+                    if locks[key] == 0:
+                        del locks[key]
+                return
+            fd = self._open_in(dir_fd, LOCK_FILE, os.O_RDWR | os.O_CREAT)
+            try:
+                os.fchmod(fd, 0o600)  # independent of umask
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                locks[key] = 1
+                try:
+                    yield
+                finally:
+                    del locks[key]
+            finally:
+                os.close(fd)  # closing releases the flock
 
     def commit(self, order_id, record, last_commit):
-        """Atomically replace order.json, bumping version. Not implemented yet (T041/T043)."""
-        raise NotImplementedError
+        """Atomically replace order.json with version+1 and ``last_commit`` in one replace."""
+        with self.lock(order_id), self._order_dir(order_id) as dir_fd:
+            try:
+                fd = self._open_in(dir_fd, ORDER_FILE, os.O_RDONLY)
+            except FileNotFoundError as exc:
+                raise _not_found() from exc
+            with os.fdopen(fd, "rb") as fh:
+                stored = json.loads(fh.read())
+            written = {**record, "version": stored["version"] + 1, "last_commit": last_commit}
+            data = json.dumps(written, sort_keys=True).encode()
+            tmp_name = f".tmp-{secrets.token_hex(8)}"
+            try:
+                self._write_new_file(dir_fd, tmp_name, data)
+                os.replace(tmp_name, ORDER_FILE, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            except BaseException:
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                except OSError:
+                    pass
+                raise
+            os.fsync(dir_fd)
+            return written
 
     @staticmethod
     def _read_all(fd: int) -> bytes:
@@ -236,7 +292,7 @@ class Store:
         return events, end
 
     def append_event(self, order_id, event):
-        with self._order_dir(order_id) as dir_fd:
+        with self.lock(order_id), self._order_dir(order_id) as dir_fd:
             fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDWR | os.O_CREAT | os.O_APPEND)
             try:
                 os.fchmod(fd, 0o600)  # independent of umask
