@@ -1,10 +1,13 @@
 """The order core: draft creation and update (FR-001, FR-004, FR-009, FR-012, FR-020)."""
 
+import json
+import os
 import secrets
 import threading
 from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, ReasonCode
+from software_factory.hashing import request_hash
 from software_factory.lifecycle import check_actor
 from software_factory.store import Store
 
@@ -137,4 +140,44 @@ class OrderCore:
             )
 
     def seal_order(self, actor, order_id):
-        return None  # scaffold only; real behavior is implemented by the GREEN task
+        check_actor("seal_order", actor)
+        with self._store.lock(order_id):
+            order = self._store.read_order(order_id)
+            now = self._clock().isoformat()
+            request = {
+                **order["draft"],
+                "order_id": order_id,
+                "target_branch": f"factory/{order_id}",
+            }
+            request["request_hash"] = request_hash(request)
+            self._write_request(order_id, request)
+            last_commit = {
+                "type": "sealed",
+                "actor": actor,
+                "reason": None,
+                "from_status": "draft",
+                "to_status": "sealed",
+            }
+            record = {**order, "status": "sealed", "draft": None, "updated_at": now}
+            written = self._store.commit(order_id, record, last_commit)
+            self._store.append_event(
+                order_id, {**last_commit, "version": written["version"], "at": now}
+            )
+            return request["request_hash"]
+
+    def _write_request(self, order_id, request):
+        """Write request.json by atomic replace, through the order directory descriptor."""
+        store = self._store
+        data = json.dumps(request, sort_keys=True).encode()
+        tmp_name = f".tmp-{secrets.token_hex(8)}"
+        with store._order_dir(order_id) as dir_fd:
+            try:
+                store._write_new_file(dir_fd, tmp_name, data)
+                os.replace(tmp_name, "request.json", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            except BaseException:
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                except OSError:
+                    pass
+                raise
+            os.fsync(dir_fd)

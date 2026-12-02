@@ -284,15 +284,15 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 
 ### Seal
 
-- [ ] T067 [RED] Write failing test: sealing a complete draft that has empty memories ([]) and empty
+- [x] T067 [RED] Write failing test: sealing a complete draft that has empty memories ([]) and empty
       conventions ("") sets status sealed, target branch factory/<order-id>, a request hash over
       every sealed field, writes request.json and appends one sealed event whose actor is the
       caller's — tests/unit/test_seal.py::test_seal_complete_draft (FR-003, FR-020, US1)
-- [ ] T068 [GREEN] Implement: seal_order success path — src/software_factory/core.py (FR-003,
+- [x] T068 [GREEN] Implement: seal_order success path — src/software_factory/core.py (FR-003,
       FR-020, US1) (pairs: T067)
-- [ ] T069 [RED] Write failing test: seal_order with a missing actor or actor core raises
+- [x] T069 [RED] Write failing test: seal_order with a missing actor or actor core raises
       INVALID_ACTOR and writes nothing — tests/unit/test_seal.py::test_seal_checks_actor (FR-020)
-- [ ] T070 [GREEN] Implement: actor check first in seal_order — src/software_factory/core.py
+- [x] T070 [GREEN] Implement: actor check first in seal_order — src/software_factory/core.py
       (FR-020) (pairs: T069)
 ### Seal field checks
 
