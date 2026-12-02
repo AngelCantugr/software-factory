@@ -125,3 +125,149 @@ def test_seal_checks_actor(core_factory, store_root, bad):
         f"seal_order by {bad!r} must be INVALID_ACTOR, got {code}"
     )
     assert snapshot(store_root) == before, f"seal_order by {bad!r} must write nothing"
+
+
+# --- Seal field checks (FR-002, FR-016) -------------------------------------------------
+
+def _draft(core, **overrides):
+    """A draft from FIELDS with overrides applied; an override of None removes the field."""
+    fields = {k: v for k, v in {**FIELDS, **overrides}.items() if v is not None}
+    first = {k: fields.pop(k) for k in ("intent", "brief", "repo") if k in fields}
+    order_id = core.create_order("model", first)
+    if fields:
+        core.update_draft("model", order_id, fields)
+    return order_id
+
+
+def _refused(core, store_root, order_id, expected_code, field=None):
+    """Seal must raise FactoryError with expected_code and leave the store byte-identical."""
+    before = snapshot(store_root)
+    try:
+        core.seal_order("operator", order_id)
+    except FactoryError as err:
+        assert err.code is expected_code, f"expected {expected_code}, got {err.code}"
+        if field is not None:
+            assert err.field == field, f"error must name field {field!r}, got {err.field!r}"
+        assert snapshot(store_root) == before, "a refused seal must change nothing in the store"
+        return err
+    pytest.fail(f"seal_order must refuse with {expected_code}, but it sealed the order")
+
+
+def _without_model():
+    return {"args": ["--fast"]}
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "intent",
+        "brief",
+        "repo",
+        "base_sha",
+        "runner_id",
+        "launch_description",
+        "launch_description.model",
+        "deliverable_predicate",
+    ],
+)
+def test_missing_field_refused(core_factory, store_root, field):
+    core = core_factory()
+    if field == "launch_description.model":
+        order_id = _draft(core, launch_description=_without_model())
+    else:
+        order_id = _draft(core, **{field: None})
+    store = Store(store_root)
+    events_before = store.read_events(order_id)
+
+    # FR-002: MISSING_FIELD naming the missing field, order left draft, nothing written
+    err = _refused(core, store_root, order_id, ReasonCode.MISSING_FIELD, field)
+
+    assert store.read_order(order_id)["status"] == "draft", (
+        f"order missing {field} must stay draft (FR-002)"
+    )
+    assert store.read_events(order_id) == events_before, "refusal must append no event"
+    assert not (store_root / order_id / "request.json").exists(), (
+        "a refused seal must not write request.json"
+    )
+    assert err.field == field
+
+
+@pytest.mark.parametrize(
+    "bad_sha", ["b" * 39, "b" * 41, "g" * 40, "b" * 39 + "z", "sha:" + "b" * 36]
+)
+def test_bad_base_sha_refused(core_factory, store_root, bad_sha):
+    core = core_factory()
+    order_id = _draft(core, base_sha=bad_sha)
+
+    # FR-002: a base SHA that is not 40 hexadecimal characters is INVALID_FIELD naming base_sha
+    _refused(core, store_root, order_id, ReasonCode.INVALID_FIELD, "base_sha")
+    assert Store(store_root).read_order(order_id)["status"] == "draft"
+
+
+def test_unknown_runner_refused(core_factory, store_root):
+    core = core_factory()
+    order_id = _draft(core, runner_id="nonexistent")
+
+    # FR-002 / data-model: runner_id outside the core's runner mapping is UNKNOWN_RUNNER
+    _refused(core, store_root, order_id, ReasonCode.UNKNOWN_RUNNER)
+    assert Store(store_root).read_order(order_id)["status"] == "draft"
+
+
+def _secret():
+    return "ghp_" + "a" * 36
+
+
+def _scanned_cases():
+    s = _secret()
+    vp = {**FIELDS["deliverable_predicate"]}
+    return {
+        "brief": ({"brief": f"line one\n{s}\nline three"}, "brief:2"),
+        "intent": ({"intent": f"ok\nok\n{s}"}, "intent:3"),
+        "repo": ({"repo": f"https://x:{s}@example.com/r"}, "repo:1"),
+        "conventions": ({"conventions": f"a\nb\nc\nd\n{s}"}, "conventions:5"),
+        "memory": ({"memories": ["fine", f"x\n{s}"]}, "memories[1]:2"),
+        "launch_args": (
+            {"launch_description": {"model": "model-x", "args": {"env": {"TOKEN": s}}}},
+            "launch_description.args.env.TOKEN:1",
+        ),
+        "verify_cmd": (
+            {"deliverable_predicate": {**vp, "verify": [{"cmd": f"curl {s}", "expect": "0"}]}},
+            "deliverable_predicate.verify[0].cmd:1",
+        ),
+    }
+
+
+@pytest.mark.parametrize("name", list(_scanned_cases()))
+def test_secret_in_any_scanned_field_refused(core_factory, store_root, name):
+    overrides, location = _scanned_cases()[name]
+    core = core_factory()
+    order_id = _draft(core, **overrides)
+
+    # FR-016: SECRET_IN_BRIEF naming path and line, never the value
+    err = _refused(core, store_root, order_id, ReasonCode.SECRET_IN_BRIEF)
+    assert err.location == location, f"location must be {location!r}, got {err.location!r}"
+    assert _secret() not in str(err) and _secret() not in repr(err), (
+        "the secret value must never appear in the error text"
+    )
+    assert Store(store_root).read_order(order_id)["status"] == "draft"
+
+
+def test_seal_check_order(core_factory, store_root):
+    s = _secret()
+    bad_sha = "z" * 40
+    # Each case stacks conditions; the earliest in MISSING_FIELD, INVALID_FIELD, UNKNOWN_RUNNER,
+    # SECRET_IN_BRIEF order must be the one reported (data-model "Seal check order", FR-002).
+    cases = [
+        ({"intent": None, "base_sha": bad_sha, "runner_id": "nope", "brief": s},
+         ReasonCode.MISSING_FIELD, "intent"),
+        ({"base_sha": bad_sha, "runner_id": "nope", "brief": s},
+         ReasonCode.INVALID_FIELD, "base_sha"),
+        ({"base_sha": bad_sha, "brief": s}, ReasonCode.INVALID_FIELD, "base_sha"),
+        ({"runner_id": "nope", "brief": s}, ReasonCode.UNKNOWN_RUNNER, None),
+        ({"brief": s}, ReasonCode.SECRET_IN_BRIEF, None),
+    ]
+    for overrides, code, field in cases:
+        core = core_factory()
+        order_id = _draft(core, **overrides)
+        err = _refused(core, store_root, order_id, code, field)
+        assert s not in str(err) and s not in repr(err)
