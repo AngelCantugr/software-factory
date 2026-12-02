@@ -645,7 +645,6 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 - [x] T204 [RED] Write failing test: cancelling a draft that has an unlogged update commit raises INVALID_TRANSITION and appends no event, including the recovered one — tests/unit/test_order_book.py::test_refused_cancel_appends_no_recovered_event (FR-017) (from: T153)
 - [x] T205 [GREEN] Implement: validate the cancel transition from the current status under the lock before reconciling — src/software_factory/core.py (FR-017) (from: T154) (pairs: T204)
 - [x] T206 [SKIP-TDD: test-only regression guard for a crash reported on mixed key types, no new behavior] Write a test-only regression guard: a draft field dict that mixes integer and string keys is refused with INVALID_FIELD instead of crashing — tests/unit/test_create.py::test_draft_refuses_mixed_key_types (FR-001) (from: T198)
-- [x] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
+- [ ] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
       test (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
       check: `uv run pytest -q`
-      evidence: check exit=0 tree=e3ed43088e5f3a018a51e98bb108b1c0281e0c43 log-sha256=60c8ff0b1e9e1b8db2f6a0caee901bae5dc4d9014979fe83da8603dad5482077 at=2026-12-02T15:42:46Z
