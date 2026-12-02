@@ -218,6 +218,9 @@ class OrderCore:
             )
             return request["request_hash"]
 
+    def dispatch(self, actor, order_id, approval):
+        return None
+
     def _write_request(self, order_id, request):
         """Write request.json by atomic replace, through the order directory descriptor."""
         store = self._store
