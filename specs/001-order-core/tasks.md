@@ -418,61 +418,64 @@ from PR 2. Owns FR-005 to FR-010, FR-015, FR-019, FR-021, SC-001, SC-002 and SC-
 
 ### Dispatch and launch
 
-- [ ] T106 [RED] Write failing test: a single dispatch with an operator approval for the sealed hash
+- [x] T106 [RED] Write failing test: a single dispatch with an operator approval for the sealed hash
       records the approval (source operator_signal), consumes the attempt, moves sealed to launching
       to running with the handle, gives the runner exactly one launch with the sealed launch
       description, and appends a dispatched then a launched event, both with actor operator —
       tests/integration/test_dispatch_launch.py::test_successful_dispatch (FR-005, FR-007, FR-010,
       FR-020, US2)
-- [ ] T107 [GREEN] Implement: the commit, single runner launch and handle store for one caller
+- [x] T107 [GREEN] Implement: the commit, single runner launch and handle store for one caller
       (event type and actor only; locking and the hash fields on the event are driven by the
       concurrency and join tests below) — src/software_factory/core.py (FR-005, FR-007, FR-010,
       FR-020, US2) (pairs: T106)
-- [ ] T108 [RED] Write failing test: the launching commit writes launch_attempt {pid, process_token,
+- [x] T108 [RED] Write failing test: the launching commit writes launch_attempt {pid, process_token,
       started_at}, and storing the handle clears it —
       tests/integration/test_dispatch_launch.py::test_in_flight_marker_lifecycle (FR-010, FR-021)
-- [ ] T109 [GREEN] Implement: in-flight marker set at commit and cleared when launch returns —
+- [x] T109 [GREEN] Implement: in-flight marker set at commit and cleared when launch returns —
       src/software_factory/core.py (FR-010, FR-021) (pairs: T108)
-- [ ] T110 [RED] Write failing test: a launch that raises leaves the order launching with the marker
+- [x] T110 [RED] Write failing test: a launch that raises leaves the order launching with the marker
       cleared and one launch_outcome_unknown event, and the attempt stays consumed —
       tests/integration/test_dispatch_launch.py::test_launch_exception_leaves_launching (FR-010,
       US3)
-- [ ] T111 [GREEN] Implement: catch Exception from launch as an unknown outcome —
+- [x] T111 [GREEN] Implement: catch Exception from launch as an unknown outcome —
       src/software_factory/core.py (FR-010, US3) (pairs: T110)
-- [ ] T112 [RED] Write failing test: when the order is running with the same handle already stored,
+- [x] T112 [RED] Write failing test: when the order is running with the same handle already stored,
       the returning dispatch clears the marker and appends no event —
       tests/integration/test_dispatch_launch.py::test_same_handle_already_stored_is_noop (FR-010)
-- [ ] T113 [GREEN] Implement: same-handle no-op in the second lock phase —
+- [x] T113 [GREEN] Implement: same-handle no-op in the second lock phase —
       src/software_factory/core.py (FR-010) (pairs: T112)
-- [ ] T114 [RED] Write failing test: when the order is no longer launching and the stored response
+- [x] T114 [RED] Write failing test: when the order is no longer launching and the stored response
       is absent or different (for example failed), the handle is stored without a transition and one
       late_handle event (actor core) is appended, with no relaunch —
       tests/integration/test_dispatch_launch.py::test_late_handle_recorded_without_transition
       (FR-010, FR-008)
-- [ ] T115 [GREEN] Implement: late_handle branch — src/software_factory/core.py (FR-010, FR-008)
+- [x] T115 [GREEN] Implement: late_handle branch — src/software_factory/core.py (FR-010, FR-008)
       (pairs: T114)
-- [ ] T116 [RED] Write failing test: when order.json's version is ahead of its last event (seeded
+- [x] T116 [RED] Write failing test: when order.json's version is ahead of its last event (seeded
       with store.commit and no event), the next seal_order or dispatch on that order runs
       store.reconcile right after taking the lock and before any refusal check, so the recovered
       event precedes the operation's own event (and a refused call still appends the recovered
       event) — tests/integration/test_dispatch_launch.py::test_mutating_operations_reconcile_first
       (FR-012, SC-005)
-- [ ] T117 [GREEN] Implement: call store.reconcile under the order lock at the start of seal_order
+- [x] T117 [GREEN] Implement: call store.reconcile under the order lock at the start of seal_order
       and dispatch (resolve below and cancel_order in PR 5 follow the same rule) —
       src/software_factory/core.py (FR-012, SC-005) (pairs: T116)
-- [ ] T118 [RED] Write failing test: 100 concurrent dispatch calls on one sealed order give exactly
+- [x] T118 [RED] Write failing test: 100 concurrent dispatch calls on one sealed order give exactly
       one launch and 99 ALREADY_DISPATCHED refusals —
       tests/integration/test_dispatch_concurrency.py::test_hundred_concurrent_dispatches_one_launch
       (FR-008, SC-001)
-- [ ] T119 [GREEN] Implement: take the order lock around check-and-commit in dispatch —
+- [x] T119 [GREEN] Implement: take the order lock around check-and-commit in dispatch —
       src/software_factory/core.py (FR-008, SC-001) (pairs: T118)
-- [ ] T120 [RED] Write failing test: every launch in the fake runner's log has a dispatched event
+- [x] T120 [RED] Write failing test: every launch in the fake runner's log has a dispatched event
       whose request_hash equals request.json's and whose approval_source is operator_signal, and no
       launch lacks one —
       tests/integration/test_dispatch_concurrency.py::test_launch_log_joins_dispatched_events
       (SC-002)
-- [ ] T121 [GREEN] Implement: dispatched event fields request_hash and approval_source —
+- [x] T121 [GREEN] Implement: dispatched event fields request_hash and approval_source —
       src/software_factory/core.py (SC-002) (pairs: T120)
+- [ ] T185 [SKIP-TDD: test-only regression guard for mutation gaps reported on dispatch launch, no new behavior] Write a test-only regression guard: a successful dispatch returns the status running, so a caller can read the outcome without a second lookup — tests/integration/test_dispatch_launch.py::test_dispatch_returns_running_status (FR-007, FR-010) (from: T107)
+- [ ] T186 [SKIP-TDD: test-only regression guard for mutation gaps reported on dispatch launch, no new behavior] Write a test-only regression guard: when the runner raises during launch, dispatch raises LAUNCH_OUTCOME_UNKNOWN whose cause, context and args do not carry the runner exception text, and when the order has meanwhile left launching (for example cancelled) the marker is cleared with no event while the same error is raised — tests/integration/test_dispatch_launch.py::test_unknown_outcome_error_is_clean_and_covers_non_launching (FR-012, FR-010) (from: T111)
+- [ ] T187 [SKIP-TDD: test-only regression guard for mutation gaps reported on dispatch launch, no new behavior] Write a test-only regression guard: while a launch is blocked inside the runner, a second dispatch of the same order from another thread is refused with ALREADY_DISPATCHED before the runner is released, which shows the order lock is not held across the runner call — tests/integration/test_dispatch_concurrency.py::test_second_dispatch_refused_while_launch_in_flight (FR-008, FR-010) (from: T119)
 
 ### Resolve
 

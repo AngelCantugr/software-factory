@@ -188,6 +188,7 @@ class OrderCore:
     def seal_order(self, actor, order_id):
         check_actor("seal_order", actor)
         with self._store.lock(order_id):
+            self._store.reconcile(order_id)
             order = self._store.read_order(order_id)
             transition(order["status"], "sealed")
             draft = order["draft"]
@@ -226,14 +227,132 @@ class OrderCore:
             check_actor("dispatch", actor)
             raise
         with self._store.lock(order_id):
+            self._store.reconcile(order_id)
             order = self._store.read_order(order_id)
             try:
                 check_actor("dispatch", actor)
-                self._check_dispatchable(order_id, order, approval)
+                request = self._check_dispatchable(order_id, order, approval)
             except FactoryError as refusal:
                 self._audit_refusal(order_id, order, refusal.code)
                 raise
-            return self._launch(order_id, order)
+            runner = self._runners[request["runner_id"]]
+            self._commit_launching(order_id, order, request["request_hash"], actor)
+        # No lock is held across the runner call (research R5): other dispatches are refused
+        # ALREADY_DISPATCHED meanwhile, and the in-flight marker tells resolve a launch is live.
+        handle, unknown = None, False
+        try:
+            handle = runner.launch(order_id, request["launch_description"])
+        except Exception:  # noqa: BLE001 - any runner failure is an unknown outcome (R6)
+            # Record only that it happened; the runner's exception is never stored or chained.
+            unknown = True
+        with self._store.lock(order_id):
+            if unknown:
+                status = self._record_unknown_outcome(order_id)
+            else:
+                status = self._store_handle(order_id, handle, actor)
+        if unknown:
+            # Raised outside the except block, so the runner's exception is neither
+            # __cause__ nor __context__ (research R6).
+            raise FactoryError(ReasonCode.LAUNCH_OUTCOME_UNKNOWN)
+        return status
+
+    def _commit_launching(self, order_id, order, sealed_hash, actor):
+        """Commit sealed -> launching: approval recorded, attempt consumed, marker set."""
+        now = self._clock().isoformat()
+        last_commit = {
+            "type": "dispatched",
+            "actor": actor,
+            "reason": None,
+            "from_status": "sealed",
+            "to_status": "launching",
+        }
+        record = {
+            **order,
+            "status": "launching",
+            "approval": {"source": "operator_signal", "request_hash": sealed_hash, "at": now},
+            "launch_attempt": {
+                "pid": os.getpid(),
+                "process_token": secrets.token_hex(8),
+                "started_at": now,
+            },
+            "updated_at": now,
+        }
+        written = self._store.commit(order_id, record, last_commit)
+        self._store.append_event(
+            order_id,
+            {
+                **last_commit,
+                "version": written["version"],
+                "request_hash": sealed_hash,
+                "approval_source": "operator_signal",
+                "at": now,
+            },
+        )
+
+    def _store_handle(self, order_id, handle, actor):
+        """Second lock phase after a launch that returned `handle`; returns the final status."""
+        order = self._store.read_order(order_id)
+        status = order["status"]
+        stored = order.get("response")
+        now = self._clock().isoformat()
+        if status == "running" and isinstance(stored, dict) and stored.get("handle") == handle:
+            # The same handle is already stored: only the marker is left to clear, no event.
+            self._clear_marker(order_id, order)
+            return status
+        response = {"handle": handle, "launched_at": now}
+        if status == "launching":
+            last_commit = {
+                "type": "launched",
+                "actor": actor,
+                "reason": None,
+                "from_status": "launching",
+                "to_status": "running",
+            }
+            new_status = transition("launching", "running")
+        else:
+            # The order moved on while the runner call was in flight: keep the handle, no transition.
+            last_commit = {
+                "type": "late_handle",
+                "actor": "core",
+                "reason": None,
+                "from_status": status,
+                "to_status": status,
+            }
+            new_status = status
+        record = {
+            **order,
+            "status": new_status,
+            "response": response,
+            "launch_attempt": None,
+            "updated_at": now,
+        }
+        written = self._store.commit(order_id, record, last_commit)
+        self._store.append_event(order_id, {**last_commit, "version": written["version"], "at": now})
+        return new_status
+
+    def _record_unknown_outcome(self, order_id):
+        """Second lock phase after a launch that raised: the order stays launching."""
+        order = self._store.read_order(order_id)
+        if order["status"] != "launching":
+            self._clear_marker(order_id, order)
+            return order["status"]
+        now = self._clock().isoformat()
+        last_commit = {
+            "type": "launch_outcome_unknown",
+            "actor": "core",
+            "reason": ReasonCode.LAUNCH_OUTCOME_UNKNOWN.value,
+            "from_status": "launching",
+            "to_status": "launching",
+        }
+        record = {**order, "launch_attempt": None, "updated_at": now}
+        written = self._store.commit(order_id, record, last_commit)
+        self._store.append_event(order_id, {**last_commit, "version": written["version"], "at": now})
+        return "launching"
+
+    def _clear_marker(self, order_id, order):
+        """Clear the in-flight marker without a commit: no version bump, so no event is owed."""
+        if order.get("launch_attempt") is not None:
+            self._replace_file(order_id, "order.json", {**order, "launch_attempt": None})
 
     def _check_dispatchable(self, order_id, order, approval):
         """Refuse in the FR-019 order (the actor was checked first); read-only."""
@@ -258,6 +377,7 @@ class OrderCore:
             raise FactoryError(ReasonCode.HASH_MISMATCH)
         if not (isinstance(approval, dict) and approval.get("request_hash") == sealed_hash):
             raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
+        return request
 
     def _audit_refusal(self, order_id, order, code):
         """Append the one event-only `dispatch_refused` event; order.json is not touched."""
@@ -274,9 +394,6 @@ class OrderCore:
             },
         )
 
-    def _launch(self, order_id, order):
-        """Placeholder: a dispatch that passes every check launches nothing yet."""
-
     def _read_request(self, order_id):
         """Read the stored request.json; an unreadable or non-object file is a tampered request."""
         store = self._store
@@ -292,14 +409,17 @@ class OrderCore:
         return request
 
     def _write_request(self, order_id, request):
-        """Write request.json by atomic replace, through the order directory descriptor."""
+        self._replace_file(order_id, "request.json", request)
+
+    def _replace_file(self, order_id, name, content):
+        """Write `name` by atomic replace, through the order directory descriptor."""
         store = self._store
-        data = json.dumps(request, sort_keys=True).encode()
+        data = json.dumps(content, sort_keys=True).encode()
         tmp_name = f".tmp-{secrets.token_hex(8)}"
         with store._order_dir(order_id) as dir_fd:
             try:
                 store._write_new_file(dir_fd, tmp_name, data)
-                os.replace(tmp_name, "request.json", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+                os.replace(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
             except BaseException:
                 try:
                     os.unlink(tmp_name, dir_fd=dir_fd)

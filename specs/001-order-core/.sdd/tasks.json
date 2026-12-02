@@ -1454,6 +1454,33 @@
       "expected_files": [
         "tests/unit/test_dispatch_checks.py"
       ]
+    },
+    "T185": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_dispatch_launch.py"
+      ]
+    },
+    "T186": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_dispatch_launch.py"
+      ]
+    },
+    "T187": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_dispatch_concurrency.py"
+      ]
     }
   }
 }

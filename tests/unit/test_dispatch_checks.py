@@ -74,6 +74,7 @@ def seed(store, order_id, status):
             "to_status": status,
         },
     )
+    store.reconcile(order_id)  # seeded state carries its event, as a completed commit does
 
 
 def refusal(core, *args):

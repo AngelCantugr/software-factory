@@ -351,6 +351,7 @@ def _non_draft_order(store_root, status, draft):
         {"type": "sealed", "actor": "model", "reason": None,
          "from_status": "draft", "to_status": status},
     )
+    store.reconcile(order_id)  # seeded state carries its event, as a completed commit does
     return order_id
 
 
