@@ -328,6 +328,9 @@ class Store:
                 fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDWR | os.O_CREAT | os.O_APPEND)
                 created = True
             try:
+                # Exclusive on this open file description: a reader's shared flock waits, so
+                # it can never straddle the torn-tail repair. Closing the fd releases it.
+                fcntl.flock(fd, fcntl.LOCK_EX)
                 os.fchmod(fd, 0o600)  # independent of umask
                 events, end = self._complete_events(self._read_all_from_start(fd))
                 size = os.fstat(fd).st_size
@@ -356,6 +359,7 @@ class Store:
             except FileNotFoundError:
                 return []
             try:
+                fcntl.flock(fd, fcntl.LOCK_SH)  # never observe a half-finished repair/append
                 return self._complete_events(self._read_all(fd))[0]
             finally:
                 os.close(fd)
