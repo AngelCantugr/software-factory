@@ -220,3 +220,83 @@ def test_nested_lock_and_commit_contract(store_root, fixed_ids):
         assert exc.code == ReasonCode.ORDER_NOT_FOUND, f"expected ORDER_NOT_FOUND, got {exc.code}"
     else:
         raise AssertionError("commit on a missing order must raise FactoryError")
+
+
+def test_read_events_never_sees_spliced_torn_tail(store_root, fixed_ids, monkeypatch):
+    """FR-012/FR-014: a reader racing append_event's torn-tail repair never sees spliced bytes.
+
+    events.jsonl holds one complete event plus a torn partial second line. The reader's first
+    read of the file returns those bytes; before its second read, append_event truncates the torn
+    fragment and appends a new event. The reader must return either the pre-repair log (one
+    event) or the full post-append log (two complete events), never a splice of the two.
+    """
+    import software_factory.store as store_module
+
+    store = _store(store_root, ids=fixed_ids)
+    order_id = store.create_order({"repo": "repo-a", "status": "draft", "version": 1})
+    events_path = os.path.join(store_root, order_id, "events.jsonl")
+    first = {"type": "sealed", "actor": "operator", "reason": "OK", "order_id": order_id, "seq": 1}
+    with open(events_path, "wb") as fh:
+        fh.write(json.dumps(first, sort_keys=True).encode() + b"\n")
+        fh.write(b'{"actor": "operator", "ty')  # torn final line, no newline
+    new_event = {"type": "refused", "actor": "operator", "reason": "STALE_VERSION"}
+    expected_second = {**new_event, "order_id": order_id, "seq": 2}
+
+    real_read = os.read
+    state = {"reader_reads": 0, "append_error": None}
+    appender = {}
+    writer = _store(store_root)
+
+    def append():
+        try:
+            writer.append_event(order_id, new_event)
+        except Exception as exc:  # noqa: BLE001 - surfaced by the assertion below
+            state["append_error"] = repr(exc)
+
+    def racing_read(fd, n):
+        try:
+            target = os.readlink(f"/proc/self/fd/{fd}")
+        except OSError:
+            target = ""
+        if (
+            not target.endswith("/events.jsonl")
+            or threading.current_thread() is appender.get("thread")
+        ):
+            return real_read(fd, n)
+        state["reader_reads"] += 1
+        if state["reader_reads"] == 2:
+            thread = threading.Thread(target=append, daemon=True)
+            appender["thread"] = thread
+            thread.start()
+            thread.join(0.5)  # finishes if unobstructed; a reader-held lock may block it instead
+        return real_read(fd, n)
+
+    monkeypatch.setattr(store_module.os, "read", racing_read)
+    try:
+        result = None
+        error = None
+        try:
+            result = store.read_events(order_id)
+        except Exception as exc:  # noqa: BLE001 - reported through the assertion below
+            error = repr(exc)
+    finally:
+        monkeypatch.undo()
+        thread = appender.get("thread")
+        if thread is not None:
+            thread.join(10)
+
+    assert state["reader_reads"] >= 2, "reader must read events.jsonl at least twice to race"
+    assert state["append_error"] is None, f"append_event must succeed, got {state['append_error']}"
+    assert error is None, f"read_events must not raise during a torn-tail repair, raised {error}"
+    assert result in ([first], [first, expected_second]), (
+        "read_events must return exactly the pre-repair events [seq 1] or the full post-append "
+        f"log [seq 1, seq 2] with every field; got a spliced/partial result: {result!r}"
+    )
+
+    with open(events_path, "rb") as fh:
+        raw = fh.read()
+    assert raw.endswith(b"\n"), "final events.jsonl must end with a complete line"
+    on_disk = [json.loads(line) for line in raw.split(b"\n") if line]
+    assert on_disk == [first, expected_second], (
+        f"final log must hold exactly the two complete events, got {on_disk!r}"
+    )
