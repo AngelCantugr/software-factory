@@ -297,6 +297,9 @@ class OrderCore:
                 return self._commit_resolution(order_id, order, "failed", None)
             return self._commit_resolution(order_id, order, "running", handle)
 
+    def cancel_order(self, actor, order_id):
+        return None
+
     def get_order(self, actor, order_id):
         """The fixed-field summary of one order; read-only, never reconciles (FR-015, FR-013)."""
         check_actor("get_order", actor)

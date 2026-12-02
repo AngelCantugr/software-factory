@@ -305,3 +305,71 @@ def test_list_skips_only_vanished_orders(core, monkeypatch):
 
     monkeypatch.setattr(core._store, "read_order", corrupt)
     assert refusal_code(core.list_orders, "operator") == "MISSING_FIELD"
+
+
+def test_cancel_sealed_and_running(core):
+    # FR-017, US4: cancelling a sealed or a running order gives `cancelled` and one `cancelled`
+    # event whose actor is the caller's (FR-020).
+    sealed_id, _ = make_sealed(core)
+    assert [e["type"] for e in core.get_events("core", sealed_id)] == ["created", "sealed"]
+    assert core.cancel_order("model", sealed_id) == "cancelled", "cancel of a sealed order"
+    assert core.get_order("core", sealed_id)["status"] == "cancelled"
+    events = core.get_events("core", sealed_id)
+    assert [e["type"] for e in events] == ["created", "sealed", "cancelled"]
+    assert events[-1]["actor"] == "model", "cancel's actor is the caller's (FR-020)"
+    assert (events[-1]["from_status"], events[-1]["to_status"]) == ("sealed", "cancelled")
+
+    running_id = make_running(core, repo="example/b")
+    assert len(core.get_events("core", running_id)) == 4
+    assert core.cancel_order("operator", running_id) == "cancelled", "cancel of a running order"
+    assert core.get_order("core", running_id)["status"] == "cancelled"
+    events = core.get_events("core", running_id)
+    assert [e["type"] for e in events] == ["created", "sealed", "dispatched", "launched", "cancelled"]
+    assert events[-1]["actor"] == "operator", "cancel's actor is the caller's (FR-020)"
+    assert (events[-1]["from_status"], events[-1]["to_status"]) == ("running", "cancelled")
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["launching", "delivered", "partial", "failed", "landed", "closed", "cancelled"],
+)
+def test_cancel_other_states_and_actor_refused(core, store_root, status):
+    # FR-017, FR-011: cancel from draft, launching or any terminal state is INVALID_TRANSITION
+    # and appends no event.
+    draft_id = make_draft(core)
+    assert refusal_code(core.cancel_order, "model", draft_id) == "INVALID_TRANSITION"
+    assert [e["type"] for e in core.get_events("core", draft_id)] == ["created"]
+    assert core.get_order("core", draft_id)["status"] == "draft"
+
+    order_id, _ = make_sealed(core, repo="example/b")
+    store = Store(store_root)
+    record = store.read_order(order_id)
+    record["status"] = status
+    store.commit(
+        order_id,
+        record,
+        {
+            "type": status,
+            "actor": "core",
+            "reason": None,
+            "from_status": "sealed",
+            "to_status": status,
+        },
+    )
+    store.reconcile(order_id)
+    count = len(core.get_events("core", order_id))
+    assert count == 3
+    assert refusal_code(core.cancel_order, "operator", order_id) == "INVALID_TRANSITION"
+    assert len(core.get_events("core", order_id)) == count, "a refused cancel appends no event"
+    assert core.get_order("core", order_id)["status"] == status
+
+    # FR-020: a missing or other actor (core included) is INVALID_ACTOR, on a cancellable order
+    # too, with no event and no status change.
+    sealed_id, _ = make_sealed(core, repo="example/c")
+    for bad_actor in (None, "", "core", "stranger", "Model", 7):
+        assert refusal_code(core.cancel_order, bad_actor, sealed_id) == "INVALID_ACTOR", bad_actor
+    assert [e["type"] for e in core.get_events("core", sealed_id)] == ["created", "sealed"]
+    assert core.get_order("core", sealed_id)["status"] == "sealed"
+    # Plan-sourced (core-api.md line 20 and the cancel_order check order; research.md line 146):
+    # the actor is checked before the state, so a bad actor on a draft is INVALID_ACTOR.
+    assert refusal_code(core.cancel_order, "core", draft_id) == "INVALID_ACTOR"
