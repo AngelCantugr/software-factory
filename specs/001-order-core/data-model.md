@@ -1,5 +1,10 @@
 # Data Model: Order Core
 
+> **Superseded in part by [002-factory-database](../002-factory-database/data-model.md).** The
+> storage layout, the order record (`order.json`) and the event log (`events.jsonl`) described
+> below are replaced by the SQLite tables there; the sealed fields, the hash rules and the
+> lifecycle still hold.
+
 Entities from the spec, with fields, validation and state rules. Field names are the ones used in
 the store files and in the sealed hash.
 

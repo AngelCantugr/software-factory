@@ -175,6 +175,25 @@ def test_identity_change_after_connect_refused(store_root):
     assert caught.value.code == ReasonCode.UNSAFE_STORE_PATH
 
 
+def test_symlinked_root_ancestor_refused(tmp_path):
+    """A symlink in any component of the store path is UNSAFE_STORE_PATH (FR-014, R3)."""
+    target_a = tmp_path / "target_a"
+    target_a.mkdir()
+    (tmp_path / "link_a").symlink_to(target_a, target_is_directory=True)
+    with pytest.raises(FactoryError) as caught:
+        SqliteStore(tmp_path / "link_a" / "nested")  # nested missing beneath the symlink
+    assert caught.value.code == ReasonCode.UNSAFE_STORE_PATH
+    assert os.listdir(target_a) == [], "nothing may be created in the symlink target"
+
+    target_b = tmp_path / "target_b"
+    (target_b / "nested").mkdir(parents=True)
+    (tmp_path / "link_b").symlink_to(target_b, target_is_directory=True)
+    with pytest.raises(FactoryError) as caught:
+        SqliteStore(tmp_path / "link_b" / "nested")  # nested already existing
+    assert caught.value.code == ReasonCode.UNSAFE_STORE_PATH
+    assert os.listdir(target_b / "nested") == [], "nothing may be created in the symlink target"
+
+
 def test_directory_swap_after_open_refused(store_root, tmp_path):
     # R3 step 4: a root renamed away and replaced by another store is not followed by SQLite.
     store = SqliteStore(store_root)

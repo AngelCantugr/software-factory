@@ -377,7 +377,7 @@ class OrderCore:
         return status
 
     def get_order(self, actor, order_id):
-        """The fixed-field summary of one order; read-only, never reconciles (FR-015, FR-013)."""
+        """The fixed-field summary of one order; read-only, reads only (FR-015, FR-013)."""
         check_actor("get_order", actor)
         order = self._store.read_order(order_id)
         return {name: order.get(name) for name in _SUMMARY_FIELDS}
@@ -435,7 +435,7 @@ class OrderCore:
         return recorded is None or current is None or recorded == current
 
     def _record_inconclusive(self, order_id, order):
-        """Append the one event-only `resolution_inconclusive` event; order.json is not touched."""
+        """Append the one event-only `resolution_inconclusive` event."""
         event = _event("resolution_inconclusive", "core", "launching", "launching", None)
         event["at"] = self._clock().isoformat()
         self._store.append_event(order_id, {**event, "version": order["version"]}, order["version"])
@@ -592,7 +592,7 @@ class OrderCore:
             raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
 
     def _audit_refusal(self, order_id, order, code):
-        """Append the one event-only `dispatch_refused` event; order.json is not touched."""
+        """Append the one event-only `dispatch_refused` event."""
         event = _event(
             "dispatch_refused",
             "core",

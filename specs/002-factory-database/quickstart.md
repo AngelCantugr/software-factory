@@ -29,6 +29,7 @@ Expected: all tests pass, none skipped (constitution VII).
 | First open from two processes; kill during initialisation | FR-011, SC-001, SC-008 | `tests/integration/test_store_open_race.py` |
 | `REPLACE` on events and requests is refused; marker clearing; late handle replaces a response | FR-004 to FR-006 | `tests/unit/test_store_immutability.py` |
 | Store-level kill points and 100-racer dispatch | SC-001, SC-002 | `tests/integration/test_store_crash.py`, `tests/integration/test_store_concurrency.py` |
+| Core kill at every write point; 100 racing dispatches through the core; racing seals; per-field tamper | SC-001, SC-002, SC-004 | `tests/integration/test_core_crash_points.py`, `test_core_concurrency.py`, `test_seal_race.py`, `test_tamper.py` |
 | Forced `StoreConflict` retries exactly once | FR-007 | `tests/unit/test_core_retry.py` |
 | Counts, planted unapproved and double dispatches, export | FR-012, FR-013, SC-007 | `tests/unit/test_store_questions.py` |
 | Core touches no store internals | FR-009, SC-006 | `tests/contract/test_store_seam.py` |
