@@ -8,7 +8,8 @@ computed by the core. Key names of the order summary come from the data-model or
 import pytest
 
 from software_factory.core import OrderCore
-from software_factory.errors import FactoryError
+from software_factory.errors import FactoryError, ReasonCode
+from software_factory.store import Store
 
 BASE = {
     "intent": "Add a health endpoint",
@@ -232,3 +233,75 @@ def test_reads_check_actor(core, bad_actor):
         assert [e["type"] for e in events or []] == ["created"], f"get_events as {actor}"
         listing = core.list_orders(actor)
         assert [e["order_id"] for e in listing or []] == [order_id], f"list_orders as {actor}"
+
+
+def store_tree(store_root):
+    """Every file under the store root, by relative path, with its exact bytes."""
+    return {
+        str(p.relative_to(store_root)): p.read_bytes()
+        for p in sorted(store_root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_get_events_unknown_id_and_reads_never_write(core, store_root):
+    # FR-012, FR-013: an unknown id is ORDER_NOT_FOUND, not an empty event list.
+    assert refusal_code(core.get_events, "model", UNKNOWN_ID) == "ORDER_NOT_FOUND"
+    # An id whose directory exists but holds no order.json is just as unknown (no empty list).
+    (store_root / "ord_00000000000000aa").mkdir()
+    assert refusal_code(core.get_events, "model", "ord_00000000000000aa") == "ORDER_NOT_FOUND"
+
+    # FR-012, FR-013: reads never reconcile; an unlogged commit stays unlogged and nothing is written.
+    order_id, _ = make_sealed(core)
+    store = Store(store_root)
+    record = store.read_order(order_id)
+    record["status"] = "cancelled"
+    store.commit(
+        order_id,
+        record,
+        {
+            "type": "cancelled",
+            "actor": "core",
+            "reason": None,
+            "from_status": "sealed",
+            "to_status": "cancelled",
+        },
+    )  # order.json is now ahead of its last event; deliberately no reconcile
+    events_before = [e["type"] for e in store.read_events(order_id)]
+    assert events_before == ["created", "sealed"]
+
+    for call, args in (
+        (core.get_order, ("model", order_id)),
+        (core.get_events, ("model", order_id)),
+        (core.list_orders, ("model",)),
+    ):
+        before = store_tree(store_root)
+        call(*args)
+        assert store_tree(store_root) == before, f"{call.__name__} must not change any file"
+        assert [e["type"] for e in store.read_events(order_id)] == events_before, (
+            f"{call.__name__} must not append a recovered event"
+        )
+
+
+def test_list_skips_only_vanished_orders(core, monkeypatch):
+    # FR-013: an order whose order.json vanishes between listing and read is skipped.
+    kept = make_draft(core)
+    vanishing = make_draft(core)
+    real_read = core._store.read_order
+
+    def vanish(order_id):
+        if order_id == vanishing:
+            raise FactoryError(ReasonCode.ORDER_NOT_FOUND)
+        return real_read(order_id)
+
+    monkeypatch.setattr(core._store, "read_order", vanish)
+    assert [e["order_id"] for e in core.list_orders("operator")] == [kept]
+
+    # Any other refusal from reading an order is not swallowed.
+    def corrupt(order_id):
+        if order_id == vanishing:
+            raise FactoryError(ReasonCode.MISSING_FIELD, field="status")
+        return real_read(order_id)
+
+    monkeypatch.setattr(core._store, "read_order", corrupt)
+    assert refusal_code(core.list_orders, "operator") == "MISSING_FIELD"

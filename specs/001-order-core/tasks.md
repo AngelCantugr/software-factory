@@ -589,8 +589,8 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
       tests/unit/test_order_book.py::test_reads_check_actor (FR-020)
 - [x] T152 [GREEN] Implement: actor check on read operations — src/software_factory/core.py (FR-020)
       (pairs: T151)
-- [ ] T193 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: get_events on an unknown order id raises ORDER_NOT_FOUND, and the three read operations leave the whole store tree byte-identical even when the order has an unlogged commit that a mutating call would reconcile — tests/unit/test_order_book.py::test_get_events_unknown_id_and_reads_never_write (FR-012, FR-013) (from: T146)
-- [ ] T194 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: list_orders skips an order that vanishes between listing and read but does not swallow any other error from reading an order — tests/unit/test_order_book.py::test_list_skips_only_vanished_orders (FR-012, FR-013) (from: T150)
+- [x] T193 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: get_events on an unknown order id raises ORDER_NOT_FOUND, and the three read operations leave the whole store tree byte-identical even when the order has an unlogged commit that a mutating call would reconcile — tests/unit/test_order_book.py::test_get_events_unknown_id_and_reads_never_write (FR-012, FR-013) (from: T146)
+- [x] T194 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: list_orders skips an order that vanishes between listing and read but does not swallow any other error from reading an order — tests/unit/test_order_book.py::test_list_skips_only_vanished_orders (FR-012, FR-013) (from: T150)
 
 ### Cancel
 
