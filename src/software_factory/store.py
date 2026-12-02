@@ -14,9 +14,10 @@ import secrets
 import stat
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
+from software_factory.safe_paths import open_root
 
 _ID_RE = re.compile(r"ord_[0-9a-f]{16}")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -35,7 +36,7 @@ def _default_ids() -> str:
 
 def _utc_now() -> datetime:
     """The module's only wall-clock read; injectable via ``Store(clock=...)``."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _missing(field: str) -> FactoryError:
@@ -85,41 +86,8 @@ class Store:
 
     @staticmethod
     def _open_root(path: str) -> int:
-        """Open (creating as needed) the store root, walking it one component at a time.
-
-        Every component is opened with O_NOFOLLOW relative to its parent fd, so a symlink at any
-        level is ``UNSAFE_STORE_PATH`` and nothing is created behind one. Empty components
-        (trailing or doubled slashes) and ``.`` are dropped. ``..`` needs no special case: it is
-        opened relative to an already-verified real directory fd and is never itself a symlink.
-        """
-        parts = [part for part in path.split("/") if part not in ("", ".")]
-        fd = os.open("/" if path.startswith("/") else ".", _DIR_FLAGS)
-        created = False
-        try:
-            for name in parts:
-                created = False
-                try:
-                    child = os.open(name, _DIR_FLAGS, dir_fd=fd)
-                except FileNotFoundError:
-                    try:
-                        os.mkdir(name, 0o700, dir_fd=fd)
-                        created = True
-                        os.fsync(fd)  # make the new directory entry durable
-                    except FileExistsError:
-                        pass  # lost a creation race; the NOFOLLOW open below still vets it
-                    child = os.open(name, _DIR_FLAGS, dir_fd=fd)
-                except OSError as exc:
-                    if _is_symlink_error(exc):
-                        raise _unsafe() from exc
-                    raise
-                os.close(fd)
-                fd = child
-            if created:
-                os.fchmod(fd, 0o700)  # independent of umask
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
+        """Open (creating as needed) the store root without following a symlink (R3)."""
+        return open_root(path)
 
     @staticmethod
     def _check_id(order_id) -> None:

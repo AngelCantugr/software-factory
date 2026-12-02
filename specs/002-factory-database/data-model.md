@@ -13,7 +13,7 @@ Header: `application_id` = factory constant, `user_version` = schema version (1)
 | `orders` | `order_id` (`ord_` + 16 hex, `CHECK` glob) | `repo`, `status` (`CHECK` in lifecycle states), `version`, `created_at`, `created_ts`, `updated_at`, `draft` (JSON or NULL), `reason` | no delete; `version` changes only by `+1` under `expected_version` |
 | `requests` | `order_id` (FK `orders`) | `body` (JSON text; a well-formed store holds the sealed request object with `request_hash`, but the table does not enforce it, so a tampered body is readable and refused at dispatch) | written with the seal commit; no rewrite once the order is not `draft`, no delete (`STORE_IMMUTABLE`) | |
 | `approvals` | `order_id` | `source`, `request_hash`, `at` | one per order (`ALREADY_DISPATCHED`); no update or delete |
-| `attempts` | `order_id` | `consumed_at`, `marker` (JSON `{pid, process_token, started_at, pid_start}` or NULL) | one per order (`ALREADY_DISPATCHED`); the marker is set only by the `dispatched` commit and cleared only by `clear_marker`; no delete |
+| `attempts` | `order_id` | `consumed_at`, `marker` (JSON `{pid, process_token, started_at, pid_start}` or NULL) | one per order (`ALREADY_DISPATCHED`); the marker is set only by the `dispatched` commit and cleared by `clear_marker` or by a commit that carries `launch_attempt` `null` (001 clears it in the commit that leaves `launching`); no delete |
 | `responses` | `order_id` | `handle`, `launched_at` | replaced only by a `late_handle` commit (earlier handle kept in that event's `extra`); no delete |
 | `events` | `(order_id, seq)` | `version`, `type`, `actor`, `reason`, `from_status`, `to_status`, `at`, `request_hash`, `approval_source`, `extra` | no update or delete (`STORE_IMMUTABLE`); `seq` gap-free |
 

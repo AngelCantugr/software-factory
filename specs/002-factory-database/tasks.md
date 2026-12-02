@@ -132,257 +132,257 @@ triggers, commits, events, busy and write-failure handling, crash hooks, and the
 Depends on PR 1 for `StoreConflict`. Owns FR-001 to FR-008, FR-010, FR-011, FR-017, SC-003, SC-008
 and the store-level parts of SC-001 and SC-002.
 
-- [ ] T025 [SKIP-TDD: spike, throwaway exploration] Spike T-perm: on a real run confirm SQLite
+- [x] T025 [SKIP-TDD: spike, throwaway exploration] Spike T-perm: on a real run confirm SQLite
       gives -wal and -shm the main file's mode, and record the result and the fchmod fallback in
       research.md R3 — specs/002-factory-database/research.md (FR-010)
-- [ ] T026 [SKIP-TDD: spike, throwaway exploration] Spike T-header: confirm bytes 60 and 68 of a
+- [x] T026 [SKIP-TDD: spike, throwaway exploration] Spike T-header: confirm bytes 60 and 68 of a
       WAL-mode file are current when read without connecting, after init, after a write and after
       close, and record the result in research.md R3 — specs/002-factory-database/research.md
       (FR-011)
-- [ ] T027 [SKIP-TDD: test support helper, no product behavior] Create the raw-database helper:
+- [x] T027 [SKIP-TDD: test support helper, no product behavior] Create the raw-database helper:
       open a raw sqlite3 connection to a test store, drop a named trigger on that copy, edit a
       sealed request or plant events, and attempt REPLACE — tests/support/raw_db.py (SC-003,
       SC-004)
 
 ### Reason codes
 
-- [ ] T028 [RED] Write failing test: the reason-code enumeration is exactly 001's plus
+- [x] T028 [RED] Write failing test: the reason-code enumeration is exactly 001's plus
       STORE_IMMUTABLE, STORE_BUSY, STORE_SCHEMA_UNSUPPORTED, STORE_CORRUPT and STORE_WRITE_FAILED
       (the one declared assertion edit, FR-014) —
       tests/unit/test_errors.py::test_reason_codes_exact_and_error_is_structured (FR-014, FR-011)
-- [ ] T029 [GREEN] Implement: the reason-code enumeration is exactly 001's plus STORE_IMMUTABLE,
+- [x] T029 [GREEN] Implement: the reason-code enumeration is exactly 001's plus STORE_IMMUTABLE,
       STORE_BUSY, STORE_SCHEMA_UNSUPPORTED, STORE_CORRUPT and STORE_WRITE_FAILED (the one declared
       assertion edit, FR-014) — src/software_factory/errors.py, specs/001-order-core/data-model.md
       (FR-014, FR-011) (pairs: T028)
 
 ### Opening and initialising
 
-- [ ] T030 [RED] Write failing test: a new store root gets factory.db with mode 0600, WAL,
+- [x] T030 [RED] Write failing test: a new store root gets factory.db with mode 0600, WAL,
       synchronous FULL, foreign_keys ON, application_id and user_version 1, and pragmas read back
       (fullfsync pragmas on darwin) —
       tests/unit/test_store_open.py::test_new_store_is_owner_only_wal_full_sync (FR-001, FR-002,
       FR-010)
-- [ ] T031 [GREEN] Implement: a new store root gets factory.db with mode 0600, WAL, synchronous
+- [x] T031 [GREEN] Implement: a new store root gets factory.db with mode 0600, WAL, synchronous
       FULL, foreign_keys ON, application_id and user_version 1, and pragmas read back (fullfsync
       pragmas on darwin) — src/software_factory/sqlite_store.py (FR-001, FR-002, FR-010) (pairs: T030)
-- [ ] T032 [RED] Write failing test: a symlinked root, factory.db, factory.db-journal, -wal or
+- [x] T032 [RED] Write failing test: a symlinked root, factory.db, factory.db-journal, -wal or
       -shm is refused with UNSAFE_STORE_PATH and nothing is created —
       tests/unit/test_store_open.py::test_symlinked_paths_refused (FR-010, SC-008)
-- [ ] T033 [GREEN] Implement: a symlinked root, factory.db, factory.db-journal, -wal or -shm is
+- [x] T033 [GREEN] Implement: a symlinked root, factory.db, factory.db-journal, -wal or -shm is
       refused with UNSAFE_STORE_PATH and nothing is created — src/software_factory/sqlite_store.py
       (FR-010, SC-008) (pairs: T032)
-- [ ] T034 [RED] Write failing test: a store file or side file with group or other permission bits
+- [x] T034 [RED] Write failing test: a store file or side file with group or other permission bits
       is refused with UNSAFE_STORE_PATH, file unchanged —
       tests/unit/test_store_open.py::test_broad_permissions_refused (FR-010, SC-008)
-- [ ] T035 [GREEN] Implement: a store file or side file with group or other permission bits is
+- [x] T035 [GREEN] Implement: a store file or side file with group or other permission bits is
       refused with UNSAFE_STORE_PATH, file unchanged — src/software_factory/sqlite_store.py
       (FR-010, SC-008) (pairs: T034)
-- [ ] T036 [RED] Write failing test: a store with a newer user_version is refused with
+- [x] T036 [RED] Write failing test: a store with a newer user_version is refused with
       STORE_SCHEMA_UNSUPPORTED, main file bytes unchanged and no -wal or -shm created —
       tests/unit/test_store_open.py::test_newer_schema_refused_without_side_files (FR-011, SC-008)
-- [ ] T037 [GREEN] Implement: a store with a newer user_version is refused with
+- [x] T037 [GREEN] Implement: a store with a newer user_version is refused with
       STORE_SCHEMA_UNSUPPORTED, main file bytes unchanged and no -wal or -shm created —
       src/software_factory/sqlite_store.py (FR-011, SC-008) (pairs: T036)
-- [ ] T038 [RED] Write failing test: a non-SQLite file, a foreign SQLite file and a file with the
+- [x] T038 [RED] Write failing test: a non-SQLite file, a foreign SQLite file and a file with the
       factory ids but no tables are refused with STORE_CORRUPT, unchanged —
       tests/unit/test_store_open.py::test_corrupt_or_foreign_file_refused (FR-011, SC-008)
-- [ ] T039 [GREEN] Implement: a non-SQLite file, a foreign SQLite file and a file with the factory
+- [x] T039 [GREEN] Implement: a non-SQLite file, a foreign SQLite file and a file with the factory
       ids but no tables are refused with STORE_CORRUPT, unchanged —
       src/software_factory/sqlite_store.py (FR-011, SC-008) (pairs: T038)
-- [ ] T040 [RED] Write failing test: a zero-length factory.db, and one a hot journal rolls back to
+- [x] T040 [RED] Write failing test: a zero-length factory.db, and one a hot journal rolls back to
       empty, are initialised —
       tests/unit/test_store_open.py::test_zero_length_and_hot_journal_files_are_initialised
       (FR-011)
-- [ ] T041 [GREEN] Implement: a zero-length factory.db, and one a hot journal rolls back to empty,
+- [x] T041 [GREEN] Implement: a zero-length factory.db, and one a hot journal rolls back to empty,
       are initialised — src/software_factory/sqlite_store.py (FR-011) (pairs: T040)
-- [ ] T042 [RED] Write failing test: an inode that changes between the O_NOFOLLOW check and the
+- [x] T042 [RED] Write failing test: an inode that changes between the O_NOFOLLOW check and the
       connection is refused with UNSAFE_STORE_PATH —
       tests/unit/test_store_open.py::test_identity_change_after_connect_refused (FR-010)
-- [ ] T043 [GREEN] Implement: an inode that changes between the O_NOFOLLOW check and the
+- [x] T043 [GREEN] Implement: an inode that changes between the O_NOFOLLOW check and the
       connection is refused with UNSAFE_STORE_PATH — src/software_factory/sqlite_store.py (FR-010)
       (pairs: T042)
-- [ ] T044 [RED] Write failing test: two processes opening a fresh root at once both succeed and
+- [x] T044 [RED] Write failing test: two processes opening a fresh root at once both succeed and
       the schema exists once —
       tests/integration/test_store_open_race.py::test_two_process_first_open (FR-007, FR-011)
-- [ ] T045 [GREEN] Implement: two processes opening a fresh root at once both succeed and the
+- [x] T045 [GREEN] Implement: two processes opening a fresh root at once both succeed and the
       schema exists once — src/software_factory/sqlite_store.py (FR-007, FR-011) (pairs: T044)
-- [ ] T046 [RED] Write failing test: opening a store never appends an event, and SqliteStore is a
+- [x] T046 [RED] Write failing test: opening a store never appends an event, and SqliteStore is a
       context manager whose close checkpoints the WAL —
       tests/unit/test_store_open.py::test_open_writes_no_event_and_close_checkpoints (FR-003)
-- [ ] T047 [GREEN] Implement: opening a store never appends an event, and SqliteStore is a context
+- [x] T047 [GREEN] Implement: opening a store never appends an event, and SqliteStore is a context
       manager whose close checkpoints the WAL — src/software_factory/sqlite_store.py (FR-003)
       (pairs: T046)
-- [ ] T048 [RED] Write failing test: an SQLite older than 3.38 is refused with
+- [x] T048 [RED] Write failing test: an SQLite older than 3.38 is refused with
       STORE_SCHEMA_UNSUPPORTED — tests/unit/test_store_open.py::test_sqlite_version_floor (FR-011)
-- [ ] T049 [GREEN] Implement: an SQLite older than 3.38 is refused with STORE_SCHEMA_UNSUPPORTED —
+- [x] T049 [GREEN] Implement: an SQLite older than 3.38 is refused with STORE_SCHEMA_UNSUPPORTED —
       src/software_factory/sqlite_store.py (FR-011) (pairs: T048)
-- [ ] T050 [RED] Write failing test: the opened store creates the tables, indexes and triggers of
+- [x] T050 [RED] Write failing test: the opened store creates the tables, indexes and triggers of
       data-model.md at user_version 1, and the schema exists once —
       tests/unit/test_store_open.py::test_schema_matches_data_model (FR-001, FR-004)
-- [ ] T051 [GREEN] Implement: the opened store creates the tables, indexes and triggers of
+- [x] T051 [GREEN] Implement: the opened store creates the tables, indexes and triggers of
       data-model.md at user_version 1, and the schema exists once —
       src/software_factory/sqlite_store.py (FR-001, FR-004) (pairs: T050)
-- [ ] T052 [RED] Write failing test: a store root that does not exist is created with mode 0700,
+- [x] T052 [RED] Write failing test: a store root that does not exist is created with mode 0700,
       and -wal and -shm are created owner-only (with the fchmod fallback from spike T-perm) —
       tests/unit/test_store_open.py::test_root_0700_and_side_files_owner_only (FR-010)
-- [ ] T053 [GREEN] Implement: a store root that does not exist is created with mode 0700, and -wal
+- [x] T053 [GREEN] Implement: a store root that does not exist is created with mode 0700, and -wal
       and -shm are created owner-only (with the fchmod fallback from spike T-perm) —
       src/software_factory/sqlite_store.py (FR-010) (pairs: T052)
 
 ### Orders, events and commits
 
-- [ ] T054 [RED] Write failing test: create_order(record, event) stores the order at version 1 and
+- [x] T054 [RED] Write failing test: create_order(record, event) stores the order at version 1 and
       its created event, and read_order rebuilds 001's record shape in one read transaction —
       tests/unit/test_store_commit.py::test_create_and_read_round_trip (FR-001, FR-002)
-- [ ] T055 [GREEN] Implement: create_order(record, event) stores the order at version 1 and its
+- [x] T055 [GREEN] Implement: create_order(record, event) stores the order at version 1 and its
       created event, and read_order rebuilds 001's record shape in one read transaction —
       src/software_factory/sqlite_store.py (FR-001, FR-002) (pairs: T054)
-- [ ] T056 [RED] Write failing test: a second create with an id already in use is refused and the
+- [x] T056 [RED] Write failing test: a second create with an id already in use is refused and the
       first order is unchanged; repeated collisions end in UNSAFE_STORE_PATH —
       tests/unit/test_store_commit.py::test_duplicate_order_id_refused (FR-001, FR-017)
-- [ ] T057 [GREEN] Implement: a second create with an id already in use is refused and the first
+- [x] T057 [GREEN] Implement: a second create with an id already in use is refused and the first
       order is unchanged; repeated collisions end in UNSAFE_STORE_PATH —
       src/software_factory/sqlite_store.py (FR-001, FR-017) (pairs: T056)
-- [ ] T058 [RED] Write failing test: read_order, commit, append_event, clear_marker, read_events
+- [x] T058 [RED] Write failing test: read_order, commit, append_event, clear_marker, read_events
       and read_request on an unknown order id are each refused with ORDER_NOT_FOUND and write
       nothing — tests/unit/test_store_commit.py::test_unknown_order_refused_everywhere (FR-017)
-- [ ] T059 [GREEN] Implement: read_order, commit, append_event, clear_marker, read_events and
+- [x] T059 [GREEN] Implement: read_order, commit, append_event, clear_marker, read_events and
       read_request on an unknown order id are each refused with ORDER_NOT_FOUND and write nothing
       — src/software_factory/sqlite_store.py (FR-017) (pairs: T058)
-- [ ] T060 [RED] Write failing test: read_events returns events in seq order and list_order_ids
+- [x] T060 [RED] Write failing test: read_events returns events in seq order and list_order_ids
       returns sorted ids — tests/unit/test_store_commit.py::test_read_events_order_and_list_ids
       (FR-004, FR-013)
-- [ ] T061 [GREEN] Implement: read_events returns events in seq order and list_order_ids returns
+- [x] T061 [GREEN] Implement: read_events returns events in seq order and list_order_ids returns
       sorted ids — src/software_factory/sqlite_store.py (FR-004, FR-013) (pairs: T060)
-- [ ] T062 [RED] Write failing test: commit writes the order change and its one event in a single
+- [x] T062 [RED] Write failing test: commit writes the order change and its one event in a single
       transaction at version+1, with seq 1, 2, 3 and no gaps —
       tests/unit/test_store_commit.py::test_commit_writes_order_and_event_together (FR-002,
       FR-004)
-- [ ] T063 [GREEN] Implement: commit writes the order change and its one event in a single
+- [x] T063 [GREEN] Implement: commit writes the order change and its one event in a single
       transaction at version+1, with seq 1, 2, 3 and no gaps —
       src/software_factory/sqlite_store.py (FR-002, FR-004) (pairs: T062)
-- [ ] T064 [RED] Write failing test: a stale expected_version raises StoreConflict and writes no
+- [x] T064 [RED] Write failing test: a stale expected_version raises StoreConflict and writes no
       row — tests/unit/test_store_commit.py::test_stale_version_conflicts_and_writes_nothing
       (FR-007)
-- [ ] T065 [GREEN] Implement: a stale expected_version raises StoreConflict and writes no row —
+- [x] T065 [GREEN] Implement: a stale expected_version raises StoreConflict and writes no row —
       src/software_factory/sqlite_store.py (FR-007) (pairs: T064)
-- [ ] T066 [RED] Write failing test: append_event writes only an event at the current version,
+- [x] T066 [RED] Write failing test: append_event writes only an event at the current version,
       checks expected_version and changes no order field —
       tests/unit/test_store_commit.py::test_append_event_is_event_only_and_version_checked
       (FR-002, FR-004)
-- [ ] T067 [GREEN] Implement: append_event writes only an event at the current version, checks
+- [x] T067 [GREEN] Implement: append_event writes only an event at the current version, checks
       expected_version and changes no order field — src/software_factory/sqlite_store.py (FR-002,
       FR-004) (pairs: T066)
-- [ ] T068 [RED] Write failing test: clear_marker sets the marker to NULL with no event and no
+- [x] T068 [RED] Write failing test: clear_marker sets the marker to NULL with no event and no
       version change — tests/unit/test_store_commit.py::test_clear_marker_no_event_no_version
       (FR-002)
-- [ ] T069 [GREEN] Implement: clear_marker sets the marker to NULL with no event and no version
+- [x] T069 [GREEN] Implement: clear_marker sets the marker to NULL with no event and no version
       change — src/software_factory/sqlite_store.py (FR-002) (pairs: T068)
-- [ ] T070 [RED] Write failing test: the dispatched commit inserts the approval and the attempt
+- [x] T070 [RED] Write failing test: the dispatched commit inserts the approval and the attempt
       with its marker; an equal row on a later commit is a no-op; the marker is not written by any
       other event type —
       tests/unit/test_store_commit.py::test_side_tables_map_equal_new_and_marker_rules (FR-006,
       FR-008)
-- [ ] T071 [GREEN] Implement: the dispatched commit inserts the approval and the attempt with its
+- [x] T071 [GREEN] Implement: the dispatched commit inserts the approval and the attempt with its
       marker; an equal row on a later commit is a no-op; the marker is not written by any other
       event type — src/software_factory/sqlite_store.py (FR-006, FR-008) (pairs: T070)
-- [ ] T072 [RED] Write failing test: a second, different approval or attempt for one order is
+- [x] T072 [RED] Write failing test: a second, different approval or attempt for one order is
       refused with ALREADY_DISPATCHED and the first rows are unchanged —
       tests/unit/test_store_immutability.py::test_second_approval_or_attempt_refused (FR-006,
       SC-003)
-- [ ] T073 [GREEN] Implement: a second, different approval or attempt for one order is refused
+- [x] T073 [GREEN] Implement: a second, different approval or attempt for one order is refused
       with ALREADY_DISPATCHED and the first rows are unchanged —
       src/software_factory/sqlite_store.py (FR-006, SC-003) (pairs: T072)
-- [ ] T074 [RED] Write failing test: a response is replaced only by a late_handle commit, with the
+- [x] T074 [RED] Write failing test: a response is replaced only by a late_handle commit, with the
       earlier handle kept in that event's extra, and any other replacement is refused —
       tests/unit/test_store_immutability.py::test_response_replaced_only_by_late_handle (FR-006)
-- [ ] T075 [GREEN] Implement: a response is replaced only by a late_handle commit, with the
+- [x] T075 [GREEN] Implement: a response is replaced only by a late_handle commit, with the
       earlier handle kept in that event's extra, and any other replacement is refused —
       src/software_factory/sqlite_store.py (FR-006) (pairs: T074)
-- [ ] T076 [RED] Write failing test: the launch-marker liveness fields (pid, process_token,
+- [x] T076 [RED] Write failing test: the launch-marker liveness fields (pid, process_token,
       started_at, pid_start) round-trip unchanged —
       tests/unit/test_store_commit.py::test_marker_fields_round_trip (FR-008)
-- [ ] T077 [GREEN] Implement: the launch-marker liveness fields (pid, process_token, started_at,
+- [x] T077 [GREEN] Implement: the launch-marker liveness fields (pid, process_token, started_at,
       pid_start) round-trip unchanged — src/software_factory/sqlite_store.py (FR-008) (pairs: T076)
 
 ### Immutability
 
-- [ ] T078 [RED] Write failing test: updating or deleting an event is refused with STORE_IMMUTABLE
+- [x] T078 [RED] Write failing test: updating or deleting an event is refused with STORE_IMMUTABLE
       and the event is unchanged —
       tests/unit/test_store_immutability.py::test_event_update_and_delete_refused (FR-004, SC-003)
-- [ ] T079 [GREEN] Implement: updating or deleting an event is refused with STORE_IMMUTABLE and
+- [x] T079 [GREEN] Implement: updating or deleting an event is refused with STORE_IMMUTABLE and
       the event is unchanged — src/software_factory/sqlite_store.py (FR-004, SC-003) (pairs: T078)
-- [ ] T080 [RED] Write failing test: REPLACE on events and requests through a raw connection is
+- [x] T080 [RED] Write failing test: REPLACE on events and requests through a raw connection is
       refused and changes nothing —
       tests/unit/test_store_immutability.py::test_replace_route_closed (FR-004, FR-005, SC-003)
-- [ ] T081 [GREEN] Implement: REPLACE on events and requests through a raw connection is refused
+- [x] T081 [GREEN] Implement: REPLACE on events and requests through a raw connection is refused
       and changes nothing — src/software_factory/sqlite_store.py (FR-004, FR-005, SC-003) (pairs: T080)
-- [ ] T082 [RED] Write failing test: the sealed request is written in the seal commit; a rewrite
+- [x] T082 [RED] Write failing test: the sealed request is written in the seal commit; a rewrite
       after seal is refused with STORE_IMMUTABLE, a draft's request may be overwritten —
       tests/unit/test_store_immutability.py::test_sealed_request_is_write_once (FR-005, SC-003)
-- [ ] T083 [GREEN] Implement: the sealed request is written in the seal commit; a rewrite after
+- [x] T083 [GREEN] Implement: the sealed request is written in the seal commit; a rewrite after
       seal is refused with STORE_IMMUTABLE, a draft's request may be overwritten —
       src/software_factory/sqlite_store.py (FR-005, SC-003) (pairs: T082)
-- [ ] T084 [RED] Write failing test: read_request refuses a body that is invalid JSON or not an
+- [x] T084 [RED] Write failing test: read_request refuses a body that is invalid JSON or not an
       object with HASH_MISMATCH —
       tests/unit/test_store_immutability.py::test_read_request_tampered_body_refused (FR-005)
-- [ ] T085 [GREEN] Implement: read_request refuses a body that is invalid JSON or not an object
+- [x] T085 [GREEN] Implement: read_request refuses a body that is invalid JSON or not an object
       with HASH_MISMATCH — src/software_factory/sqlite_store.py (FR-005) (pairs: T084)
 
 ### Busy, write failures and crash points
 
-- [ ] T086 [RED] Write failing test: a writer that cannot get the store within wait_seconds is
+- [x] T086 [RED] Write failing test: a writer that cannot get the store within wait_seconds is
       refused with STORE_BUSY and writes nothing, not even an event —
       tests/unit/test_store_busy.py::test_busy_store_refuses_and_writes_nothing (FR-007)
-- [ ] T087 [GREEN] Implement: a writer that cannot get the store within wait_seconds is refused
+- [x] T087 [GREEN] Implement: a writer that cannot get the store within wait_seconds is refused
       with STORE_BUSY and writes nothing, not even an event — src/software_factory/sqlite_store.py
       (FR-007) (pairs: T086)
-- [ ] T088 [RED] Write failing test: a non-positive wait_seconds is refused with INVALID_FIELD —
+- [x] T088 [RED] Write failing test: a non-positive wait_seconds is refused with INVALID_FIELD —
       tests/unit/test_store_busy.py::test_non_positive_wait_refused (FR-007)
-- [ ] T089 [GREEN] Implement: a non-positive wait_seconds is refused with INVALID_FIELD —
+- [x] T089 [GREEN] Implement: a non-positive wait_seconds is refused with INVALID_FIELD —
       src/software_factory/sqlite_store.py (FR-007) (pairs: T088)
-- [ ] T090 [RED] Write failing test: a read-only or full store gives STORE_WRITE_FAILED and every
+- [x] T090 [RED] Write failing test: a read-only or full store gives STORE_WRITE_FAILED and every
       row is equal before and after —
       tests/unit/test_store_write_failed.py::test_write_failure_keeps_previous_state (FR-011,
       FR-017)
-- [ ] T091 [GREEN] Implement: a read-only or full store gives STORE_WRITE_FAILED and every row is
+- [x] T091 [GREEN] Implement: a read-only or full store gives STORE_WRITE_FAILED and every row is
       equal before and after — src/software_factory/sqlite_store.py (FR-011, FR-017) (pairs: T090)
-- [ ] T092 [RED] Write failing test: a kill before and after the commit of create_order and commit
+- [x] T092 [RED] Write failing test: a kill before and after the commit of create_order and commit
       leaves each order consistent: last event version equals order version, version-changing
       events equal version, status equals the last such event's to_status, and reopening writes no
       event — tests/integration/test_store_crash.py::test_kill_around_create_and_commit (FR-002,
       FR-003, SC-001)
-- [ ] T093 [GREEN] Implement: a kill before and after the commit of create_order and commit leaves
+- [x] T093 [GREEN] Implement: a kill before and after the commit of create_order and commit leaves
       each order consistent: last event version equals order version, version-changing events
       equal version, status equals the last such event's to_status, and reopening writes no event
       — src/software_factory/sqlite_store.py (FR-002, FR-003, SC-001) (pairs: T092)
-- [ ] T094 [RED] Write failing test: a kill before and after append_event, ending on an event-only
+- [x] T094 [RED] Write failing test: a kill before and after append_event, ending on an event-only
       append, keeps the same invariants —
       tests/integration/test_store_crash.py::test_kill_around_event_only_append (FR-002, SC-001)
-- [ ] T095 [GREEN] Implement: a kill before and after append_event, ending on an event-only
+- [x] T095 [GREEN] Implement: a kill before and after append_event, ending on an event-only
       append, keeps the same invariants — src/software_factory/sqlite_store.py (FR-002, SC-001)
       (pairs: T094)
-- [ ] T096 [RED] Write failing test: a kill before and after clear_marker leaves the marker set or
+- [x] T096 [RED] Write failing test: a kill before and after clear_marker leaves the marker set or
       cleared, never torn — tests/integration/test_store_crash.py::test_kill_around_clear_marker
       (FR-002, SC-001)
-- [ ] T097 [GREEN] Implement: a kill before and after clear_marker leaves the marker set or
+- [x] T097 [GREEN] Implement: a kill before and after clear_marker leaves the marker set or
       cleared, never torn — src/software_factory/sqlite_store.py (FR-002, SC-001) (pairs: T096)
-- [ ] T098 [RED] Write failing test: a kill before and after initialisation's commit lets the next
+- [x] T098 [RED] Write failing test: a kill before and after initialisation's commit lets the next
       open succeed on an empty store at schema 1 —
       tests/integration/test_store_crash.py::test_kill_during_initialisation (FR-011, SC-001)
-- [ ] T099 [GREEN] Implement: a kill before and after initialisation's commit lets the next open
+- [x] T099 [GREEN] Implement: a kill before and after initialisation's commit lets the next open
       succeed on an empty store at schema 1 — src/software_factory/sqlite_store.py (FR-011,
       SC-001) (pairs: T098)
-- [ ] T100 [RED] Write failing test: two processes racing dispatched commits over 20 orders leave
+- [x] T100 [RED] Write failing test: two processes racing dispatched commits over 20 orders leave
       exactly one approval and one attempt each, no lost update and no skipped version, with 0
       STORE_BUSY at a raised wait_seconds —
       tests/integration/test_store_concurrency.py::test_two_process_race_leaves_one_attempt_each
       (FR-006, FR-007, SC-002)
-- [ ] T101 [GREEN] Implement: two processes racing dispatched commits over 20 orders leave exactly
+- [x] T101 [GREEN] Implement: two processes racing dispatched commits over 20 orders leave exactly
       one approval and one attempt each, no lost update and no skipped version, with 0 STORE_BUSY
       at a raised wait_seconds — src/software_factory/sqlite_store.py (FR-006, FR-007, SC-002)
       (pairs: T100)
-- [ ] T102 [VERIFY: check] the store-level suite passes with no skips (SC-001, SC-002, SC-003,
+- [x] T102 [VERIFY: check] the store-level suite passes with no skips (SC-001, SC-002, SC-003,
       SC-008)
       check: `uv run pytest -q tests/unit tests/integration tests/contract`
 

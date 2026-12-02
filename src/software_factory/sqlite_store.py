@@ -1,0 +1,792 @@
+"""The SQLite order store: one ``factory.db`` per store root (specs/002-factory-database).
+
+Opening checks the path and the file header before it connects (research R3), every write is one
+``BEGIN IMMEDIATE`` transaction that is durable when it returns (FR-002), and the rules the core
+used to check (one approval, one attempt, an append-only history, a sealed request) are
+constraints and triggers of the schema, so they hold even if a core check is skipped (FR-004 to
+FR-006).
+"""
+
+import errno
+import json
+import os
+import re
+import sqlite3
+import stat
+import struct
+import sys
+import threading
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
+
+from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
+from software_factory.lifecycle import TRANSITIONS
+from software_factory.safe_paths import open_root
+
+DB_NAME = "factory.db"
+SIDE_FILES = ("-journal", "-wal", "-shm")
+APPLICATION_ID = 0x53464F52  # "SFOR": marks the file as the factory's store
+SCHEMA_VERSION = 1
+MIN_SQLITE = (3, 38, 0)
+DEFAULT_WAIT_SECONDS = 5
+
+_ID_RE = re.compile(r"ord_[0-9a-f]{16}")
+_MAGIC = b"SQLite format 3\x00"
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_STATES = ", ".join(f"'{state}'" for state in TRANSITIONS)
+_ID_GLOB = "ord_" + "[0-9a-f]" * 16
+
+# Tokens a trigger or an insert guard puts in its error message, mapped to the reason codes.
+_TOKENS = {
+    "STORE_IMMUTABLE": ReasonCode.STORE_IMMUTABLE,
+    "ALREADY_DISPATCHED": ReasonCode.ALREADY_DISPATCHED,
+}
+
+
+def _abort(token: str) -> str:
+    return f"SELECT RAISE(ABORT, '{token}');"
+
+
+def _schema() -> list[str]:
+    """The statements that create the data model's tables, indexes and triggers."""
+    immutable = _abort("STORE_IMMUTABLE")
+    not_draft = "(SELECT status FROM orders WHERE order_id = {row}.order_id) != 'draft'"
+    statements = [
+        f"""CREATE TABLE orders (
+            order_id TEXT PRIMARY KEY CHECK (order_id GLOB '{_ID_GLOB}'),
+            repo TEXT,
+            status TEXT NOT NULL CHECK (status IN ({_STATES})),
+            version INTEGER NOT NULL CHECK (version >= 1),
+            created_at TEXT NOT NULL,
+            created_ts INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            draft TEXT,
+            reason TEXT
+        )""",
+        """CREATE TABLE requests (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            body TEXT NOT NULL
+        )""",
+        """CREATE TABLE approvals (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            source TEXT NOT NULL,
+            request_hash TEXT NOT NULL,
+            at TEXT NOT NULL
+        )""",
+        """CREATE TABLE attempts (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            consumed_at TEXT NOT NULL,
+            marker TEXT
+        )""",
+        """CREATE TABLE responses (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            handle,
+            launched_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE events (
+            order_id TEXT NOT NULL REFERENCES orders (order_id),
+            seq INTEGER NOT NULL,
+            version INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            reason TEXT,
+            from_status TEXT,
+            to_status TEXT,
+            at TEXT NOT NULL,
+            request_hash TEXT,
+            approval_source TEXT,
+            extra TEXT,
+            PRIMARY KEY (order_id, seq)
+        )""",
+        "CREATE INDEX orders_repo_status ON orders (repo, status)",
+        "CREATE INDEX orders_created_ts ON orders (created_ts)",
+        "CREATE INDEX events_type_order ON events (type, order_id)",
+    ]
+    triggers = [
+        # Append-only history: no change to an event, and no REPLACE over one.
+        ("events_no_update", "BEFORE UPDATE ON events", None, immutable),
+        ("events_no_delete", "BEFORE DELETE ON events", None, immutable),
+        (
+            "events_no_replace",
+            "BEFORE INSERT ON events",
+            "EXISTS (SELECT 1 FROM events WHERE order_id = NEW.order_id AND seq = NEW.seq)",
+            immutable,
+        ),
+        # A sealed request is write-once; a draft's may be overwritten.
+        ("requests_no_delete", "BEFORE DELETE ON requests", None, immutable),
+        (
+            "requests_sealed_no_update",
+            "BEFORE UPDATE ON requests",
+            not_draft.format(row="OLD"),
+            immutable,
+        ),
+        (
+            "requests_sealed_no_insert",
+            "BEFORE INSERT ON requests",
+            not_draft.format(row="NEW"),
+            immutable,
+        ),
+        # One approval and one attempt per order, and no REPLACE over either.
+        ("approvals_no_update", "BEFORE UPDATE ON approvals", None, immutable),
+        ("approvals_no_delete", "BEFORE DELETE ON approvals", None, immutable),
+        (
+            "approvals_one_per_order",
+            "BEFORE INSERT ON approvals",
+            "EXISTS (SELECT 1 FROM approvals WHERE order_id = NEW.order_id)",
+            _abort("ALREADY_DISPATCHED"),
+        ),
+        ("attempts_no_delete", "BEFORE DELETE ON attempts", None, immutable),
+        (
+            "attempts_one_per_order",
+            "BEFORE INSERT ON attempts",
+            "EXISTS (SELECT 1 FROM attempts WHERE order_id = NEW.order_id)",
+            _abort("ALREADY_DISPATCHED"),
+        ),
+        ("responses_no_delete", "BEFORE DELETE ON responses", None, immutable),
+        (
+            "responses_no_replace",
+            "BEFORE INSERT ON responses",
+            "EXISTS (SELECT 1 FROM responses WHERE order_id = NEW.order_id)",
+            immutable,
+        ),
+        # Orders are never deleted, never replaced, and move one version at a time.
+        ("orders_no_delete", "BEFORE DELETE ON orders", None, immutable),
+        (
+            "orders_no_replace",
+            "BEFORE INSERT ON orders",
+            "EXISTS (SELECT 1 FROM orders WHERE order_id = NEW.order_id)",
+            immutable,
+        ),
+        (
+            "orders_version_steps",
+            "BEFORE UPDATE ON orders",
+            "NEW.version != OLD.version + 1 OR NEW.order_id != OLD.order_id",
+            immutable,
+        ),
+    ]
+    for name, event, when, body in triggers:
+        clause = f"WHEN {when} " if when else ""
+        statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {body} END")
+    return statements
+
+
+def _refused(code: ReasonCode, **kwargs) -> FactoryError:
+    return FactoryError(code, **kwargs)
+
+
+def _not_found() -> FactoryError:
+    return FactoryError(ReasonCode.ORDER_NOT_FOUND)
+
+
+def _unsafe() -> FactoryError:
+    return FactoryError(ReasonCode.UNSAFE_STORE_PATH)
+
+
+def _micros(moment: datetime) -> int:
+    """Integer microseconds since the epoch, exact (no float)."""
+    return (moment - _EPOCH) // timedelta(microseconds=1)
+
+
+def _map_error(exc: sqlite3.Error) -> FactoryError:
+    """Turn a SQLite error into a reason code; never carries SQLite's own text."""
+    message = str(exc)
+    if isinstance(exc, sqlite3.IntegrityError):
+        for token, code in _TOKENS.items():
+            if message.startswith(token):
+                return FactoryError(code)
+        return FactoryError(ReasonCode.STORE_WRITE_FAILED)
+    lowered = message.lower()
+    if isinstance(exc, sqlite3.OperationalError):
+        if "locked" in lowered or "busy" in lowered:
+            return FactoryError(ReasonCode.STORE_BUSY)
+        return FactoryError(ReasonCode.STORE_WRITE_FAILED)
+    if isinstance(exc, sqlite3.DatabaseError) and (
+        "not a database" in lowered or "malformed" in lowered
+    ):
+        return FactoryError(ReasonCode.STORE_CORRUPT)
+    return FactoryError(ReasonCode.STORE_WRITE_FAILED)
+
+
+class SqliteStore:
+    """Orders, requests, approvals, attempts, responses and events in one SQLite file."""
+
+    def __init__(self, store_root, *, ids=None, clock=None, wait_seconds=DEFAULT_WAIT_SECONDS, fault=None):
+        if (
+            isinstance(wait_seconds, bool)
+            or not isinstance(wait_seconds, int | float)
+            or wait_seconds <= 0
+        ):
+            raise FactoryError(ReasonCode.INVALID_FIELD, field="wait_seconds")
+        self._wait_seconds = wait_seconds
+        self._fault = fault
+        self._ids = ids  # accepted for symmetry with the file store; the core draws ids
+        self._clock = clock
+        self._local = threading.local()
+        self._root_path = os.path.abspath(os.fspath(store_root))
+        self._root_fd = open_root(os.fspath(store_root))
+        self._db_path = os.path.join(self._root_path, DB_NAME)
+        try:
+            self._identity = self._prepare_file()
+            self._ensure_ready()
+        except BaseException:
+            self._release()
+            raise
+
+    # -- opening ---------------------------------------------------------------------------
+
+    def _release(self) -> None:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            self._local.conn = None
+        fd, self._root_fd = getattr(self, "_root_fd", None), None
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def __del__(self):
+        fd = getattr(self, "_root_fd", None)
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def _vet_names(self) -> None:
+        """Refuse a symlink or a broad mode on the store file or any side file (R3 step 2)."""
+        for suffix in ("",) + SIDE_FILES:
+            try:
+                st = os.lstat(DB_NAME + suffix, dir_fd=self._root_fd)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) & 0o077:
+                raise _unsafe()
+
+    def _prepare_file(self):
+        """Vet the path and header without connecting; returns the file's (st_dev, st_ino)."""
+        if sqlite3.sqlite_version_info < MIN_SQLITE:
+            raise _refused(ReasonCode.STORE_SCHEMA_UNSUPPORTED)
+        self._vet_names()
+        try:
+            fd = os.open(
+                DB_NAME,
+                os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+                dir_fd=self._root_fd,
+            )
+            os.fchmod(fd, 0o600)  # independent of umask
+            os.fsync(self._root_fd)  # make the new directory entry durable
+        except FileExistsError:
+            fd = self._open_existing()
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise _unsafe() from exc
+            raise
+        try:
+            st = os.fstat(fd)
+            # A non-empty journal may be hot: SQLite rolls it back on connect, and until then the
+            # header can be unwritten. The decision is made after connecting (R3 step 4).
+            if st.st_size > 0 and not self._journal_pending():
+                self._check_header(os.pread(fd, 100, 0))
+            return (st.st_dev, st.st_ino)
+        finally:
+            os.close(fd)
+
+    def _journal_pending(self) -> bool:
+        try:
+            return os.lstat(DB_NAME + "-journal", dir_fd=self._root_fd).st_size > 0
+        except FileNotFoundError:
+            return False
+
+    def _open_existing(self) -> int:
+        try:
+            return os.open(
+                DB_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=self._root_fd
+            )
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENOENT):
+                raise _unsafe() from exc
+            raise
+
+    @staticmethod
+    def _check_header(header: bytes) -> None:
+        if len(header) < 100 or header[:16] != _MAGIC:
+            raise _refused(ReasonCode.STORE_CORRUPT)
+        user_version = struct.unpack(">I", header[60:64])[0]
+        application_id = struct.unpack(">I", header[68:72])[0]
+        if application_id == 0 and user_version == 0:
+            return  # an empty database a hot journal rolled back to; decided after connecting
+        if application_id != APPLICATION_ID:
+            raise _refused(ReasonCode.STORE_CORRUPT)
+        if user_version > SCHEMA_VERSION:
+            raise _refused(ReasonCode.STORE_SCHEMA_UNSUPPORTED)
+
+    # -- connections -----------------------------------------------------------------------
+
+    def _connect(self) -> sqlite3.Connection:
+        uri = f"file:{quote(self._db_path)}?mode=rw"
+        try:
+            conn = sqlite3.connect(
+                uri,
+                uri=True,
+                isolation_level=None,
+                timeout=self._wait_seconds,
+                check_same_thread=True,
+            )
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+        try:
+            self._check_identity()
+            for pragma in self._pragmas():
+                conn.execute(pragma)
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    def _pragmas(self) -> list[str]:
+        pragmas = [
+            f"PRAGMA busy_timeout = {int(self._wait_seconds * 1000)}",
+            "PRAGMA synchronous = FULL",
+            "PRAGMA foreign_keys = ON",
+            "PRAGMA trusted_schema = OFF",
+        ]
+        if sys.platform == "darwin":
+            pragmas += ["PRAGMA fullfsync = ON", "PRAGMA checkpoint_fullfsync = ON"]
+        return pragmas
+
+    def _check_identity(self) -> None:
+        """The path must still name the file that was vetted (R3 step 4)."""
+        try:
+            st = os.lstat(DB_NAME, dir_fd=self._root_fd)
+        except OSError as exc:
+            raise _unsafe() from exc
+        if stat.S_ISLNK(st.st_mode) or (st.st_dev, st.st_ino) != self._identity:
+            raise _unsafe()
+
+    def _conn(self) -> sqlite3.Connection:
+        """This thread's connection; one per thread, never inherited across fork."""
+        held = getattr(self._local, "conn", None)
+        if held is not None and self._local.pid == os.getpid():
+            return held
+        conn = self._connect()
+        self._local.conn = conn
+        self._local.pid = os.getpid()
+        self._secure_side_files()
+        return conn
+
+    def _secure_side_files(self) -> None:
+        """Make -wal and -shm owner-only whatever the umask was (fchmod fallback, spike T-perm).
+
+        Never opens the files: closing any descriptor of a file drops the POSIX locks SQLite holds
+        on it in this process, which corrupts a concurrent transaction. Path-based chmod only.
+        """
+        for suffix in ("-wal", "-shm"):
+            try:
+                st = os.lstat(DB_NAME + suffix, dir_fd=self._root_fd)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) & 0o077:
+                os.chmod(DB_NAME + suffix, 0o600, dir_fd=self._root_fd)
+
+    def _point(self, name: str) -> None:
+        if self._fault is not None:
+            self._fault(name)
+
+    def _ensure_ready(self) -> None:
+        """Initialise an empty store, or confirm a ready one (R4); one connection, no events."""
+        held = getattr(self._local, "conn", None)
+        if held is None:
+            held = self._connect()
+            self._local.conn = held
+            self._local.pid = os.getpid()
+        conn = held
+        try:
+            conn.execute("BEGIN EXCLUSIVE")
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+        finished = False
+        try:
+            tables = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+            application_id = conn.execute("PRAGMA application_id").fetchone()[0]
+            user_version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if tables == 0 and application_id == 0 and user_version == 0:
+                self._point("init:before")
+                for statement in _schema():
+                    conn.execute(statement)
+                conn.execute(f"PRAGMA application_id = {APPLICATION_ID}")
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                conn.execute("COMMIT")
+                finished = True
+                conn.execute("PRAGMA journal_mode = WAL")
+                self._point("init:after")
+            else:
+                conn.execute("ROLLBACK")
+                finished = True
+                if application_id != APPLICATION_ID or tables == 0:
+                    raise _refused(ReasonCode.STORE_CORRUPT)
+                if user_version > SCHEMA_VERSION:
+                    raise _refused(ReasonCode.STORE_SCHEMA_UNSUPPORTED)
+                if user_version < SCHEMA_VERSION:
+                    raise _refused(ReasonCode.STORE_CORRUPT)
+                mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+                if str(mode).lower() != "wal":
+                    raise _refused(ReasonCode.STORE_CORRUPT)
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+        finally:
+            if not finished:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+        self._secure_side_files()
+
+    def close(self) -> None:
+        """Checkpoint the WAL and close this thread's connection."""
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.Error:
+                pass
+            conn.close()
+            self._local.conn = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+        return False
+
+    # -- transactions ----------------------------------------------------------------------
+
+    @contextmanager
+    def _write(self, operation: str):
+        """One ``BEGIN IMMEDIATE`` transaction; a refusal or crash leaves no row changed."""
+        conn = self._conn()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+        try:
+            yield conn
+            self._point(f"{operation}:before")
+            conn.execute("COMMIT")
+        except sqlite3.Error as exc:
+            self._rollback(conn)
+            raise _map_error(exc) from exc
+        except BaseException:
+            self._rollback(conn)
+            raise
+        self._point(f"{operation}:after")
+
+    @staticmethod
+    def _rollback(conn) -> None:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+
+    @contextmanager
+    def _read(self):
+        """One deferred read transaction, so a multi-table read cannot tear."""
+        conn = self._conn()
+        try:
+            conn.execute("BEGIN DEFERRED")
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+        try:
+            yield conn
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+        finally:
+            self._rollback(conn)
+
+    # -- reads -----------------------------------------------------------------------------
+
+    @staticmethod
+    def _check_id(order_id) -> None:
+        if not isinstance(order_id, str) or _ID_RE.fullmatch(order_id) is None:
+            raise _not_found()
+
+    @staticmethod
+    def _load_order(conn, order_id: str) -> dict:
+        row = conn.execute(
+            "SELECT order_id, repo, status, version, created_at, updated_at, draft, reason"
+            " FROM orders WHERE order_id = ?",
+            (order_id,),
+        ).fetchone()
+        if row is None:
+            raise _not_found()
+        approval = conn.execute(
+            "SELECT source, request_hash, at FROM approvals WHERE order_id = ?", (order_id,)
+        ).fetchone()
+        attempt = conn.execute(
+            "SELECT marker FROM attempts WHERE order_id = ?", (order_id,)
+        ).fetchone()
+        response = conn.execute(
+            "SELECT handle, launched_at FROM responses WHERE order_id = ?", (order_id,)
+        ).fetchone()
+        return {
+            "order_id": row[0],
+            "repo": row[1],
+            "status": row[2],
+            "version": row[3],
+            "created_at": row[4],
+            "updated_at": row[5],
+            "draft": json.loads(row[6]) if row[6] is not None else None,
+            "approval": (
+                {"source": approval[0], "request_hash": approval[1], "at": approval[2]}
+                if approval
+                else None
+            ),
+            "launch_attempt": json.loads(attempt[0]) if attempt and attempt[0] is not None else None,
+            "response": {"handle": response[0], "launched_at": response[1]} if response else None,
+            "reason": row[7],
+        }
+
+    def read_order(self, order_id):
+        self._check_id(order_id)
+        with self._read() as conn:
+            return self._load_order(conn, order_id)
+
+    def list_order_ids(self):
+        with self._read() as conn:
+            return [row[0] for row in conn.execute("SELECT order_id FROM orders ORDER BY order_id")]
+
+    @staticmethod
+    def _event_dict(row) -> dict:
+        event = {
+            "order_id": row[0],
+            "seq": row[1],
+            "version": row[2],
+            "type": row[3],
+            "actor": row[4],
+            "reason": row[5],
+            "from_status": row[6],
+            "to_status": row[7],
+            "at": row[8],
+        }
+        if row[9] is not None:
+            event["request_hash"] = row[9]
+        if row[10] is not None:
+            event["approval_source"] = row[10]
+        return event
+
+    _EVENT_COLUMNS = (
+        "order_id, seq, version, type, actor, reason, from_status, to_status, at,"
+        " request_hash, approval_source"
+    )
+
+    def read_events(self, order_id):
+        self._check_id(order_id)
+        with self._read() as conn:
+            self._load_version(conn, order_id)
+            rows = conn.execute(
+                f"SELECT {self._EVENT_COLUMNS} FROM events WHERE order_id = ? ORDER BY seq",
+                (order_id,),
+            ).fetchall()
+        return [self._event_dict(row) for row in rows]
+
+    def read_request(self, order_id):
+        self._check_id(order_id)
+        with self._read() as conn:
+            self._load_version(conn, order_id)
+            row = conn.execute(
+                "SELECT body FROM requests WHERE order_id = ?", (order_id,)
+            ).fetchone()
+        if row is None:
+            raise FactoryError(ReasonCode.HASH_MISMATCH)
+        try:
+            request = json.loads(row[0])
+        except (TypeError, ValueError) as exc:
+            raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
+        if not isinstance(request, dict):
+            raise FactoryError(ReasonCode.HASH_MISMATCH)
+        return request
+
+    @staticmethod
+    def _load_version(conn, order_id: str) -> int:
+        row = conn.execute("SELECT version FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+        if row is None:
+            raise _not_found()
+        return row[0]
+
+    # -- writes ----------------------------------------------------------------------------
+
+    @staticmethod
+    def _insert_event(conn, order_id: str, version: int, event: dict, extra=None) -> dict:
+        seq = conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE order_id = ?", (order_id,)
+        ).fetchone()[0]
+        row = (
+            order_id,
+            seq,
+            version,
+            event["type"],
+            event["actor"],
+            event.get("reason"),
+            event.get("from_status"),
+            event.get("to_status"),
+            event["at"],
+            event.get("request_hash"),
+            event.get("approval_source"),
+            json.dumps(extra, sort_keys=True) if extra else None,
+        )
+        conn.execute(
+            "INSERT INTO events (order_id, seq, version, type, actor, reason, from_status,"
+            " to_status, at, request_hash, approval_source, extra)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            row,
+        )
+        return SqliteStore._event_dict(row)
+
+    def create_order(self, record, event):
+        order_id = record.get("order_id")
+        self._check_id(order_id)
+        created_at = record.get("created_at") or event["at"]
+        try:
+            created = datetime.fromisoformat(created_at)
+        except (TypeError, ValueError) as exc:
+            raise FactoryError(ReasonCode.INVALID_FIELD, field="created_at") from exc
+        if created.tzinfo is None:
+            raise FactoryError(ReasonCode.INVALID_FIELD, field="created_at")
+        with self._write("create_order") as conn:
+            if conn.execute("SELECT 1 FROM orders WHERE order_id = ?", (order_id,)).fetchone():
+                raise IdCollision
+            conn.execute(
+                "INSERT INTO orders (order_id, repo, status, version, created_at, created_ts,"
+                " updated_at, draft, reason) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)",
+                (
+                    order_id,
+                    record.get("repo"),
+                    record["status"],
+                    created_at,
+                    _micros(created),
+                    record.get("updated_at") or created_at,
+                    self._json_or_none(record.get("draft")),
+                    record.get("reason"),
+                ),
+            )
+            self._insert_event(conn, order_id, 1, event)
+        return order_id
+
+    @staticmethod
+    def _json_or_none(value):
+        return None if value is None else json.dumps(value, sort_keys=True)
+
+    def commit(self, order_id, record, event, expected_version, request=None):
+        self._check_id(order_id)
+        with self._write("commit") as conn:
+            stored = self._load_order(conn, order_id)
+            if stored["version"] != expected_version:
+                raise StoreConflict
+            if request is not None:
+                conn.execute(
+                    "INSERT INTO requests (order_id, body) VALUES (?, ?)"
+                    " ON CONFLICT (order_id) DO UPDATE SET body = excluded.body",
+                    (order_id, json.dumps(request, sort_keys=True)),
+                )
+            version = expected_version + 1
+            updated = conn.execute(
+                "UPDATE orders SET repo = ?, status = ?, version = ?, updated_at = ?, draft = ?,"
+                " reason = ? WHERE order_id = ? AND version = ?",
+                (
+                    record.get("repo"),
+                    record["status"],
+                    version,
+                    record.get("updated_at") or stored["updated_at"],
+                    self._json_or_none(record.get("draft")),
+                    record.get("reason"),
+                    order_id,
+                    expected_version,
+                ),
+            )
+            if updated.rowcount != 1:
+                raise StoreConflict
+            self._write_side_tables(conn, order_id, stored, record, event)
+            self._insert_event(
+                conn, order_id, version, event, self._event_extra(stored, record, event)
+            )
+            written = self._load_order(conn, order_id)
+        return written
+
+    @staticmethod
+    def _event_extra(stored, record, event):
+        """A replaced handle is kept in its late_handle event's extra (R7)."""
+        previous = stored.get("response")
+        if event["type"] == "late_handle" and previous is not None:
+            return {"earlier_handle": previous["handle"]}
+        return None
+
+    @staticmethod
+    def _write_side_tables(conn, order_id, stored, record, event) -> None:
+        approval = record.get("approval")
+        if approval is not None:
+            current = stored["approval"]
+            if current is None:
+                conn.execute(
+                    "INSERT INTO approvals (order_id, source, request_hash, at) VALUES (?, ?, ?, ?)",
+                    (order_id, approval["source"], approval["request_hash"], approval["at"]),
+                )
+            elif current != approval:
+                raise FactoryError(ReasonCode.ALREADY_DISPATCHED)
+        marker = record.get("launch_attempt")
+        has_row = conn.execute(
+            "SELECT 1 FROM attempts WHERE order_id = ?", (order_id,)
+        ).fetchone()
+        if marker is not None:
+            if not has_row:
+                if event["type"] != "dispatched":
+                    raise FactoryError(ReasonCode.STORE_IMMUTABLE)
+                conn.execute(
+                    "INSERT INTO attempts (order_id, consumed_at, marker) VALUES (?, ?, ?)",
+                    (order_id, event["at"], json.dumps(marker, sort_keys=True)),
+                )
+            elif stored["launch_attempt"] != marker:
+                raise FactoryError(
+                    ReasonCode.ALREADY_DISPATCHED
+                    if event["type"] == "dispatched"
+                    else ReasonCode.STORE_IMMUTABLE
+                )
+        elif has_row and stored["launch_attempt"] is not None:
+            conn.execute("UPDATE attempts SET marker = NULL WHERE order_id = ?", (order_id,))
+        response = record.get("response")
+        if response is not None:
+            current = stored["response"]
+            if current is None:
+                conn.execute(
+                    "INSERT INTO responses (order_id, handle, launched_at) VALUES (?, ?, ?)",
+                    (order_id, response["handle"], response["launched_at"]),
+                )
+            elif current != response:
+                if event["type"] != "late_handle":
+                    raise FactoryError(ReasonCode.STORE_IMMUTABLE)
+                conn.execute(
+                    "UPDATE responses SET handle = ?, launched_at = ? WHERE order_id = ?",
+                    (response["handle"], response["launched_at"], order_id),
+                )
+
+    def append_event(self, order_id, event, expected_version=None):
+        self._check_id(order_id)
+        with self._write("append_event") as conn:
+            version = self._load_version(conn, order_id)
+            if expected_version is not None and version != expected_version:
+                raise StoreConflict
+            stored = self._insert_event(conn, order_id, version, event)
+        return stored
+
+    def clear_marker(self, order_id, expected_version):
+        self._check_id(order_id)
+        with self._write("clear_marker") as conn:
+            if self._load_version(conn, order_id) != expected_version:
+                raise StoreConflict
+            conn.execute("UPDATE attempts SET marker = NULL WHERE order_id = ?", (order_id,))
