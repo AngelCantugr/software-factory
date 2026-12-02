@@ -225,17 +225,17 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 
 ### Hashing
 
-- [ ] T049 [RED] Write failing test: the hash is SHA-256 over exactly json.dumps(fields,
+- [x] T049 [RED] Write failing test: the hash is SHA-256 over exactly json.dumps(fields,
       sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False) encoded as UTF-8,
       stored as sha256:<hex>, and changing any single sealed field (one parametrized case per field,
       including launch_description.model) changes it —
       tests/unit/test_hashing.py::test_canonical_encoding_and_every_field_covered (FR-003, SC-003)
-- [ ] T050 [GREEN] Implement: canonical encoding and request hash over every sealed field —
+- [x] T050 [GREEN] Implement: canonical encoding and request hash over every sealed field —
       src/software_factory/hashing.py (FR-003, SC-003) (pairs: T049)
-- [ ] T051 [RED] Write failing test: a float, NaN or non-string key anywhere in a sealed field
+- [x] T051 [RED] Write failing test: a float, NaN or non-string key anywhere in a sealed field
       raises INVALID_FIELD with err.field naming the path, and true and 1 hash differently —
       tests/unit/test_hashing.py::test_non_canonical_values_refused (FR-003, FR-002)
-- [ ] T052 [GREEN] Implement: sealed-value type check — src/software_factory/hashing.py (FR-003,
+- [x] T052 [GREEN] Implement: sealed-value type check — src/software_factory/hashing.py (FR-003,
       FR-002) (pairs: T051)
 
 ### Secret scan
