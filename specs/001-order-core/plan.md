@@ -121,8 +121,9 @@ The `Runner` interface is the only port.
 Five independently mergeable layers, bottom to top, driven from one worktree with `gh stack`
 (see AGENTS.md: check `git status --porcelain` is empty before switching layers, navigate by
 branch name, no worktree per layer). Each layer's tests pass without the layers above it. Each
-FR or SC has exactly one owning layer for its RED tasks; other layers cite it only as a
-dependency.
+FR or SC has one primary layer, listed under "Owns", which holds its core RED tasks; a later layer
+may add RED tasks that extend the same FR (for example actor checks on new operations under
+FR-020) or regression guards that cite it.
 
 | PR | Layer | Delivers | Owns |
 |---|---|---|---|
