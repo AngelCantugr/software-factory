@@ -34,54 +34,54 @@ as shims inside the file store until PR 5. Owns FR-009, SC-006 and the retry par
 
 ### Store operations on the file store
 
-- [ ] T001 [RED] Write failing test: commit(order_id, record, event, expected_version) writes the
+- [x] T001 [RED] Write failing test: commit(order_id, record, event, expected_version) writes the
       record at version+1 and appends its one event, deriving last_commit from the event so
       reconcile still finds nothing missing —
       tests/unit/test_store.py::test_commit_writes_record_and_its_event (FR-009, FR-014)
-- [ ] T002 [GREEN] Implement: commit(order_id, record, event, expected_version) writes the record
+- [x] T002 [GREEN] Implement: commit(order_id, record, event, expected_version) writes the record
       at version+1 and appends its one event, deriving last_commit from the event so reconcile
       still finds nothing missing — src/software_factory/store.py (FR-009, FR-014) (pairs: T001)
-- [ ] T003 [RED] Write failing test: a commit whose expected_version is stale raises
+- [x] T003 [RED] Write failing test: a commit whose expected_version is stale raises
       StoreConflict, an internal exception and not a reason code, and writes nothing —
       tests/unit/test_store.py::test_stale_expected_version_raises_store_conflict (FR-007)
-- [ ] T004 [GREEN] Implement: a commit whose expected_version is stale raises StoreConflict, an
+- [x] T004 [GREEN] Implement: a commit whose expected_version is stale raises StoreConflict, an
       internal exception and not a reason code, and writes nothing —
       src/software_factory/errors.py, src/software_factory/store.py (FR-007) (pairs: T003)
-- [ ] T005 [RED] Write failing test: append_event(order_id, event, expected_version) refuses a
+- [x] T005 [RED] Write failing test: append_event(order_id, event, expected_version) refuses a
       stale version with StoreConflict and appends nothing —
       tests/unit/test_store.py::test_append_event_checks_expected_version (FR-002, FR-007)
-- [ ] T006 [GREEN] Implement: append_event(order_id, event, expected_version) refuses a stale
+- [x] T006 [GREEN] Implement: append_event(order_id, event, expected_version) refuses a stale
       version with StoreConflict and appends nothing — src/software_factory/store.py (FR-002,
       FR-007) (pairs: T005)
-- [ ] T007 [RED] Write failing test: clear_marker(order_id, expected_version) clears
+- [x] T007 [RED] Write failing test: clear_marker(order_id, expected_version) clears
       launch_attempt's marker with no event and no version change, and refuses a stale version —
       tests/unit/test_store.py::test_clear_marker_writes_no_event_and_keeps_version (FR-002)
-- [ ] T008 [GREEN] Implement: clear_marker(order_id, expected_version) clears launch_attempt's
+- [x] T008 [GREEN] Implement: clear_marker(order_id, expected_version) clears launch_attempt's
       marker with no event and no version change, and refuses a stale version —
       src/software_factory/store.py (FR-002) (pairs: T007)
-- [ ] T009 [RED] Write failing test: create_order(record, event) writes the order at version 1
+- [x] T009 [RED] Write failing test: create_order(record, event) writes the order at version 1
       with the created event at version 1, and a duplicate id leaves the first order unchanged —
       tests/unit/test_store.py::test_create_order_writes_version_one_and_created_event (FR-009,
       FR-014)
-- [ ] T010 [GREEN] Implement: create_order(record, event) writes the order at version 1 with the
+- [x] T010 [GREEN] Implement: create_order(record, event) writes the order at version 1 with the
       created event at version 1, and a duplicate id leaves the first order unchanged —
       src/software_factory/store.py (FR-009, FR-014) (pairs: T009)
-- [ ] T011 [RED] Write failing test: read_request and write_request are public operations, and
+- [x] T011 [RED] Write failing test: read_request and write_request are public operations, and
       read_request refuses a body that is not valid JSON or not an object with HASH_MISMATCH —
       tests/unit/test_store.py::test_read_request_refuses_invalid_or_non_object_body (FR-005,
       FR-009)
-- [ ] T012 [GREEN] Implement: read_request and write_request are public operations, and
+- [x] T012 [GREEN] Implement: read_request and write_request are public operations, and
       read_request refuses a body that is not valid JSON or not an object with HASH_MISMATCH —
       src/software_factory/store.py (FR-005, FR-009) (pairs: T011)
-- [ ] T013 [RED] Write failing test: commit accepts request= and writes the sealed request, then
+- [x] T013 [RED] Write failing test: commit accepts request= and writes the sealed request, then
       the order, as seal does today — tests/unit/test_store.py::test_commit_accepts_request
       (FR-002, FR-009)
-- [ ] T014 [GREEN] Implement: commit accepts request= and writes the sealed request, then the
+- [x] T014 [GREEN] Implement: commit accepts request= and writes the sealed request, then the
       order, as seal does today — src/software_factory/store.py (FR-002, FR-009) (pairs: T013)
 
 ### Seeding helper on the new operations
 
-- [ ] T015 [SKIP-TDD: test support helper, call-shape edits only (FR-014 class b/c)] Create the
+- [x] T015 [SKIP-TDD: test support helper, call-shape edits only (FR-014 class b/c)] Create the
       shared seeding helper `seed_order(store, record, event)` over the new `create_order(record,
       event)` and `commit(..., expected_version)` operations, so PR 2 to PR 5 change only this
       helper and switch every test that seeds with `store.commit(..., last_commit)` plus
@@ -93,35 +93,35 @@ as shims inside the file store until PR 5. Owns FR-009, SC-006 and the retry par
 
 ### The core uses public operations only
 
-- [ ] T016 [RED] Write failing test: create_order, update_draft and seal_order touch no
+- [x] T016 [RED] Write failing test: create_order, update_draft and seal_order touch no
       store-private name, no lock and no reconcile —
       tests/contract/test_store_seam.py::test_create_update_seal_use_public_store_operations
       (FR-009, SC-006)
-- [ ] T017 [GREEN] Implement: create_order, update_draft and seal_order touch no store-private
+- [x] T017 [GREEN] Implement: create_order, update_draft and seal_order touch no store-private
       name, no lock and no reconcile — src/software_factory/core.py (FR-009, SC-006) (pairs: T016)
-- [ ] T018 [RED] Write failing test: dispatch touches no store-private name, no lock and no
+- [x] T018 [RED] Write failing test: dispatch touches no store-private name, no lock and no
       reconcile, and its phases pass expected_version —
       tests/contract/test_store_seam.py::test_dispatch_uses_public_store_operations (FR-009,
       SC-006)
-- [ ] T019 [GREEN] Implement: dispatch touches no store-private name, no lock and no reconcile,
+- [x] T019 [GREEN] Implement: dispatch touches no store-private name, no lock and no reconcile,
       and its phases pass expected_version — src/software_factory/core.py (FR-009, SC-006) (pairs: T018)
-- [ ] T020 [RED] Write failing test: resolve, cancel_order, get_order, get_events, list_orders and
+- [x] T020 [RED] Write failing test: resolve, cancel_order, get_order, get_events, list_orders and
       the marker, audit and handle helpers touch no store-private name, no lock and no reconcile;
       marker clearing goes through clear_marker —
       tests/contract/test_store_seam.py::test_remaining_operations_use_public_store_operations
       (FR-009, SC-006)
-- [ ] T021 [GREEN] Implement: resolve, cancel_order, get_order, get_events, list_orders and the
+- [x] T021 [GREEN] Implement: resolve, cancel_order, get_order, get_events, list_orders and the
       marker, audit and handle helpers touch no store-private name, no lock and no reconcile;
       marker clearing goes through clear_marker — src/software_factory/core.py (FR-009, SC-006)
       (pairs: T020)
-- [ ] T022 [RED] Write failing test: a StoreConflict makes the core re-read and re-check once and
+- [x] T022 [RED] Write failing test: a StoreConflict makes the core re-read and re-check once and
       counts the retry in a counter tests can read; five conflicts re-raise StoreConflict
       (STORE_BUSY arrives in PR 2 and is mapped in PR 4) —
       tests/unit/test_core_retry.py::test_conflict_retries_and_counts (FR-007)
-- [ ] T023 [GREEN] Implement: a StoreConflict makes the core re-read and re-check once and counts
+- [x] T023 [GREEN] Implement: a StoreConflict makes the core re-read and re-check once and counts
       the retry in a counter tests can read; five conflicts re-raise StoreConflict (STORE_BUSY
       arrives in PR 2 and is mapped in PR 4) — src/software_factory/core.py (FR-007) (pairs: T022)
-- [ ] T024 [VERIFY: check] the 001 suite, including the 100-way dispatch race without the
+- [x] T024 [VERIFY: check] the 001 suite, including the 100-way dispatch race without the
       per-order lock, passes with no skips (FR-014, SC-006)
       check: `uv run pytest -q`
 

@@ -20,6 +20,7 @@ from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
 from software_factory.store import Store
 from tests.fakes.runner import FakeRunner
+from tests.support.seed import seed_commit
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -207,7 +208,7 @@ def test_resolve_wrong_state_and_actor(core, store, runner):
     assert store.read_order(launching_id)["status"] == "launching"
     assert runner.lookup_count(launching_id) == 0, "a refused actor never reaches lookup"
 
-    # reconcile runs right after taking the lock, on the success path and on the refusal path
+    # the store recovers a missing event before the order's next write; a refusal writes nothing
     version = seed_unlogged_commit(store, launching_id)
     runner.lookup_returns("handle-after-reconcile")
     core.resolve("core", launching_id)
@@ -225,10 +226,11 @@ def test_resolve_wrong_state_and_actor(core, store, runner):
         core.resolve("core", sealed_id)
     assert err.value.code == "INVALID_TRANSITION"
     new = store.read_events(sealed_id)[len(before):]
-    assert types(new) == ["draft_updated"] and new[0]["recovered"] is True, (
-        f"a refused resolve still reconciles first (FR-012), got {new!r}"
+    assert new == [], (
+        "a refused resolve writes nothing; the missing event waits for the next write "
+        f"(FR-012, FR-014 class a: recovery moved into the store), got {new!r}"
     )
-    assert new[0]["version"] == version
+    assert version == store.read_order(sealed_id)["version"]
 
 
 def test_live_marker_makes_resolve_inconclusive(core, store, runner, fixed_clock):
@@ -291,7 +293,8 @@ def dead_pid():
 def test_dead_but_young_marker_waits_out_grace(core, store, runner, fixed_clock):
     order_id, sealed_hash = make_sealed(core)
     record = store.read_order(order_id)
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         {
             **record,
@@ -307,7 +310,6 @@ def test_dead_but_young_marker_waits_out_grace(core, store, runner, fixed_clock)
             "to_status": "launching",
         },
     )
-    store.reconcile(order_id)  # the seeded commit carries its event, as a completed commit does
     runner.lookup_returns("handle-after-grace")
 
     assert core.resolve("core", order_id) == "launching", (
@@ -337,7 +339,8 @@ def seed_launching(core, store, marker):
     """A launching order whose in-flight marker is `marker`, seeded with ``Store.commit``."""
     order_id, sealed_hash = make_sealed(core)
     record = store.read_order(order_id)
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         {
             **record,
@@ -353,7 +356,6 @@ def seed_launching(core, store, marker):
             "to_status": "launching",
         },
     )
-    store.reconcile(order_id)  # the seeded commit carries its event, as a completed commit does
     return order_id
 
 

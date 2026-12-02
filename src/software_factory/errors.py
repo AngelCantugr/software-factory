@@ -39,3 +39,15 @@ class FactoryError(Exception):
         self.code = code
         self.field = field
         self.location = location
+
+
+class StoreConflict(Exception):
+    """The order moved since the caller read it (stale ``expected_version``).
+
+    Internal to the core and the store: never a reason code, never stored, never shown to a
+    model. The core re-reads and re-checks, and gives up after a bounded number of conflicts.
+    """
+
+
+class IdCollision(Exception):
+    """``create_order`` found its order id already taken; the core draws another and retries."""

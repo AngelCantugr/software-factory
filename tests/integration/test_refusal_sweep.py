@@ -15,6 +15,7 @@ from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
 from software_factory.store import Store
 from tests.fakes.runner import FakeRunner
+from tests.support.seed import seed_commit
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -80,7 +81,8 @@ def sealed(env):
 def seed(env, order_id, status):
     record = env.store.read_order(order_id)
     record["status"] = status
-    env.store.commit(
+    seed_commit(
+        env.store,
         order_id,
         record,
         {
@@ -91,7 +93,6 @@ def seed(env, order_id, status):
             "to_status": status,
         },
     )
-    env.store.reconcile(order_id)  # the seeded state carries its event, as a completed commit does
 
 
 def tamper_request(env, order_id):

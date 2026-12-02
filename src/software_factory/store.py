@@ -16,11 +16,12 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from software_factory.errors import FactoryError, ReasonCode
+from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
 
 _ID_RE = re.compile(r"ord_[0-9a-f]{16}")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 ORDER_FILE = "order.json"
+REQUEST_FILE = "request.json"
 EVENTS_FILE = "events.jsonl"
 LOCK_FILE = "order.lock"
 _MAX_CREATE_ATTEMPTS = 100
@@ -52,6 +53,17 @@ def _not_found() -> FactoryError:
 def _is_symlink_error(exc: OSError) -> bool:
     # Linux reports ELOOP for O_NOFOLLOW on a symlink; with O_DIRECTORY some kernels say ENOTDIR.
     return exc.errno in (errno.ELOOP, errno.ENOTDIR)
+
+
+def _last_commit_of(event: dict) -> dict:
+    """The ``last_commit`` marker an event implies: what reconcile needs to rebuild it."""
+    return {
+        "type": event["type"],
+        "actor": event["actor"],
+        "reason": event.get("reason"),
+        "from_status": event["from_status"],
+        "to_status": event["to_status"],
+    }
 
 
 class Store:
@@ -157,41 +169,69 @@ class Store:
 
     # -- public API ---------------------------------------------------------------------
 
-    def create_order(self, record):
+    def create_order(self, record, event=None):
+        """Create an order directory and return its id.
+
+        With ``event`` (the seam shape the new store shares) the record carries its own
+        ``order_id``; the order is written at version 1 together with its one ``created`` event
+        (version 1, seq 1) in a single directory rename, and a taken id is ``IdCollision``. Without
+        ``event`` (the 001 shape, kept until PR 5) the store draws the id and the caller commits.
+        """
+        if event is None:
+            return self._create_drawn(record)
+        order_id = record.get("order_id")
+        self._check_id(order_id)
+        written = {**record, "version": 1, "last_commit": _last_commit_of(event)}
+        stored_event = {**event, "order_id": order_id, "seq": 1, "version": 1}
+        files = {
+            ORDER_FILE: json.dumps(written, sort_keys=True).encode(),
+            EVENTS_FILE: json.dumps(stored_event, sort_keys=True).encode() + b"\n",
+            LOCK_FILE: b"",
+        }
+        self._publish_dir(order_id, files)
+        return order_id
+
+    def _create_drawn(self, record):
         data = json.dumps(record, sort_keys=True).encode()
         for _ in range(_MAX_CREATE_ATTEMPTS):
             order_id = f"ord_{self._ids()}"
             self._check_id(order_id)
-            tmp_name = f".tmp-{secrets.token_hex(8)}"
-            os.mkdir(tmp_name, 0o700, dir_fd=self._root_fd)
             try:
-                tmp_fd = os.open(tmp_name, _DIR_FLAGS, dir_fd=self._root_fd)
-                try:
-                    os.fchmod(tmp_fd, 0o700)
-                    self._write_new_file(tmp_fd, ORDER_FILE, data)
-                    os.fsync(tmp_fd)
-                finally:
-                    os.close(tmp_fd)
-                # Claim the final name exclusively (mkdir fails if anything exists there), then
-                # rename over the empty placeholder: never merges into an existing order.
-                try:
-                    os.mkdir(order_id, 0o700, dir_fd=self._root_fd)
-                except FileExistsError:
-                    self._remove_tmp(tmp_name)
-                    continue
-                try:
-                    os.rename(
-                        tmp_name, order_id, src_dir_fd=self._root_fd, dst_dir_fd=self._root_fd
-                    )
-                except BaseException:
-                    os.rmdir(order_id, dir_fd=self._root_fd)
-                    raise
-                os.fsync(self._root_fd)
-                return order_id
-            except BaseException:
-                self._remove_tmp(tmp_name)
-                raise
+                self._publish_dir(order_id, {ORDER_FILE: data})
+            except IdCollision:
+                continue
+            return order_id
         raise FactoryError(ReasonCode.UNSAFE_STORE_PATH)
+
+    def _publish_dir(self, order_id: str, files: dict) -> None:
+        """Write ``files`` into a temp directory, then claim ``order_id`` and rename over it."""
+        tmp_name = f".tmp-{secrets.token_hex(8)}"
+        os.mkdir(tmp_name, 0o700, dir_fd=self._root_fd)
+        try:
+            tmp_fd = os.open(tmp_name, _DIR_FLAGS, dir_fd=self._root_fd)
+            try:
+                os.fchmod(tmp_fd, 0o700)
+                for name, data in files.items():
+                    self._write_new_file(tmp_fd, name, data)
+                os.fsync(tmp_fd)
+            finally:
+                os.close(tmp_fd)
+            # Claim the final name exclusively (mkdir fails if anything exists there), then
+            # rename over the empty placeholder: never merges into an existing order.
+            try:
+                os.mkdir(order_id, 0o700, dir_fd=self._root_fd)
+            except FileExistsError:
+                self._remove_tmp(tmp_name)
+                raise IdCollision from None
+            try:
+                os.rename(tmp_name, order_id, src_dir_fd=self._root_fd, dst_dir_fd=self._root_fd)
+            except BaseException:
+                os.rmdir(order_id, dir_fd=self._root_fd)
+                raise
+            os.fsync(self._root_fd)
+        except BaseException:
+            self._remove_tmp(tmp_name)
+            raise
 
     def _remove_tmp(self, tmp_name: str) -> None:
         try:
@@ -281,21 +321,75 @@ class Store:
             finally:
                 os.close(fd)  # closing releases the flock
 
-    def commit(self, order_id, record, last_commit):
-        """Atomically replace order.json with version+1 and ``last_commit`` in one replace."""
-        with self.lock(order_id), self._order_dir(order_id) as dir_fd:
+    def commit(self, order_id, record, event, expected_version=None, request=None):
+        """Replace order.json at version+1 and log the commit's one event.
+
+        With ``expected_version`` this is the seam operation: a stale version is
+        ``StoreConflict`` and writes nothing; ``last_commit`` is derived from ``event``; a missing
+        event of an earlier crashed commit is recovered first; ``request`` (the sealed request)
+        is written before the order. Without it (the 001 shape, kept until PR 5) the third
+        argument is the ``last_commit`` and the caller appends the event itself.
+        """
+        if expected_version is None:
+            return self._commit_legacy(order_id, record, event)
+        with self.lock(order_id):
+            self.reconcile(order_id)
+            stored = self.read_order(order_id)
+            if stored["version"] != expected_version:
+                raise StoreConflict
+            if request is not None:
+                self.write_request(order_id, request)
+            written = self._replace_order(
+                order_id,
+                {**record, "version": expected_version + 1, "last_commit": _last_commit_of(event)},
+            )
+            self.append_event(order_id, {**event, "version": written["version"]})
+            return written
+
+    def _commit_legacy(self, order_id, record, last_commit):
+        with self.lock(order_id):
+            stored = self.read_order(order_id)
+            return self._replace_order(
+                order_id, {**record, "version": stored["version"] + 1, "last_commit": last_commit}
+            )
+
+    def _replace_order(self, order_id, written):
+        self._replace_file(order_id, ORDER_FILE, written)
+        return written
+
+    def clear_marker(self, order_id, expected_version):
+        """Clear the in-flight launch marker: no event, no version change."""
+        with self.lock(order_id):
+            stored = self.read_order(order_id)
+            if stored["version"] != expected_version:
+                raise StoreConflict
+            if stored.get("launch_attempt") is not None:
+                self._replace_file(order_id, ORDER_FILE, {**stored, "launch_attempt": None})
+
+    def read_request(self, order_id):
+        """The stored request.json; unreadable or not an object is a tampered request."""
+        with self._order_dir(order_id) as dir_fd:
             try:
-                fd = self._open_in(dir_fd, ORDER_FILE, os.O_RDONLY)
-            except FileNotFoundError as exc:
-                raise _not_found() from exc
-            with os.fdopen(fd, "rb") as fh:
-                stored = json.loads(fh.read())
-            written = {**record, "version": stored["version"] + 1, "last_commit": last_commit}
-            data = json.dumps(written, sort_keys=True).encode()
-            tmp_name = f".tmp-{secrets.token_hex(8)}"
+                fd = self._open_in(dir_fd, REQUEST_FILE, os.O_RDONLY)
+                with os.fdopen(fd, "rb") as fh:
+                    request = json.loads(fh.read())
+            except (OSError, ValueError) as exc:
+                raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
+        if not isinstance(request, dict):
+            raise FactoryError(ReasonCode.HASH_MISMATCH)
+        return request
+
+    def write_request(self, order_id, request):
+        self._replace_file(order_id, REQUEST_FILE, request)
+
+    def _replace_file(self, order_id, name, content):
+        """Write ``name`` by atomic replace, through the order directory descriptor."""
+        data = json.dumps(content, sort_keys=True).encode()
+        tmp_name = f".tmp-{secrets.token_hex(8)}"
+        with self._order_dir(order_id) as dir_fd:
             try:
                 self._write_new_file(dir_fd, tmp_name, data)
-                os.replace(tmp_name, ORDER_FILE, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+                os.replace(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
             except BaseException:
                 try:
                     os.unlink(tmp_name, dir_fd=dir_fd)
@@ -303,7 +397,6 @@ class Store:
                     pass
                 raise
             os.fsync(dir_fd)
-            return written
 
     @staticmethod
     def _read_all(fd: int) -> bytes:
@@ -319,8 +412,17 @@ class Store:
         events = [json.loads(line) for line in raw[:end].split(b"\n") if line]
         return events, end
 
-    def append_event(self, order_id, event):
-        with self.lock(order_id), self._order_dir(order_id) as dir_fd:
+    def append_event(self, order_id, event, expected_version=None):
+        """Append one event; with ``expected_version`` a stale version is ``StoreConflict``."""
+        with self.lock(order_id):
+            if expected_version is not None:
+                self.reconcile(order_id)  # an earlier crashed commit's event goes first
+                if self.read_order(order_id)["version"] != expected_version:
+                    raise StoreConflict
+            return self._append_event(order_id, event)
+
+    def _append_event(self, order_id, event):
+        with self._order_dir(order_id) as dir_fd:
             try:
                 fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDWR | os.O_APPEND)
                 created = False

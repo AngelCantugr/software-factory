@@ -9,6 +9,7 @@ import pytest
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.store import Store
+from tests.support.seed import seed_commit, seed_order
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -224,16 +225,17 @@ def test_draft_operations_check_actor(core_factory, store_root):
 def test_update_draft_and_sealed_refused(core_factory, store_root, status):
     core = core_factory()
     # Seed a draft directly through the store so this test does not depend on create_order.
-    store = Store(store_root, ids=lambda: "00000000000000aa")
-    order_id = store.create_order(
+    store = Store(store_root)
+    order_id = seed_order(
+        store,
         {
             "order_id": "ord_00000000000000aa",
             "status": "draft",
             "repo": FIELDS["repo"],
-            "version": 1,
             "draft": dict(FIELDS),
             "approval": None,
-        }
+        },
+        {"type": "created", "actor": "model", "from_status": None, "to_status": "draft"},
     )
 
     # FR-001: a draft can be updated; the updated field changes
@@ -248,7 +250,8 @@ def test_update_draft_and_sealed_refused(core_factory, store_root, status):
     # FR-004: once the status is not draft, changing a field is ORDER_SEALED, order unchanged
     record = store.read_order(order_id)
     record["status"] = status
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         record,
         {
@@ -284,7 +287,7 @@ class _Interrupted(Exception):
     """A simulated crash that is not a FactoryError."""
 
 
-@pytest.mark.parametrize("failing_step", ["commit", "append_event"])
+@pytest.mark.parametrize("failing_step", ["_publish_dir"])
 def test_create_order_interrupted_is_recoverable(
     core_factory, store_root, monkeypatch, failing_step
 ):
