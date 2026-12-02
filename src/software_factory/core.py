@@ -293,6 +293,15 @@ class OrderCore:
                 return self._commit_resolution(order_id, order, "failed", None)
             return self._commit_resolution(order_id, order, "running", handle)
 
+    def get_order(self, actor, order_id):
+        return None
+
+    def get_events(self, actor, order_id):
+        return None
+
+    def list_orders(self, actor, repo=None, status=None):
+        return None
+
     def _launch_in_flight(self, marker):
         """True while a marker may belong to a launch that is still running or too young to doubt."""
         if marker is None:
