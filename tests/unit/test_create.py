@@ -333,3 +333,55 @@ def test_create_order_interrupted_is_recoverable(
         "recovered order must carry an order_id equal to its directory name"
     )
     assert order.get("last_commit"), "recovered order must carry a last_commit"
+
+
+def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed_clock):
+    # FR-012: an id colliding with an existing order is redrawn, never overwritten
+    taken = "0000000000000001"
+
+    def build(source):
+        return OrderCore(
+            store_root, {"stub": stub_runner}, clock=fixed_clock, ids=source
+        )
+
+    def order_dirs():
+        return sorted(p.name for p in store_root.iterdir())
+
+    assert call(build(lambda: taken).create_order, "model", dict(FIELDS)) == (
+        f"ord_{taken}"
+    )
+
+    draws = iter(["0000000000000001", "0000000000000002"])
+    order_id = call(build(lambda: next(draws)).create_order, "operator", dict(FIELDS))
+    assert order_id == "ord_0000000000000002", "a collided id must be redrawn"
+    assert order_dirs() == ["ord_0000000000000001", "ord_0000000000000002"], (
+        "exactly two order directories, no .tmp-* leftover, no orphan"
+    )
+    store = Store(store_root)
+    assert store.read_order(order_id)["order_id"] == order_id
+    events = store.read_events(order_id)
+    assert [e["type"] for e in events] == ["created"]
+    assert events[0]["order_id"] == order_id
+    assert [e["type"] for e in store.read_events("ord_0000000000000001")] == [
+        "created"
+    ], "the pre-existing order must not gain an event"
+
+    # the redraw is capped at 8 draws, then refused with nothing left behind
+    count = 0
+
+    def always_taken():
+        nonlocal count
+        count += 1
+        return taken
+
+    before = snapshot(store_root)
+    err = refusal(
+        build(always_taken).create_order,
+        "model",
+        dict(FIELDS),
+        expect=ReasonCode.UNSAFE_STORE_PATH,
+    )
+    assert err.code is ReasonCode.UNSAFE_STORE_PATH
+    assert count == 8, f"id draws must be capped at 8, got {count}"
+    assert order_dirs() == ["ord_0000000000000001", "ord_0000000000000002"]
+    assert snapshot(store_root) == before, "a capped create must write nothing"
