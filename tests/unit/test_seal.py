@@ -306,3 +306,94 @@ def test_seal_refuses_unsealable_values_and_non_string_runner(core_factory, stor
     assert Store(store_root).read_order(order_id)["status"] == "draft", (
         f"case {name}: a refused seal must leave the order draft"
     )
+
+
+# --- Seal state check precedes field checks (FR-011, FR-002) ----------------------------
+
+NON_DRAFT_STATUSES = [
+    s for s in ("sealed", "launching", "running", "delivered", "partial",
+                "failed", "cancelled", "landed", "closed")
+]
+
+
+def _seal_outcome(core, actor, order_id):
+    """Run seal_order; return the FactoryError it raised. Anything else is a test failure."""
+    try:
+        core.seal_order(actor, order_id)
+    except FactoryError as err:
+        return err
+    except Exception as exc:  # noqa: BLE001 - turned into a descriptive failure
+        pytest.fail(
+            f"seal_order must refuse with a FactoryError, but raised "
+            f"{type(exc).__name__}: {exc} (state check must run before reading the draft)"
+        )
+    pytest.fail("seal_order must refuse a non-draft order, but it returned normally")
+
+
+def _non_draft_order(store_root, status, draft):
+    store = Store(store_root, ids=lambda: "00000000000000bb")
+    order_id = store.create_order(
+        {
+            "order_id": "ord_00000000000000bb",
+            "status": "draft",
+            "repo": FIELDS["repo"],
+            "version": 1,
+            "draft": dict(FIELDS),
+            "approval": None,
+        }
+    )
+    record = store.read_order(order_id)
+    record["status"] = status
+    record["draft"] = draft
+    store.commit(
+        order_id,
+        record,
+        {"type": "sealed", "actor": "model", "reason": None,
+         "from_status": "draft", "to_status": status},
+    )
+    return order_id
+
+
+@pytest.mark.parametrize("status", NON_DRAFT_STATUSES)
+@pytest.mark.parametrize("draft_kind", ["none", "empty", "missing_intent", "complete"])
+def test_seal_non_draft_refused_before_field_checks(
+    core_factory, store_root, status, draft_kind
+):
+    draft = {
+        "none": None,
+        "empty": {},
+        "missing_intent": {k: v for k, v in FIELDS.items() if k != "intent"},
+        "complete": dict(FIELDS),
+    }[draft_kind]
+    core = core_factory()
+    order_id = _non_draft_order(store_root, status, draft)
+    before = snapshot(store_root)
+
+    # FR-011: only draft -> sealed exists; sealing from any other status is INVALID_TRANSITION,
+    # even when the fields would also be MISSING_FIELD (state check runs first).
+    err = _seal_outcome(core, "operator", order_id)
+    assert err.code is ReasonCode.INVALID_TRANSITION, (
+        f"sealing a {status} order (draft={draft_kind}) must be INVALID_TRANSITION "
+        f"before any field check (FR-011), got {err.code}"
+    )
+    assert snapshot(store_root) == before, "a refused seal must change nothing in the store"
+    assert Store(store_root).read_order(order_id)["status"] == status
+
+
+def test_seal_actor_and_not_found_precede_transition_check(core_factory, store_root):
+    core = core_factory()
+    order_id = _non_draft_order(store_root, "sealed", None)
+    before = snapshot(store_root)
+
+    # data-model seal check order: INVALID_ACTOR, ORDER_NOT_FOUND, then INVALID_TRANSITION
+    err = _seal_outcome(core, "admin", order_id)
+    assert err.code is ReasonCode.INVALID_ACTOR, (
+        f"a bad actor on a non-draft order must be INVALID_ACTOR first, got {err.code}"
+    )
+    err = _seal_outcome(core, "operator", "ord_ffffffffffffffff")
+    assert err.code is ReasonCode.ORDER_NOT_FOUND, (
+        f"an unknown order id must be ORDER_NOT_FOUND, got {err.code}"
+    )
+    err = _seal_outcome(core, "admin", "ord_ffffffffffffffff")
+    assert err.code is ReasonCode.INVALID_ACTOR, "actor is checked before the order is looked up"
+    assert snapshot(store_root) == before
