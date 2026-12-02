@@ -92,6 +92,7 @@ class Store:
                     try:
                         os.mkdir(name, 0o700, dir_fd=fd)
                         created = True
+                        os.fsync(fd)  # make the new directory entry durable
                     except FileExistsError:
                         pass  # lost a creation race; the NOFOLLOW open below still vets it
                     child = os.open(name, _DIR_FLAGS, dir_fd=fd)

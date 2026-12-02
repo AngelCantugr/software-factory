@@ -208,8 +208,8 @@ at the chosen point (research R10).
 - [x] T170 [GREEN] Implement: open the store root component by component through directory descriptors with O_NOFOLLOW, creating missing parents the same way — src/software_factory/store.py (FR-014) (from: T025) (pairs: T169)
 - [x] T171 [RED] Write failing test: the first append_event on an order fsyncs the order directory after creating events.jsonl, so the new file name is durable — tests/unit/test_store.py::test_first_append_fsyncs_order_directory (FR-012, FR-014) (from: T033)
 - [x] T172 [GREEN] Implement: fsync the order directory when append_event creates events.jsonl — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T171)
-- [ ] T173 [RED] Write failing test: creating a missing store root (or missing ancestors) fsyncs each parent directory after creating its child, so the new root entry survives a host crash — tests/unit/test_store.py::test_created_root_components_fsync_parent (FR-012, FR-014) (from: T025)
-- [ ] T174 [GREEN] Implement: fsync the parent directory descriptor after each directory _open_root creates — src/software_factory/store.py (FR-012, FR-014) (from: T025) (pairs: T173)
+- [x] T173 [RED] Write failing test: creating a missing store root (or missing ancestors) fsyncs each parent directory after creating its child, so the new root entry survives a host crash — tests/unit/test_store.py::test_created_root_components_fsync_parent (FR-012, FR-014) (from: T025)
+- [x] T174 [GREEN] Implement: fsync the parent directory descriptor after each directory _open_root creates — src/software_factory/store.py (FR-012, FR-014) (from: T025) (pairs: T173)
 
 ## PR 3: Create and seal
 
