@@ -81,26 +81,27 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
 
 ### Entry-point guard
 
-- [ ] T012 [RED] Write failing test: `find_entry_points()` reports [project.scripts],
+- [x] T012 [RED] Write failing test: `find_entry_points()` reports [project.scripts],
       [project.gui-scripts] and [project.entry-points] found in a synthetic pyproject.toml —
       tests/unit/test_entry_points.py::test_detects_config_entry_points (FR-018)
-- [ ] T013 [GREEN] Implement: config entry-point detection — src/software_factory/entry_points.py
+- [x] T013 [GREEN] Implement: config entry-point detection — src/software_factory/entry_points.py
       (FR-018) (pairs: T012)
-- [ ] T014 [RED] Write failing test: `find_entry_points()` reports a __main__.py in a synthetic
+- [x] T014 [RED] Write failing test: `find_entry_points()` reports a __main__.py in a synthetic
       package tree — tests/unit/test_entry_points.py::test_detects_main_module (FR-018)
-- [ ] T015 [GREEN] Implement: __main__.py detection — src/software_factory/entry_points.py (FR-018)
+- [x] T015 [GREEN] Implement: __main__.py detection — src/software_factory/entry_points.py (FR-018)
       (pairs: T014)
-- [ ] T016 [RED] Write failing test: `find_entry_points()` reports an import of a server or MCP
+- [x] T016 [RED] Write failing test: `find_entry_points()` reports an import of a server or MCP
       module found by parsing imports with `ast`, and does not flag its own list of module names
       held as strings — tests/unit/test_entry_points.py::test_detects_server_imports_not_own_strings
       (FR-018)
-- [ ] T017 [GREEN] Implement: AST-based import detection — src/software_factory/entry_points.py
+- [x] T017 [GREEN] Implement: AST-based import detection — src/software_factory/entry_points.py
       (FR-018) (pairs: T016)
-- [ ] T018 [RED] Write failing test: scanning the repository root ignores .venv, .git and tests/
+- [x] T018 [RED] Write failing test: scanning the repository root ignores .venv, .git and tests/
       fixtures and reports a clean repo —
       tests/contract/test_no_entry_points.py::test_repo_has_no_entry_points (FR-018)
-- [ ] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
+- [x] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
       src/software_factory/entry_points.py (FR-018) (pairs: T018)
+- [ ] T163 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_unparseable_python_file_is_skipped: find_entry_points() skips a .py file with a syntax error or undecodable bytes and still reports entry points in the other files (FR-018) (from: T019)
 
 ## PR 2: Store and events
 
