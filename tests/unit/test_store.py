@@ -695,3 +695,36 @@ def test_first_append_fsyncs_order_directory(store_root, fixed_ids, monkeypatch)
         f"file's directory entry is durable; directory fsyncs seen (file existed?): "
         f"{dir_syncs_after_create!r} (FR-012, FR-014)"
     )
+
+
+def test_created_root_components_fsync_parent(tmp_path, fixed_ids, monkeypatch):
+    """Each newly created store-root component must be made durable by fsyncing its parent (FR-014)."""
+    root = tmp_path / "a" / "b" / "store"
+    assert not (tmp_path / "a").exists(), "precondition: no root components exist yet"
+    tmp_ino = os.stat(tmp_path).st_ino
+
+    synced_dir_inos = set()
+    real_fsync = os.fsync
+
+    def spy_fsync(fd):
+        st = os.fstat(fd)
+        if stat.S_ISDIR(st.st_mode):
+            synced_dir_inos.add(st.st_ino)
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+    _new(str(root), ids=fixed_ids)
+    monkeypatch.undo()
+
+    a_ino = os.stat(tmp_path / "a").st_ino
+    b_ino = os.stat(tmp_path / "a" / "b").st_ino
+    missing = [
+        name
+        for name, ino in (("tmp_path (parent of a)", tmp_ino), ("a (parent of b)", a_ino),
+                          ("b (parent of store)", b_ino))
+        if ino not in synced_dir_inos
+    ]
+    assert not missing, (
+        "creating a store-root component must fsync its parent directory so the new directory "
+        f"entry survives a crash; parents never fsynced: {missing!r} (FR-014)"
+    )
