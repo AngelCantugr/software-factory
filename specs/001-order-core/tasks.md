@@ -649,6 +649,7 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 - [x] T208 [GREEN] Implement: walk tuples and dict keys in the secret scan leaf walk — src/software_factory/secrets_scan.py (FR-016) (from: T054) (pairs: T207)
 - [x] T209 [RED] Write failing test: ordinary hyphenated words that contain sk- inside a longer word (disk-, risk-, task- phrases of twenty or more characters) are not mistaken for an api key, while a real sk- key at the start of a line, after a space, an equals sign or a quote is still refused — tests/unit/test_secret_scan.py::test_hyphenated_words_are_not_api_keys (FR-016) (from: T053)
 - [x] T210 [GREEN] Implement: require a non-alphanumeric boundary before the sk- api key pattern — src/software_factory/secrets_scan.py (FR-016) (from: T054) (pairs: T209)
-- [ ] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
+- [x] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
       test (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=ecf3cffc54e3ffd4d9b56e2f1276db680e72403a log-sha256=868a7c16d83d81476b377953ce9cad871807b5874e1d2bdedae13cc491b16f04 at=2026-12-02T19:40:01Z
