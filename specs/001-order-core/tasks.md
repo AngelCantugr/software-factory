@@ -240,20 +240,20 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 
 ### Secret scan
 
-- [ ] T053 [RED] Write failing test: each FR-016 pattern (private key header, ghp_/github_pat_
+- [x] T053 [RED] Write failing test: each FR-016 pattern (private key header, ghp_/github_pat_
       token, sk- key, AKIA key id) is caught and its not-caught example passes —
       tests/unit/test_secret_scan.py::test_patterns_caught_and_not_caught (FR-016)
-- [ ] T054 [GREEN] Implement: the fixed pattern table and line scanner —
+- [x] T054 [GREEN] Implement: the fixed pattern table and line scanner —
       src/software_factory/secrets_scan.py (FR-016) (pairs: T053)
-- [ ] T055 [RED] Write failing test: err.location names path and line (brief:3, memories[2]:5,
+- [x] T055 [RED] Write failing test: err.location names path and line (brief:3, memories[2]:5,
       launch_description.args.env.TOKEN:1, deliverable_predicate.verify[0].cmd:1, repo:1) and every
       string leaf is walked — tests/unit/test_secret_scan.py::test_locations_and_leaf_walk (FR-016)
-- [ ] T056 [GREEN] Implement: string-leaf walk with path naming —
+- [x] T056 [GREEN] Implement: string-leaf walk with path naming —
       src/software_factory/secrets_scan.py (FR-016) (pairs: T055)
-- [ ] T057 [RED] Write failing test: the raised error and its string contain the location and
+- [x] T057 [RED] Write failing test: the raised error and its string contain the location and
       pattern name but never the matched value —
       tests/unit/test_secret_scan.py::test_error_never_contains_value (FR-016, FR-015)
-- [ ] T058 [GREEN] Implement: value-free SECRET_IN_BRIEF error —
+- [x] T058 [GREEN] Implement: value-free SECRET_IN_BRIEF error —
       src/software_factory/secrets_scan.py (FR-016, FR-015) (pairs: T057)
 
 ### Create and draft
