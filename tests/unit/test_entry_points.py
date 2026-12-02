@@ -86,3 +86,21 @@ def test_unparseable_python_file_is_skipped(tmp_path):
     assert "srv_ok.py" in text, f"positive control not reported; got: {text!r}"
     assert "broken_syntax.py" not in text, f"syntax-error file was flagged: {text!r}"
     assert "bad_bytes.py" not in text, f"undecodable file was flagged: {text!r}"
+
+
+def test_detects_server_submodule_from_import(tmp_path):
+    pkg = tmp_path / "src" / "demo"
+    pkg.mkdir(parents=True)
+    (pkg / "srv_http.py").write_text("from http import server\n")
+    (pkg / "srv_xmlrpc.py").write_text("from xmlrpc import server\n")
+    (pkg / "srv_aliased.py").write_text("from http import HTTPStatus, server as srv\n")
+    # Same packages, but importing names that are not server modules: not entry points.
+    (pkg / "ok_http.py").write_text("from http import HTTPStatus\n")
+    (pkg / "ok_xmlrpc.py").write_text("from xmlrpc import client\n")
+    text = _find(tmp_path)
+    # FR-018: no network listener; http.server / xmlrpc.server are one however they are imported
+    assert "srv_http.py" in text, f"'from http import server' not reported; got: {text!r}"
+    assert "srv_xmlrpc.py" in text, f"'from xmlrpc import server' not reported; got: {text!r}"
+    assert "srv_aliased.py" in text, f"'from http import ..., server as srv' not reported: {text!r}"
+    assert "ok_http.py" not in text, f"'from http import HTTPStatus' was flagged: {text!r}"
+    assert "ok_xmlrpc.py" not in text, f"'from xmlrpc import client' was flagged: {text!r}"
