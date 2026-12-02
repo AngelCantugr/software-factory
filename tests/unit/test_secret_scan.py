@@ -208,6 +208,17 @@ def test_tuples_and_dict_keys_are_scanned():
     assert err.field == "memories[0].[key]"
     _assert_no_leak(err, secret)
 
+    # Top-level secret key: no parent path, so the placeholder stands alone.
+    err = _must_refuse({secret: "v"}, "FR-016 secret as top-level dict key")
+    assert err.field == "[key]"
+    assert err.location == "[key]:1"
+    _assert_no_leak(err, secret)
+
+    # Non-string keys are skipped, not scanned.
+    assert _scan({"launch_description": {"args": {1: "x", 2.5: "y", None: "z"}}}) is None, (
+        "FR-016: non-string dict keys must not crash or be refused"
+    )
+
     # Clean tuples and clean keys do not raise, and non-string items are skipped.
     clean = {
         "memories": ("a", ("b", 3, None), ["c"]),
@@ -221,6 +232,8 @@ def test_hyphenated_words_are_not_api_keys():
         "update the disk-encryption-configuration-service module",
         "run risk-assessment-pipeline-validation checks",
         "see task-management-integration-notes",
+        "build v2sk-" + "A" * 24 + " first",
+        "id9sk-" + "A" * 24,
     ]
     for text in clean:
         err = _scan({"brief": text})

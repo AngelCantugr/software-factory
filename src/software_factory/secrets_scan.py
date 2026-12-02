@@ -13,7 +13,7 @@ _TOKEN = r"[A-Za-z0-9_\-]{20,}"
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private-key-header", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
     ("github-token", re.compile(r"(?:ghp_|github_pat_)" + _TOKEN)),
-    ("api-key", re.compile(r"sk-" + _TOKEN)),
+    ("api-key", re.compile(r"(?<![A-Za-z0-9])sk-" + _TOKEN)),
     ("aws-key-id", re.compile(r"AKIA[A-Z0-9]{16}")),
 )
 
@@ -28,13 +28,20 @@ class SecretInBriefError(FactoryError):
 
 
 def _leaves(node: object, path: str):
-    """Yield (path, string) for every string leaf of nested dicts/lists."""
+    """Yield (path, string) for every string leaf of nested dicts/lists/tuples.
+
+    A string dict key is itself a leaf, located at ``<parent>.[key]`` (or ``[key]`` at the top
+    level); the key text never appears in the path.
+    """
     if isinstance(node, str):
         yield path, node
     elif isinstance(node, dict):
+        key_path = f"{path}.[key]" if path else "[key]"
         for key, value in node.items():
+            if isinstance(key, str):
+                yield key_path, key
             yield from _leaves(value, f"{path}.{key}" if path else str(key))
-    elif isinstance(node, list):
+    elif isinstance(node, (list, tuple)):
         for index, value in enumerate(node):
             yield from _leaves(value, f"{path}[{index}]")
 
