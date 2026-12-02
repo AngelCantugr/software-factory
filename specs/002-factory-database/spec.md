@@ -194,7 +194,7 @@ the core.
 - **FR-007**: Concurrent writers, whether threads or separate processes using the same file, MUST
   be serialised so that no update is lost and no order's `version` skips or repeats. A writer that
   cannot get the store within 5 seconds (a store constructor parameter defaulting to 5; a non-positive value is refused with `INVALID_FIELD`) MUST be refused with `STORE_BUSY` rather
-  than block forever, and so MUST a writer whose update keeps losing to a newer `version` after 5 re-reads under one overall deadline of the same length; `STORE_BUSY` writes nothing, not even a `dispatch_refused` event, and sits outside the FR-019 check order of 001.
+  than block forever, and so MUST a writer whose update keeps losing to a newer `version` after 5 re-reads under one overall deadline of the same length. The deadline is checked between attempts, so an attempt that starts before it may wait one further store timeout; the wait is bounded by the 5 attempts, not by the deadline alone. `STORE_BUSY` writes nothing, not even a `dispatch_refused` event, and sits outside the FR-019 check order of 001. (amended: A-001)
 - **FR-008**: The launch marker (`pid`, `process_token`, `started_at`, `pid_start`) and the 001
   rules for telling a live launcher from a dead one or a reused process id MUST be kept
   unchanged: at-most-once launch is still a property of the marker plus the consumed attempt.
