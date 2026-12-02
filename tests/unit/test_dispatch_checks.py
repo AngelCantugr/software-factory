@@ -12,8 +12,8 @@ import pytest
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
 from software_factory.store import Store
-from tests.support.seed import seed_commit
 from tests.fakes.runner import FakeRunner
+from tests.support.seed import seed_commit
 
 FIELDS = {
     "intent": "Add a health endpoint",

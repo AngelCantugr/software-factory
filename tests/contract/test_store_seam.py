@@ -78,7 +78,7 @@ def _sealed(core):
 
 def test_create_update_seal_use_public_store_operations(guarded):
     core, guard = guarded
-    order_id, sealed_hash = _sealed(core)
+    _, sealed_hash = _sealed(core)
     core.update_draft("model", core.create_order("model", {"repo": "r"}), {"intent": "x"})
 
     assert sealed_hash

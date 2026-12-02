@@ -5,9 +5,9 @@ made ``running``, a launching order with a dead marker) seeds it here, so a stor
 one helper and no test (FR-014 class b).
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-_EPOCH = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc).isoformat()
+_EPOCH = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC).isoformat()
 
 
 def seed_commit(store, order_id, record, event):
