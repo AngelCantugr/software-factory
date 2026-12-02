@@ -1427,6 +1427,15 @@
       "expected_files": [
         "tests/integration/test_seal_crash.py"
       ]
+    },
+    "T182": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        ".spec-kit-dev/implement/001-order-core/t182-expected.txt"
+      ]
     }
   }
 }
