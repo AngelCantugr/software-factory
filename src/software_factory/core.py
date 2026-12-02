@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.hashing import check_sealed_values, request_hash
-from software_factory.lifecycle import check_actor
+from software_factory.lifecycle import check_actor, transition
 from software_factory.secrets_scan import scan_secrets
 from software_factory.store import Store
 
@@ -189,6 +189,7 @@ class OrderCore:
         check_actor("seal_order", actor)
         with self._store.lock(order_id):
             order = self._store.read_order(order_id)
+            transition(order["status"], "sealed")
             draft = order["draft"]
             _check_required(draft)
             _check_valid(draft)

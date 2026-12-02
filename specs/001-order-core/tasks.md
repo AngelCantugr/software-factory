@@ -324,11 +324,11 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 - [x] T180 [SKIP-TDD: test-only regression guard for the check_sealed_values call and the non-string runner_id refusal that T072-T076 added; the behavior already exists, so there is no RED step] Add test: seal_order refuses a draft whose sealed values hold a float, NaN or non-string key with INVALID_FIELD naming the path (for example launch_description.args.temperature), and a non-string runner_id with UNKNOWN_RUNNER, leaving the store unchanged — tests/unit/test_seal.py::test_seal_refuses_unsealable_values_and_non_string_runner (FR-002) (from: T074)
 ### Seal state and crash safety
 
-- [ ] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
+- [x] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
       and changes nothing, even when its fields would also fail MISSING_FIELD, because the state
       check runs before field checks —
       tests/unit/test_seal.py::test_seal_non_draft_refused_before_field_checks (FR-011, FR-002)
-- [ ] T082 [GREEN] Implement: seal state check ahead of field checks — src/software_factory/core.py
+- [x] T082 [GREEN] Implement: seal state check ahead of field checks — src/software_factory/core.py
       (FR-011, FR-002) (pairs: T081)
 - [ ] T083 [RED] Write failing test: a crash after request.json is written but before order.json
       commits leaves a draft that a retried seal completes, overwriting the leftover request.json —
@@ -337,6 +337,7 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 - [ ] T084 [GREEN] Implement: seal writes request.json by atomic replace, then commits order.json;
       request.json is authoritative only when status is not draft — src/software_factory/core.py
       (FR-014, SC-005) (pairs: T083)
+- [ ] T181 [SKIP-TDD: test-only regression guard for seal crash safety: the seal already writes request.json by atomic replace and then commits order.json, so the RED test written for the abandoned pair passed against the existing code; the test is kept as a guard] Add test: a crash after request.json is written but before order.json commits leaves a draft that a retried seal completes, overwriting the leftover request.json — tests/integration/test_seal_crash.py::test_crash_between_request_and_order_files (FR-014, SC-005) (from: T083)
 
 ## PR 4: Dispatch and resolve
 
