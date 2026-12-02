@@ -359,60 +359,62 @@ from PR 2. Owns FR-005 to FR-010, FR-015, FR-019, FR-021, SC-001, SC-002 and SC-
 
 ### Dispatch refusal order
 
-- [ ] T087 [RED] Write failing test: dispatch by actor operator on an unknown or malformed order id
+- [x] T087 [RED] Write failing test: dispatch by actor operator on an unknown or malformed order id
       raises ORDER_NOT_FOUND and writes nothing, not even an event —
       tests/unit/test_dispatch_checks.py::test_unknown_order_writes_nothing (FR-019, FR-012)
-- [ ] T088 [GREEN] Implement: dispatch skeleton with the ORDER_NOT_FOUND check —
+- [x] T088 [GREEN] Implement: dispatch skeleton with the ORDER_NOT_FOUND check —
       src/software_factory/core.py (FR-019, FR-012) (pairs: T087)
-- [ ] T089 [RED] Write failing test: dispatch by actor model on an existing order raises
+- [x] T089 [RED] Write failing test: dispatch by actor model on an existing order raises
       INVALID_ACTOR, launches nothing, and appends one dispatch_refused event with actor core and
       reason INVALID_ACTOR; on an unknown id actor model also gets INVALID_ACTOR (actor first, per
       the contract) and nothing is written —
       tests/unit/test_dispatch_checks.py::test_non_operator_dispatch_audited (FR-020, FR-009)
-- [ ] T090 [GREEN] Implement: actor check with the dispatch_refused audit event —
+- [x] T090 [GREEN] Implement: actor check with the dispatch_refused audit event —
       src/software_factory/core.py (FR-020, FR-009) (pairs: T089)
-- [ ] T091 [RED] Write failing test: dispatch of an order seeded as cancelled raises ORDER_CANCELLED
+- [x] T091 [RED] Write failing test: dispatch of an order seeded as cancelled raises ORDER_CANCELLED
       — tests/unit/test_dispatch_checks.py::test_cancelled_order_refused (FR-019, FR-017)
-- [ ] T092 [GREEN] Implement: ORDER_CANCELLED check — src/software_factory/core.py (FR-019, FR-017)
+- [x] T092 [GREEN] Implement: ORDER_CANCELLED check — src/software_factory/core.py (FR-019, FR-017)
       (pairs: T091)
-- [ ] T093 [RED] Write failing test: dispatch of a draft raises NOT_SEALED, and a draft with no
+- [x] T093 [RED] Write failing test: dispatch of a draft raises NOT_SEALED, and a draft with no
       approval signal still raises NOT_SEALED —
       tests/unit/test_dispatch_checks.py::test_draft_refused_not_sealed (FR-019)
-- [ ] T094 [GREEN] Implement: NOT_SEALED check — src/software_factory/core.py (FR-019) (pairs: T093)
-- [ ] T095 [RED] Write failing test: dispatch of an order seeded in launching, running or failed
+- [x] T094 [GREEN] Implement: NOT_SEALED check — src/software_factory/core.py (FR-019) (pairs: T093)
+- [x] T095 [RED] Write failing test: dispatch of an order seeded in launching, running or failed
       (with a valid approval) raises ALREADY_DISPATCHED, never NOT_SEALED, and the runner launch
       count stays unchanged — tests/unit/test_dispatch_checks.py::test_consumed_attempt_refused
       (FR-008, FR-019, US3)
-- [ ] T096 [GREEN] Implement: ALREADY_DISPATCHED check on a consumed attempt —
+- [x] T096 [GREEN] Implement: ALREADY_DISPATCHED check on a consumed attempt —
       src/software_factory/core.py (FR-008, FR-019, US3) (pairs: T095)
-- [ ] T097 [RED] Write failing test: dispatch of a sealed order whose runner_id is no longer
+- [x] T097 [RED] Write failing test: dispatch of a sealed order whose runner_id is no longer
       registered raises UNKNOWN_RUNNER before any commit, so no approval is consumed —
       tests/unit/test_dispatch_checks.py::test_unregistered_runner_refused_before_commit (FR-019)
-- [ ] T098 [GREEN] Implement: runner re-check before commit — src/software_factory/core.py (FR-019)
+- [x] T098 [GREEN] Implement: runner re-check before commit — src/software_factory/core.py (FR-019)
       (pairs: T097)
-- [ ] T099 [RED] Write failing test: altering only the stored model on disk after sealing makes
+- [x] T099 [RED] Write failing test: altering only the stored model on disk after sealing makes
       dispatch with the original hash raise HASH_MISMATCH, with nothing launched and status still
       sealed — tests/integration/test_tamper.py::test_tampered_model_refused (FR-006, US1)
-- [ ] T100 [GREEN] Implement: hash recompute from stored sealed fields —
+- [x] T100 [GREEN] Implement: hash recompute from stored sealed fields —
       src/software_factory/core.py (FR-006, US1) (pairs: T099)
-- [ ] T101 [RED] Write failing test: no approval signal, a malformed one, an empty one and one for a
+- [x] T101 [RED] Write failing test: no approval signal, a malformed one, an empty one and one for a
       different hash each raise APPROVAL_REQUIRED, launch nothing and record no approval —
       tests/unit/test_dispatch_checks.py::test_each_bad_approval_signal_refused (FR-005)
-- [ ] T102 [GREEN] Implement: approval signal check — src/software_factory/core.py (FR-005)
+- [x] T102 [GREEN] Implement: approval signal check — src/software_factory/core.py (FR-005)
       (pairs: T101)
-- [ ] T103 [RED] Write failing test: a refused dispatch of an existing order appends exactly one
+- [x] T103 [RED] Write failing test: a refused dispatch of an existing order appends exactly one
       dispatch_refused event with actor core and leaves request.json and order.json byte-identical —
       tests/unit/test_dispatch_checks.py::test_refused_dispatch_event_and_unchanged_state (FR-012,
       SC-004)
-- [ ] T104 [GREEN] Implement: one audit event per refused dispatch, no state change —
+- [x] T104 [GREEN] Implement: one audit event per refused dispatch, no state change —
       src/software_factory/core.py (FR-012, SC-004) (pairs: T103)
-- [ ] T105 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T105 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/unit/test_dispatch_checks.py::test_refusal_precedence_combinations: one parametrized
       case per adjacent pair in the FR-019 order where both conditions hold (cancelled plus wrong
       hash gives ORDER_CANCELLED; draft plus no approval gives NOT_SEALED; consumed plus wrong hash
       gives ALREADY_DISPATCHED; wrong hash plus no approval gives HASH_MISMATCH; unknown id with
       actor model gives INVALID_ACTOR, because the actor is checked first, with no event written) —
       tests/unit/test_dispatch_checks.py (FR-019)
+- [ ] T183 [SKIP-TDD: test-only regression guard for mutation gaps reported on dispatch, no new behavior] Write a test-only regression guard: dispatch of a sealed order whose request.json is unreadable, is not a JSON object, contains NaN or Infinity, or holds a non-string runner_id is refused with HASH_MISMATCH or UNKNOWN_RUNNER as the check order dictates, appends exactly one dispatch_refused event, and launches nothing — tests/unit/test_dispatch_checks.py::test_corrupt_stored_request_refused_and_audited (FR-006, FR-012) (from: T100)
+- [ ] T184 [SKIP-TDD: test-only regression guard for mutation gaps reported on dispatch, no new behavior] Write a test-only regression guard: the dispatch_refused event of a refused dispatch carries the order version and a timestamp from the injected clock — tests/unit/test_dispatch_checks.py::test_refusal_event_records_version_and_time (FR-006, FR-012) (from: T100)
 
 ### Dispatch and launch
 

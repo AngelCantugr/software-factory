@@ -318,3 +318,60 @@ def test_refused_dispatch_event_and_unchanged_state(
     )
     assert json.loads(order_before)["status"] == status
     assert runner.launch_count(order_id) == 0
+
+
+def tamper_request(store_root, order_id):
+    """Change request.json after sealing, so its recomputed hash no longer matches request_hash."""
+    path = store_root / order_id / "request.json"
+    request = json.loads(path.read_bytes())
+    request["intent"] = "A different intent"
+    path.write_bytes(json.dumps(request, sort_keys=True).encode())
+
+
+@pytest.mark.parametrize(
+    ("setup", "tampered", "approval_kind", "code"),
+    [
+        ("cancelled", True, "valid", "ORDER_CANCELLED"),
+        ("draft", False, "missing", "NOT_SEALED"),
+        ("launching", True, "valid", "ALREADY_DISPATCHED"),
+        ("running", True, "valid", "ALREADY_DISPATCHED"),
+        ("failed", True, "valid", "ALREADY_DISPATCHED"),
+        ("sealed", True, "missing", "HASH_MISMATCH"),
+    ],
+    ids=[
+        "cancelled-and-wrong-hash", "draft-and-no-approval", "launching-and-wrong-hash",
+        "running-and-wrong-hash", "failed-and-wrong-hash", "wrong-hash-and-no-approval",
+    ],
+)
+def test_refusal_precedence_combinations(
+    core, store, store_root, runner, setup, tampered, approval_kind, code
+):
+    if setup == "draft":
+        order_id, sealed_hash = make_draft(core), OTHER_HASH
+    else:
+        order_id, sealed_hash = make_sealed(core)
+        if setup != "sealed":
+            seed(store, order_id, setup)
+    if tampered:
+        tamper_request(store_root, order_id)
+    approval = {"valid": {"request_hash": sealed_hash}, "missing": None}[approval_kind]
+
+    err = refusal(core, "operator", order_id, approval)
+
+    assert err.code == code, (
+        f"with both conditions holding ({setup}, tampered={tampered}, approval={approval_kind}) "
+        f"the earlier FR-019 check must win: expected {code}, got {err.code!r}"
+    )
+    assert runner.launch_count(order_id) == 0
+
+
+def test_refusal_precedence_actor_before_unknown_id(core, store_root, runner):
+    make_sealed(core)
+    before = tree(store_root)
+
+    err = refusal(core, "model", UNKNOWN_ID, {"request_hash": OTHER_HASH})
+
+    assert err.code == "INVALID_ACTOR", (
+        f"actor is checked before the order lookup, got {err.code!r} (FR-019, FR-020)"
+    )
+    assert tree(store_root) == before, "an unknown id must write no event"

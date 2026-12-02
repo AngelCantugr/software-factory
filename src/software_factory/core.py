@@ -219,7 +219,77 @@ class OrderCore:
             return request["request_hash"]
 
     def dispatch(self, actor, order_id, approval):
-        return None
+        try:
+            self._store.read_order(order_id)
+        except FactoryError:
+            # An unknown id writes nothing; the actor is still checked first (FR-020, FR-019).
+            check_actor("dispatch", actor)
+            raise
+        with self._store.lock(order_id):
+            order = self._store.read_order(order_id)
+            try:
+                check_actor("dispatch", actor)
+                self._check_dispatchable(order_id, order, approval)
+            except FactoryError as refusal:
+                self._audit_refusal(order_id, order, refusal.code)
+                raise
+            return self._launch(order_id, order)
+
+    def _check_dispatchable(self, order_id, order, approval):
+        """Refuse in the FR-019 order (the actor was checked first); read-only."""
+        status = order["status"]
+        if status == "cancelled":
+            raise FactoryError(ReasonCode.ORDER_CANCELLED)
+        if status == "draft":
+            raise FactoryError(ReasonCode.NOT_SEALED)
+        if status != "sealed":
+            raise FactoryError(ReasonCode.ALREADY_DISPATCHED)
+        request = self._read_request(order_id)
+        # Re-checked before any commit, so a refusal consumes no approval (contract: dispatch).
+        runner_id = request.get("runner_id")
+        if not isinstance(runner_id, str) or runner_id not in self._runners:
+            raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
+        sealed_hash = request.get("request_hash")
+        try:
+            recomputed = request_hash(request)
+        except (ValueError, TypeError) as exc:  # e.g. a NaN/Infinity a tamperer wrote in
+            raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
+        if recomputed != sealed_hash:
+            raise FactoryError(ReasonCode.HASH_MISMATCH)
+        if not (isinstance(approval, dict) and approval.get("request_hash") == sealed_hash):
+            raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
+
+    def _audit_refusal(self, order_id, order, code):
+        """Append the one event-only `dispatch_refused` event; order.json is not touched."""
+        self._store.append_event(
+            order_id,
+            {
+                "type": "dispatch_refused",
+                "actor": "core",
+                "reason": code.value,
+                "from_status": order["status"],
+                "to_status": order["status"],
+                "version": order["version"],
+                "at": self._clock().isoformat(),
+            },
+        )
+
+    def _launch(self, order_id, order):
+        """Placeholder: a dispatch that passes every check launches nothing yet."""
+
+    def _read_request(self, order_id):
+        """Read the stored request.json; an unreadable or non-object file is a tampered request."""
+        store = self._store
+        with store._order_dir(order_id) as dir_fd:
+            try:
+                fd = store._open_in(dir_fd, "request.json", os.O_RDONLY)
+                with os.fdopen(fd, "rb") as fh:
+                    request = json.loads(fh.read())
+            except (OSError, ValueError) as exc:
+                raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
+        if not isinstance(request, dict):
+            raise FactoryError(ReasonCode.HASH_MISMATCH)
+        return request
 
     def _write_request(self, order_id, request):
         """Write request.json by atomic replace, through the order directory descriptor."""

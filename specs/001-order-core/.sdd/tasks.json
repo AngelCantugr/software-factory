@@ -1436,6 +1436,24 @@
       "expected_files": [
         "tests/unit/test_fake_runner.py"
       ]
+    },
+    "T183": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_dispatch_checks.py"
+      ]
+    },
+    "T184": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_dispatch_checks.py"
+      ]
     }
   }
 }
