@@ -120,3 +120,50 @@ def test_launch_log_joins_dispatched_events(core, runner, store_root):
             "dispatched.approval_source is operator_signal (SC-002)"
         )
     assert {launch["order_id"] for launch in launches} == {oid for oid, _ in orders}
+
+
+def test_second_dispatch_refused_while_launch_in_flight(core, runner):
+    import time
+
+    order_id, sealed_hash = make_sealed(core)
+    runner.block_launch()
+    result = {}
+
+    def first():
+        try:
+            result["status"] = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        except BaseException as exc:  # noqa: BLE001 - surfaced by the assertions below
+            result["error"] = exc
+
+    thread = threading.Thread(target=first, daemon=True)
+    try:
+        thread.start()
+        deadline = time.monotonic() + TIMEOUT
+        while runner.launch_count(order_id) < 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert runner.launch_count(order_id) == 1, "dispatch A never reached the runner"
+
+        second_done = {}
+
+        def second():
+            try:
+                core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+            except FactoryError as err:
+                second_done["code"] = str(err.code)
+            except BaseException as exc:  # noqa: BLE001
+                second_done["code"] = f"CRASH {type(exc).__name__}: {exc}"
+
+        refuser = threading.Thread(target=second, daemon=True)
+        refuser.start()
+        refuser.join(TIMEOUT)
+        assert not refuser.is_alive(), "the second dispatch blocked behind the in-flight launch"
+        assert second_done.get("code") == "ALREADY_DISPATCHED", second_done
+        assert thread.is_alive(), "dispatch A must still be blocked in the runner"
+    finally:
+        runner.release()
+        thread.join(TIMEOUT)
+
+    assert not thread.is_alive(), "dispatch A did not finish after release"
+    assert "error" not in result, f"dispatch A failed: {result.get('error')!r}"
+    assert result["status"] == "running"
+    assert runner.launch_count(order_id) == 1

@@ -331,3 +331,58 @@ def test_mutating_operations_reconcile_first(core, store, runner):
     )
     assert_recovered(events[2], version)
     assert [e["seq"] for e in events] == [1, 2, 3, 4, 5]
+
+
+def test_dispatch_returns_running_status(core):
+    order_id, sealed_hash = make_sealed(core)
+
+    result = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+
+    assert result == "running", f"a successful dispatch returns the status 'running', got {result!r}"
+
+
+def _tree_text(root):
+    return "".join(
+        path.read_text(encoding="utf-8", errors="replace")
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    )
+
+
+def test_unknown_outcome_error_is_clean_and_covers_non_launching(core, store, runner, store_root):
+    marker = "SECRET-MARKER-clean-7f3a"
+    order_id, sealed_hash = make_sealed(core)
+    runner.raise_on_launch(RuntimeError(marker))
+
+    with pytest.raises(FactoryError) as caught:
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+
+    err = caught.value
+    assert err.code == "LAUNCH_OUTCOME_UNKNOWN"
+    assert marker not in str(err), "the runner's text is not in str(err)"
+    assert marker not in repr(err), "the runner's text is not in repr(err)"
+    assert marker not in repr(err.args), "the runner's text is not in err.args"
+    assert marker not in _tree_text(store_root), "the runner's text is never stored"
+    assert err.__cause__ is None, "the runner's exception is not chained as the cause (R6)"
+    assert err.__context__ is None, "the runner's exception is not the implicit context (R6)"
+
+    # Non-launching branch: the order is cancelled while the launch is in flight, then it raises.
+    cancelled_id, cancelled_hash = make_sealed(core)
+    seen = {}
+
+    def hook(oid):
+        _race(store, oid, "cancelled", None, "cancelled", "cancelled")
+        seen["events"] = store.read_events(oid)
+
+    runner.hook = hook
+
+    with pytest.raises(FactoryError) as again:
+        core.dispatch("operator", cancelled_id, {"request_hash": cancelled_hash})
+
+    assert again.value.code == "LAUNCH_OUTCOME_UNKNOWN", "the same error is still raised"
+    order = store.read_order(cancelled_id)
+    assert order["status"] == "cancelled"
+    assert order["launch_attempt"] is None, "the marker is cleared"
+    assert store.read_events(cancelled_id) == seen["events"], "no launch_outcome_unknown is added"
+    assert "launch_outcome_unknown" not in types(store.read_events(cancelled_id))
+    assert marker not in _tree_text(store_root)
