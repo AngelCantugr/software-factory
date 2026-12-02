@@ -242,13 +242,13 @@ each order's events are in order and never rewritten.
   convention text, recalled memories, launch description and the deliverable predicate's verify
   commands (repo added in plan review: a repo URL can embed a token). It
   MUST refuse with `SECRET_IN_BRIEF`, naming the field and line number (for a memory, its index and
-  line, for example `memories[2]:5`) but never the value. At minimum it MUST catch:
+  line, for example `memories[2]:5`; a dict key is located by its parent path plus the fixed segment `[key]`, because the key text is itself the value) but never the value. At minimum it MUST catch:
 
   | Pattern | Caught example | Not caught example |
   |---|---|---|
   | Private key header `-----BEGIN ... PRIVATE KEY-----` | `-----BEGIN OPENSSH PRIVATE KEY-----` | `see the BEGIN section` |
   | GitHub token `ghp_` / `github_pat_` followed by 20+ token characters | `ghp_` + 36 alphanumerics | `ghp_short` |
-  | API key `sk-` followed by 20+ token characters | `sk-` + 40 alphanumerics | `sk-learn` |
+  | API key `sk-` (not preceded by a letter or digit) followed by 20+ token characters | `sk-` + 40 alphanumerics | `sk-learn`, `disk-encryption-configuration-service` |
   | AWS access key id `AKIA` + 16 uppercase alphanumerics | `AKIA` + 16 chars | `AKIA` alone |
 
 - **FR-017**: Cancelling a `sealed` or `running` order MUST move it to `cancelled`; cancelling any

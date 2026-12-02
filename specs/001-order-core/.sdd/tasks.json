@@ -1526,6 +1526,168 @@
       "expected_files": [
         "tests/integration/test_runner_text.py"
       ]
+    },
+    "T193": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
+    },
+    "T194": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
+    },
+    "T195": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
+    },
+    "T196": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_seal.py"
+      ]
+    },
+    "T197": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
+    "T198": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_create.py"
+      ]
+    },
+    "T199": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
+    "T200": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_create.py"
+      ]
+    },
+    "T201": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
+    "T202": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_resolve.py"
+      ]
+    },
+    "T203": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
+    "T204": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
+    },
+    "T205": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
+    "T206": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_create.py"
+      ]
+    },
+    "T207": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_secret_scan.py"
+      ]
+    },
+    "T208": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/secrets_scan.py"
+      ]
+    },
+    "T209": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_secret_scan.py"
+      ]
+    },
+    "T210": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/secrets_scan.py"
+      ]
     }
   }
 }

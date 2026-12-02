@@ -565,56 +565,59 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 
 ### Reads and listing
 
-- [ ] T143 [RED] Write failing test: get_order returns only fixed fields (id, repo, status,
+- [x] T143 [RED] Write failing test: get_order returns only fixed fields (id, repo, status,
       timestamps, reason) and an unknown id raises ORDER_NOT_FOUND —
       tests/unit/test_order_book.py::test_get_order_fixed_fields (FR-015, FR-013)
-- [ ] T144 [GREEN] Implement: get_order — src/software_factory/core.py (FR-015, FR-013)
+- [x] T144 [GREEN] Implement: get_order — src/software_factory/core.py (FR-015, FR-013)
       (pairs: T143)
-- [ ] T145 [RED] Write failing test: get_events returns an order's events in seq order, unchanged by
+- [x] T145 [RED] Write failing test: get_events returns an order's events in seq order, unchanged by
       later transitions — tests/unit/test_order_book.py::test_get_events_ordered_and_append_only
       (FR-012)
-- [ ] T146 [GREEN] Implement: get_events — src/software_factory/core.py (FR-012) (pairs: T145)
-- [ ] T147 [RED] Write failing test: orders for repos A and B list with id, repo, status and
+- [x] T146 [GREEN] Implement: get_events — src/software_factory/core.py (FR-012) (pairs: T145)
+- [x] T147 [RED] Write failing test: orders for repos A and B list with id, repo, status and
       updated_at, filtered by status running and by repo A —
       tests/unit/test_order_book.py::test_list_across_repos_with_filters (FR-013, US4)
-- [ ] T148 [GREEN] Implement: list_orders with status and repo filters —
+- [x] T148 [GREEN] Implement: list_orders with status and repo filters —
       src/software_factory/core.py (FR-013, US4) (pairs: T147)
-- [ ] T149 [RED] Write failing test: a repo with no orders returns an empty list, an unknown status
+- [x] T149 [RED] Write failing test: a repo with no orders returns an empty list, an unknown status
       raises INVALID_FILTER, and incomplete directories are not listed —
       tests/unit/test_order_book.py::test_list_edge_cases (FR-013)
-- [ ] T150 [GREEN] Implement: empty and invalid filter handling — src/software_factory/core.py
+- [x] T150 [GREEN] Implement: empty and invalid filter handling — src/software_factory/core.py
       (FR-013) (pairs: T149)
-- [ ] T151 [RED] Write failing test: get_order, get_events and list_orders each raise INVALID_ACTOR
+- [x] T151 [RED] Write failing test: get_order, get_events and list_orders each raise INVALID_ACTOR
       for a missing or unknown actor and accept model, operator and core —
       tests/unit/test_order_book.py::test_reads_check_actor (FR-020)
-- [ ] T152 [GREEN] Implement: actor check on read operations — src/software_factory/core.py (FR-020)
+- [x] T152 [GREEN] Implement: actor check on read operations — src/software_factory/core.py (FR-020)
       (pairs: T151)
+- [x] T193 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: get_events on an unknown order id raises ORDER_NOT_FOUND, and the three read operations leave the whole store tree byte-identical even when the order has an unlogged commit that a mutating call would reconcile — tests/unit/test_order_book.py::test_get_events_unknown_id_and_reads_never_write (FR-012, FR-013) (from: T146)
+- [x] T194 [SKIP-TDD: test-only regression guard for mutation gaps reported on the order-book reads, no new behavior] Write a test-only regression guard: list_orders skips an order that vanishes between listing and read but does not swallow any other error from reading an order — tests/unit/test_order_book.py::test_list_skips_only_vanished_orders (FR-012, FR-013) (from: T150)
 
 ### Cancel
 
-- [ ] T153 [RED] Write failing test: cancelling a sealed order and a running order each give status
+- [x] T153 [RED] Write failing test: cancelling a sealed order and a running order each give status
       cancelled with one cancelled event whose actor is the caller's —
       tests/unit/test_order_book.py::test_cancel_sealed_and_running (FR-017, US4)
-- [ ] T154 [GREEN] Implement: cancel_order — src/software_factory/core.py (FR-017, US4)
+- [x] T154 [GREEN] Implement: cancel_order — src/software_factory/core.py (FR-017, US4)
       (pairs: T153)
-- [ ] T155 [RED] Write failing test: cancelling a draft, launching or terminal order raises
+- [x] T155 [RED] Write failing test: cancelling a draft, launching or terminal order raises
       INVALID_TRANSITION with no event, and a missing actor or actor core raises INVALID_ACTOR —
       tests/unit/test_order_book.py::test_cancel_other_states_and_actor_refused (FR-017, FR-011,
       FR-020)
-- [ ] T156 [GREEN] Implement: cancel state and actor checks — src/software_factory/core.py (FR-017,
+- [x] T156 [GREEN] Implement: cancel state and actor checks — src/software_factory/core.py (FR-017,
       FR-011, FR-020) (pairs: T155)
+- [x] T195 [SKIP-TDD: test-only regression guard for a mutation gap reported on cancel, no new behavior] Write a test-only regression guard: cancel_order on an unknown order id raises ORDER_NOT_FOUND and appends no event — tests/unit/test_order_book.py::test_cancel_unknown_order_refused (FR-017) (from: T154)
 
 ### Regression guards and verification
 
-- [ ] T157 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T157 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/unit/test_order_book.py::test_reads_are_read_only: get_order, get_events and list_orders
       write nothing even when reconcile would have work to do — tests/unit/test_order_book.py
       (FR-012, FR-014)
-- [ ] T158 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T158 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/integration/test_refusal_sweep.py::test_dispatch_after_cancel: dispatch after
       cancel_order raises ORDER_CANCELLED end to end — tests/integration/test_refusal_sweep.py
       (FR-017, FR-019)
-- [ ] T159 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T159 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/integration/test_refusal_sweep.py::test_every_refusal_leaves_state_unchanged, one
       parametrized case per row of the contracts/core-api.md refusal table: ORDER_NOT_FOUND for
       every operation that takes an order id (update_draft, seal_order, dispatch, resolve,
@@ -626,11 +629,27 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
       Each asserts the named code, byte-identical request.json and order.json, and an event log that
       grows by one dispatch_refused event only for a dispatch refusal of an existing order —
       tests/integration/test_refusal_sweep.py (SC-004)
-- [ ] T160 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T160 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/contract/test_sc_coverage.py::test_every_success_criterion_has_a_test: an explicit
       SC-to-test mapping held in the test module (SC-001 to SC-006, each to its test node ids) where
       every listed node id exists in the collected suite — tests/contract/test_sc_coverage.py
       (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
-- [ ] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
+- [x] T196 [RED] Write failing test: sealing an order whose required fields have the wrong type (a boolean intent, a number brief, a list repo, a boolean model, a boolean deliverable predicate) is refused with INVALID_FIELD naming that field and the order stays draft — tests/unit/test_seal.py::test_seal_rejects_wrong_typed_required_fields (FR-002) (from: T068)
+- [x] T197 [GREEN] Implement: field-specific type checks for the required fields before sealing — src/software_factory/core.py (FR-002) (from: T068) (pairs: T196)
+- [x] T198 [RED] Write failing test: create_order and update_draft refuse a non-string key anywhere inside a draft field with INVALID_FIELD before anything is written, so the key is never turned into text and sealed — tests/unit/test_create.py::test_draft_refuses_non_string_nested_keys (FR-001) (from: T061)
+- [x] T199 [GREEN] Implement: nested key check on draft input in create_order and update_draft — src/software_factory/core.py (FR-001) (from: T062) (pairs: T198)
+- [x] T200 [RED] Write failing test: when a draft update was committed but its event was never appended, the next update_draft recovers that event first, so event versions stay contiguous and the original actor is kept — tests/unit/test_create.py::test_update_draft_recovers_missing_event_first (FR-012) (from: T065)
+- [x] T201 [GREEN] Implement: reconcile under the order lock before another draft commit — src/software_factory/core.py (FR-012) (from: T066) (pairs: T200)
+- [x] T202 [RED] Write failing test: a launch marker whose pid is alive but whose recorded process start time differs from that process is treated as a dead launch by resolve, so a reused pid is not mistaken for the launcher — tests/integration/test_resolve.py::test_reused_pid_marker_is_not_alive (FR-021) (from: T127)
+- [x] T203 [GREEN] Implement: record the launching process start time in the marker and compare it when checking the process — src/software_factory/core.py (FR-021) (from: T128) (pairs: T202)
+- [x] T204 [RED] Write failing test: cancelling a draft that has an unlogged update commit raises INVALID_TRANSITION and appends no event, including the recovered one — tests/unit/test_order_book.py::test_refused_cancel_appends_no_recovered_event (FR-017) (from: T153)
+- [x] T205 [GREEN] Implement: validate the cancel transition from the current status under the lock before reconciling — src/software_factory/core.py (FR-017) (from: T154) (pairs: T204)
+- [x] T206 [SKIP-TDD: test-only regression guard for a crash reported on mixed key types, no new behavior] Write a test-only regression guard: a draft field dict that mixes integer and string keys is refused with INVALID_FIELD instead of crashing — tests/unit/test_create.py::test_draft_refuses_mixed_key_types (FR-001) (from: T198)
+- [x] T207 [RED] Write failing test: the secret scan also reads strings inside tuples and dict keys, so a token in a tuple item or used as a nested key is refused with the secret refusal at a path naming that spot, and never echoes the value — tests/unit/test_secret_scan.py::test_tuples_and_dict_keys_are_scanned (FR-016) (from: T053)
+- [x] T208 [GREEN] Implement: walk tuples and dict keys in the secret scan leaf walk — src/software_factory/secrets_scan.py (FR-016) (from: T054) (pairs: T207)
+- [x] T209 [RED] Write failing test: ordinary hyphenated words that contain sk- inside a longer word (disk-, risk-, task- phrases of twenty or more characters) are not mistaken for an api key, while a real sk- key at the start of a line, after a space, an equals sign or a quote is still refused — tests/unit/test_secret_scan.py::test_hyphenated_words_are_not_api_keys (FR-016) (from: T053)
+- [x] T210 [GREEN] Implement: require a non-alphanumeric boundary before the sk- api key pattern — src/software_factory/secrets_scan.py (FR-016) (from: T054) (pairs: T209)
+- [x] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
       test (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=ecf3cffc54e3ffd4d9b56e2f1276db680e72403a log-sha256=868a7c16d83d81476b377953ce9cad871807b5874e1d2bdedae13cc491b16f04 at=2026-12-02T19:40:01Z

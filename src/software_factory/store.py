@@ -13,8 +13,8 @@ import re
 import secrets
 import stat
 import threading
-from datetime import datetime, timezone
 from contextlib import contextmanager
+from datetime import datetime, timezone
 
 from software_factory.errors import FactoryError, ReasonCode
 

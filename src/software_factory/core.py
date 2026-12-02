@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.hashing import check_sealed_values, request_hash
-from software_factory.lifecycle import check_actor, transition
+from software_factory.lifecycle import TRANSITIONS, check_actor, transition
 from software_factory.secrets_scan import scan_secrets
 from software_factory.store import Store
 
@@ -38,6 +38,8 @@ def _check_fields(fields) -> None:
     for name in fields:
         if name not in DRAFT_FIELDS:
             raise FactoryError(ReasonCode.INVALID_FIELD, field=str(name))
+    for name, value in fields.items():
+        _check_keys(value, name)
 
 
 # Required at seal, in the data-model "Seal check order"; `launch_description.model` follows its parent.
@@ -70,7 +72,43 @@ def _check_required(draft: dict) -> None:
             raise FactoryError(ReasonCode.MISSING_FIELD, field=name)
 
 
+# Required fields whose data-model type is not checked elsewhere (base_sha and runner_id are).
+_TYPED_AT_SEAL = (
+    ("intent", str),
+    ("brief", str),
+    ("repo", str),
+    ("launch_description.model", str),
+    ("deliverable_predicate", dict),
+)
+
+
+def _check_types(draft: dict) -> None:
+    for name, expected in _TYPED_AT_SEAL:
+        if name == "launch_description.model":
+            launch = draft["launch_description"]
+            if not isinstance(launch, dict):
+                continue  # a non-object launch_description keeps its existing handling
+            value = launch["model"]
+        else:
+            value = draft[name]
+        if not isinstance(value, expected):
+            raise FactoryError(ReasonCode.INVALID_FIELD, field=name)
+
+
+def _check_keys(value, path: str = "") -> None:
+    """Refuse a non-string key anywhere inside a draft value (JSON would silently stringify it)."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise FactoryError(ReasonCode.INVALID_FIELD, field=path or None)
+            _check_keys(item, f"{path}.{key}" if path else key)
+    elif isinstance(value, list | tuple):
+        for index, item in enumerate(value):
+            _check_keys(item, f"{path}[{index}]")
+
+
 def _check_valid(draft: dict) -> None:
+    _check_types(draft)
     base_sha = draft["base_sha"]
     if not (isinstance(base_sha, str) and len(base_sha) == 40 and _HEX.issuperset(base_sha)):
         raise FactoryError(ReasonCode.INVALID_FIELD, field="base_sha")
@@ -85,7 +123,21 @@ def _scan_draft(draft: dict) -> None:
     scan_secrets(scanned)
 
 
+def _pid_start(pid: int) -> int | None:
+    """Start time of `pid` in clock ticks (/proc/<pid>/stat field 22); None where unavailable."""
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            stat = fh.read()
+        return int(stat[stat.rindex(")") + 2 :].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 _MAX_ID_ATTEMPTS = 8
+
+# The fixed fields reads return (FR-015); nothing approval-, hash- or runner-derived.
+_SUMMARY_FIELDS = ("order_id", "repo", "status", "created_at", "updated_at", "reason")
+_LIST_FIELDS = ("order_id", "repo", "status", "updated_at")
 
 # Tokens of launches in flight in this process; a marker's token must be here to count as live.
 _LIVE_TOKENS: set[str] = set()
@@ -168,6 +220,11 @@ class OrderCore:
             if order["status"] != "draft":
                 raise FactoryError(ReasonCode.ORDER_SEALED)
             _check_fields(fields)
+            if order.get("last_commit") is not None:
+                # Recover a committed-but-unlogged event first, so versions stay contiguous;
+                # only once this update will proceed, so a refusal writes nothing.
+                self._store.reconcile(order_id)
+                order = self._store.read_order(order_id)
             now = self._clock().isoformat()
             last_commit = {
                 "type": "draft_updated",
@@ -275,7 +332,10 @@ class OrderCore:
                 raise FactoryError(ReasonCode.INVALID_TRANSITION)
             if self._launch_in_flight(order.get("launch_attempt")):
                 return self._record_inconclusive(order_id, order)
-            runner = self._runners[self._read_request(order_id)["runner_id"]]
+            request = self._read_request(order_id)
+            if self._hash_of(request) != request.get("request_hash"):
+                raise FactoryError(ReasonCode.HASH_MISMATCH)
+            runner = self._runners[request["runner_id"]]
         # No lock is held across the runner call (research R5).
         handle, failed = None, False
         try:
@@ -292,6 +352,65 @@ class OrderCore:
             if handle is None:
                 return self._commit_resolution(order_id, order, "failed", None)
             return self._commit_resolution(order_id, order, "running", handle)
+
+    def cancel_order(self, actor, order_id):
+        """Cancel a sealed or running order; any other state is refused with no event (FR-017)."""
+        check_actor("cancel_order", actor)
+        self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
+        with self._store.lock(order_id):
+            order = self._store.read_order(order_id)
+            # Validate against the on-disk status first (reconcile only appends a missing event
+            # and never changes status), so a refusal writes nothing, not even a recovered event.
+            transition(order["status"], "cancelled")
+            self._store.reconcile(order_id)
+            order = self._store.read_order(order_id)
+            status = transition(order["status"], "cancelled")
+            now = self._clock().isoformat()
+            last_commit = {
+                "type": "cancelled",
+                "actor": actor,
+                "reason": None,
+                "from_status": order["status"],
+                "to_status": status,
+            }
+            record = {**order, "status": status, "updated_at": now}
+            written = self._store.commit(order_id, record, last_commit)
+            self._store.append_event(
+                order_id, {**last_commit, "version": written["version"], "at": now}
+            )
+            return status
+
+    def get_order(self, actor, order_id):
+        """The fixed-field summary of one order; read-only, never reconciles (FR-015, FR-013)."""
+        check_actor("get_order", actor)
+        order = self._store.read_order(order_id)
+        return {name: order.get(name) for name in _SUMMARY_FIELDS}
+
+    def get_events(self, actor, order_id):
+        """The order's events in seq order; read-only (FR-012)."""
+        check_actor("get_events", actor)
+        self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, not an empty list
+        return self._store.read_events(order_id)
+
+    def list_orders(self, actor, repo=None, status=None):
+        """List `{order_id, repo, status, updated_at}` for complete orders; read-only (FR-013)."""
+        check_actor("list_orders", actor)
+        if status is not None and (not isinstance(status, str) or status not in TRANSITIONS):
+            raise FactoryError(ReasonCode.INVALID_FILTER, field="status")
+        listed = []
+        for order_id in self._store.list_order_ids():
+            try:
+                order = self._store.read_order(order_id)
+            except FactoryError as refusal:
+                if refusal.code != ReasonCode.ORDER_NOT_FOUND:
+                    raise
+                continue  # vanished between the listing and the read
+            if repo is not None and order.get("repo") != repo:
+                continue
+            if status is not None and order.get("status") != status:
+                continue
+            listed.append({name: order.get(name) for name in _LIST_FIELDS})
+        return listed
 
     def _launch_in_flight(self, marker):
         """True while a marker may belong to a launch that is still running or too young to doubt."""
@@ -313,8 +432,11 @@ class OrderCore:
         except ProcessLookupError:
             return False
         except OSError:
-            return True  # exists but is not ours to signal
-        return True
+            pass  # exists but is not ours to signal
+        recorded = marker.get("pid_start")
+        current = _pid_start(pid)
+        # A live pid that started at another time is a reused pid, not the launcher.
+        return recorded is None or current is None or recorded == current
 
     def _record_inconclusive(self, order_id, order):
         """Append the one event-only `resolution_inconclusive` event; order.json is not touched."""
@@ -374,6 +496,7 @@ class OrderCore:
                 "pid": os.getpid(),
                 "process_token": token,
                 "started_at": now,
+                "pid_start": _pid_start(os.getpid()),
             },
             "updated_at": now,
         }
@@ -477,15 +600,18 @@ class OrderCore:
         if not isinstance(runner_id, str) or runner_id not in self._runners:
             raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
         sealed_hash = request.get("request_hash")
-        try:
-            recomputed = request_hash(request)
-        except (ValueError, TypeError) as exc:  # e.g. a NaN/Infinity a tamperer wrote in
-            raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
-        if recomputed != sealed_hash:
+        if self._hash_of(request) != sealed_hash:
             raise FactoryError(ReasonCode.HASH_MISMATCH)
         if not (isinstance(approval, dict) and approval.get("request_hash") == sealed_hash):
             raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
         return request
+
+    @staticmethod
+    def _hash_of(request):
+        try:
+            return request_hash(request)
+        except (ValueError, TypeError) as exc:  # e.g. a NaN/Infinity a tamperer wrote in
+            raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
 
     def _audit_refusal(self, order_id, order, code):
         """Append the one event-only `dispatch_refused` event; order.json is not touched."""

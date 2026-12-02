@@ -398,3 +398,71 @@ def test_seal_actor_and_not_found_precede_transition_check(core_factory, store_r
     err = _seal_outcome(core, "admin", "ord_ffffffffffffffff")
     assert err.code is ReasonCode.INVALID_ACTOR, "actor is checked before the order is looked up"
     assert snapshot(store_root) == before
+
+
+# --- Wrong-typed required fields (FR-002; types from data-model.md) ----------------------
+# The type contract is plan-sourced: data-model.md "Sealed request" gives string for intent,
+# brief, repo, base_sha; object for launch_description (model: non-empty string) and
+# deliverable_predicate. FR-002 itself only names the INVALID_FIELD refusal for base_sha.
+# runner_id is left out: a non-string runner_id is pinned as UNKNOWN_RUNNER above.
+
+_WRONG_TYPED = {
+    "intent_bool": ({"intent": True}, "intent"),
+    "intent_number": ({"intent": 5}, "intent"),
+    "intent_list": ({"intent": ["Add a health endpoint"]}, "intent"),
+    "brief_bool": ({"brief": True}, "brief"),
+    "brief_number": ({"brief": 5}, "brief"),
+    "brief_list": ({"brief": ["Implement GET /health"]}, "brief"),
+    "repo_bool": ({"repo": True}, "repo"),
+    "repo_number": ({"repo": 5}, "repo"),
+    "repo_list": ({"repo": ["example/service"]}, "repo"),
+    "base_sha_bool": ({"base_sha": True}, "base_sha"),
+    "base_sha_number": ({"base_sha": 5}, "base_sha"),
+    "base_sha_list": ({"base_sha": ["b" * 40]}, "base_sha"),
+    "model_bool": (
+        {"launch_description": {"model": True, "args": ["--fast"]}},
+        "launch_description.model",
+    ),
+    "model_number": (
+        {"launch_description": {"model": 5, "args": ["--fast"]}},
+        "launch_description.model",
+    ),
+    "model_list": (
+        {"launch_description": {"model": ["model-x"], "args": ["--fast"]}},
+        "launch_description.model",
+    ),
+    "predicate_bool": ({"deliverable_predicate": True}, "deliverable_predicate"),
+    "predicate_number": ({"deliverable_predicate": 5}, "deliverable_predicate"),
+    "predicate_string": ({"deliverable_predicate": "branch factory/x"}, "deliverable_predicate"),
+    "predicate_list": ({"deliverable_predicate": ["branch"]}, "deliverable_predicate"),
+}
+
+
+@pytest.mark.parametrize("name", list(_WRONG_TYPED))
+def test_seal_rejects_wrong_typed_required_fields(core_factory, store_root, name):
+    overrides, field = _WRONG_TYPED[name]
+    core = core_factory()
+    order_id = _draft(core, **overrides)
+    store = Store(store_root)
+    events_before = store.read_events(order_id)
+
+    # FR-002: a required field of the wrong type is INVALID_FIELD naming that field
+    _refused(core, store_root, order_id, ReasonCode.INVALID_FIELD, field)
+
+    assert store.read_order(order_id)["status"] == "draft", (
+        f"case {name}: a refused seal must leave the order draft (FR-002)"
+    )
+    assert store.read_events(order_id) == events_before, "refusal must append no event"
+    assert not (store_root / order_id / "request.json").exists(), (
+        f"case {name}: a refused seal must not write request.json"
+    )
+
+
+def test_seal_still_accepts_correctly_typed_draft(core_factory, store_root):
+    core = core_factory()
+    order_id = _draft(core)
+
+    # FR-002: the type checks refuse only wrong types; a valid draft still seals
+    core.seal_order("operator", order_id)
+
+    assert Store(store_root).read_order(order_id)["status"] == "sealed"

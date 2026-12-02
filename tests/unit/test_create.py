@@ -385,3 +385,104 @@ def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed
     assert count == 8, f"id draws must be capped at 8, got {count}"
     assert order_dirs() == ["ord_0000000000000001", "ord_0000000000000002"]
     assert snapshot(store_root) == before, "a capped create must write nothing"
+
+
+# --- Non-string keys inside draft fields (FR-001; data-model: string-keyed objects only) ------
+
+_NON_STRING_KEY_DRAFTS = {
+    "launch_args_int_key": {"launch_description": {"model": "model-x", "args": {1: "x"}}},
+    "predicate_list_item_key": {
+        "deliverable_predicate": {**FIELDS["deliverable_predicate"], "verify": [{1: "x"}]}
+    },
+}
+
+
+@pytest.mark.parametrize("name", list(_NON_STRING_KEY_DRAFTS))
+def test_draft_refuses_non_string_nested_keys(core_factory, store_root, name):
+    bad = _NON_STRING_KEY_DRAFTS[name]
+    core = core_factory()
+
+    # FR-001: create refuses a non-string key anywhere inside a field, writing nothing
+    before = snapshot(store_root)
+    err = refusal(core.create_order, "model", {**FIELDS, **bad}, expect=ReasonCode.INVALID_FIELD)
+    assert err.code is ReasonCode.INVALID_FIELD, (
+        f"case {name}: create_order with a non-string nested key must be INVALID_FIELD, "
+        f"got {err.code}"
+    )
+    assert snapshot(store_root) == before, f"case {name}: a refused create must write nothing"
+
+    # the same on update: refused, order, files and events unchanged
+    order_id = create(core)
+    before = snapshot(store_root)
+    err = refusal(core.update_draft, "model", order_id, bad)
+    assert err.code is ReasonCode.INVALID_FIELD, (
+        f"case {name}: update_draft with a non-string nested key must be INVALID_FIELD, "
+        f"got {err.code}"
+    )
+    assert snapshot(store_root) == before, f"case {name}: a refused update must write nothing"
+    assert Store(store_root).read_order(order_id)["draft"] == FIELDS
+
+
+# --- Recovery of a draft update whose event was never appended (FR-012) -----------------------
+
+def test_update_draft_recovers_missing_event_first(core_factory, store_root, monkeypatch):
+    core = core_factory()
+    order_id = create(core, "model")  # version 1, event 1 (created, actor model)
+    store = Store(store_root)
+
+    # An operator update commits (version 2) but its event append never happens.
+    with monkeypatch.context() as patch:
+        def boom(*args, **kwargs):
+            raise _Interrupted("append_event")
+
+        patch.setattr(Store, "append_event", boom)
+        with pytest.raises(_Interrupted):
+            core.update_draft("operator", order_id, {"intent": "operator change"})
+    assert store.read_order(order_id)["draft"]["intent"] == "operator change", (
+        "precondition: the interrupted update was committed"
+    )
+    assert [e["version"] for e in store.read_events(order_id)] == [1], (
+        "precondition: the interrupted update's event is missing"
+    )
+
+    call(core.update_draft, "model", order_id, {"brief": "later brief"})
+
+    # FR-012: one event per commit, so versions stay contiguous and the recovered event keeps
+    # the operator who made the update, not the later caller
+    events = store.read_events(order_id)
+    assert [e["version"] for e in events] == [1, 2, 3], (
+        f"event versions must be contiguous after recovery, got "
+        f"{[e['version'] for e in events]!r} (FR-012)"
+    )
+    assert [e["seq"] for e in events] == [1, 2, 3]
+    assert [e["type"] for e in events] == ["created", "draft_updated", "draft_updated"]
+    assert [e["actor"] for e in events] == ["model", "operator", "model"], (
+        "the recovered event must keep the original actor (FR-012)"
+    )
+    assert events[1].get("recovered") is True, "the rebuilt event is flagged recovered"
+    draft = store.read_order(order_id)["draft"]
+    assert (draft["intent"], draft["brief"]) == ("operator change", "later brief")
+
+
+# --- Mixed integer and string keys must be refused, not crash (FR-001) ------------------------
+
+def test_draft_refuses_mixed_key_types(core_factory, store_root):
+    bad = {"launch_description": {"model": "model-x", "args": {1: "x", "a": "y"}}}
+    core = core_factory()
+
+    # FR-001: a dict mixing int and string keys is INVALID_FIELD (not a sort/compare crash)
+    before = snapshot(store_root)
+    err = refusal(core.create_order, "model", {**FIELDS, **bad}, expect=ReasonCode.INVALID_FIELD)
+    assert err.code is ReasonCode.INVALID_FIELD, (
+        f"create_order with mixed int/string keys must be INVALID_FIELD, got {err.code}"
+    )
+    assert snapshot(store_root) == before, "a refused create must write nothing"
+
+    order_id = create(core)
+    before = snapshot(store_root)
+    err = refusal(core.update_draft, "model", order_id, bad)
+    assert err.code is ReasonCode.INVALID_FIELD, (
+        f"update_draft with mixed int/string keys must be INVALID_FIELD, got {err.code}"
+    )
+    assert snapshot(store_root) == before, "a refused update must write nothing"
+    assert Store(store_root).read_order(order_id)["draft"] == FIELDS

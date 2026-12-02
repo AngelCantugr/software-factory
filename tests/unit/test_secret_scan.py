@@ -158,3 +158,100 @@ def test_error_never_contains_value(secret):
     for h in haystacks:
         assert secret not in h, f"FR-016/FR-015: matched value leaked into {h!r}"
         assert suffix not in h, f"FR-016/FR-015: value suffix leaked into {h!r}"
+
+
+def _assert_no_leak(err, secret):
+    haystacks = [
+        str(err),
+        repr(err),
+        *[str(a) for a in err.args],
+        str(err.field),
+        str(err.location),
+        str(err.pattern),
+    ]
+    for h in haystacks:
+        assert secret not in h, f"FR-016/FR-015: matched value leaked into {h!r}"
+        assert secret[-12:] not in h, f"FR-016/FR-015: value suffix leaked into {h!r}"
+
+
+def test_tuples_and_dict_keys_are_scanned():
+    # Chosen contract: a secret used as a dict key is reported at the parent path plus the
+    # fixed placeholder segment "[key]" (the key text IS the secret, so it is never named).
+    secret = "ghp_" + "A" * 36
+
+    # Tuple item is scanned and named by index like a list item.
+    err = _must_refuse({"memories": ("fine", secret)}, "FR-016 secret in tuple item")
+    assert err.code == ReasonCode.SECRET_IN_BRIEF
+    assert err.field == "memories[1]"
+    assert err.location == "memories[1]:1"
+    _assert_no_leak(err, secret)
+
+    # Tuple nested inside a list, inside a dict.
+    err = _must_refuse(
+        {"memories": ["ok", ("also ok", "line1\nx " + secret)]}, "FR-016 tuple nested in list"
+    )
+    assert err.field == "memories[1][1]"
+    assert err.location == "memories[1][1]:2"
+    _assert_no_leak(err, secret)
+
+    # Secret used as a nested dict key: refused, path uses the fixed placeholder.
+    err = _must_refuse(
+        {"launch_description": {"args": {secret: "harmless"}}}, "FR-016 secret as dict key"
+    )
+    assert err.code == ReasonCode.SECRET_IN_BRIEF
+    assert err.field == "launch_description.args.[key]"
+    assert err.location == "launch_description.args.[key]:1"
+    _assert_no_leak(err, secret)
+
+    # Secret as a key of a dict held in a tuple.
+    err = _must_refuse({"memories": ({secret: "v"},)}, "FR-016 key in dict inside tuple")
+    assert err.field == "memories[0].[key]"
+    _assert_no_leak(err, secret)
+
+    # Top-level secret key: no parent path, so the placeholder stands alone.
+    err = _must_refuse({secret: "v"}, "FR-016 secret as top-level dict key")
+    assert err.field == "[key]"
+    assert err.location == "[key]:1"
+    _assert_no_leak(err, secret)
+
+    # Non-string keys are skipped, not scanned.
+    assert _scan({"launch_description": {"args": {1: "x", 2.5: "y", None: "z"}}}) is None, (
+        "FR-016: non-string dict keys must not crash or be refused"
+    )
+
+    # Clean tuples and clean keys do not raise, and non-string items are skipped.
+    clean = {
+        "memories": ("a", ("b", 3, None), ["c"]),
+        "launch_description": {"args": {"env": "x", "n": (1, 2.5, True)}},
+    }
+    assert _scan(clean) is None, "FR-016: clean tuples and keys must not be refused"
+
+
+def test_hyphenated_words_are_not_api_keys():
+    clean = [
+        "update the disk-encryption-configuration-service module",
+        "run risk-assessment-pipeline-validation checks",
+        "see task-management-integration-notes",
+        "build v2sk-" + "A" * 24 + " first",
+        "id9sk-" + "A" * 24,
+    ]
+    for text in clean:
+        err = _scan({"brief": text})
+        assert err is None, f"FR-016: ordinary hyphenated words refused as api key: {text!r}"
+
+    key = "sk-" + "A" * 24
+    contexts = {
+        "line start": key,
+        "line start of second line": "intro\n" + key + " trailing",
+        "after space": "use " + key + " now",
+        "after equals": "API_KEY=" + key,
+        "after double quote": 'token "' + key + '"',
+        "after single quote": "token '" + key + "'",
+        "after colon": "key:" + key,
+        "in a sentence": "Please set the key " + key + ", then rerun the build.",
+    }
+    for what, text in contexts.items():
+        err = _must_refuse({"brief": text}, f"FR-016 real sk- key {what}")
+        assert err.code == ReasonCode.SECRET_IN_BRIEF
+        assert err.pattern == "api-key", f"FR-016: {what} should report the api-key pattern"
+        _assert_no_leak(err, key)
