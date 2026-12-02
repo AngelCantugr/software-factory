@@ -60,3 +60,12 @@ def test_core_cannot_declare_caller_actor_operations(operation: str) -> None:
     with pytest.raises(FactoryError) as info:
         _check_actor()(operation, "core")
     assert info.value.code is ReasonCode.INVALID_ACTOR
+
+
+@pytest.mark.parametrize("actor", [1, 0, 1.5, True, ["operator"], {"actor": "operator"}, ("model",), b"model"])
+@pytest.mark.parametrize("operation", sorted(ALLOWED))
+def test_non_string_actor_refused(operation: str, actor: object) -> None:
+    """FR-020: a non-string or unhashable actor is INVALID_ACTOR, never a TypeError."""
+    with pytest.raises(FactoryError) as info:
+        _check_actor()(operation, actor)
+    assert info.value.code is ReasonCode.INVALID_ACTOR

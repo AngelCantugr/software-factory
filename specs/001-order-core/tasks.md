@@ -69,7 +69,7 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
       INVALID_ACTOR — tests/unit/test_actors.py::test_actor_table_and_invalid_actor (FR-020)
 - [x] T009 [GREEN] Implement: the actor set, the operation-to-actor table and `check_actor()` —
       src/software_factory/lifecycle.py (FR-020) (pairs: T008)
-- [ ] T162 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_actors.py::test_non_string_actor_refused: check_actor refuses a non-string or unhashable actor (an int, a list, a dict) with INVALID_ACTOR rather than raising TypeError (FR-020) (from: T009)
+- [x] T162 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_actors.py::test_non_string_actor_refused: check_actor refuses a non-string or unhashable actor (an int, a list, a dict) with INVALID_ACTOR rather than raising TypeError (FR-020) (from: T009)
 
 ### Lifecycle documentation
 
