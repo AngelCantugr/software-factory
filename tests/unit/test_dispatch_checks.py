@@ -375,3 +375,82 @@ def test_refusal_precedence_actor_before_unknown_id(core, store_root, runner):
         f"actor is checked before the order lookup, got {err.code!r} (FR-019, FR-020)"
     )
     assert tree(store_root) == before, "an unknown id must write no event"
+
+
+def _request_with(store_root, order_id, mutate):
+    path = store_root / order_id / "request.json"
+    request = json.loads(path.read_bytes())
+    mutate(request)
+    path.write_bytes(json.dumps(request, sort_keys=True).encode())
+
+
+def _corrupt_unreadable(store_root, order_id):
+    (store_root / order_id / "request.json").write_bytes(b"\xff\xfe\x00{not json")
+
+
+def _corrupt_list(store_root, order_id):
+    (store_root / order_id / "request.json").write_bytes(b"[1, 2, 3]")
+
+
+def _corrupt_nan(store_root, order_id):
+    _request_with(store_root, order_id, lambda r: r.update(conventions=float("nan")))
+
+
+def _corrupt_infinity(store_root, order_id):
+    _request_with(store_root, order_id, lambda r: r.update(conventions=float("inf")))
+
+
+def _corrupt_runner_id_list(store_root, order_id):
+    _request_with(store_root, order_id, lambda r: r.update(runner_id=["stub"]))
+
+
+@pytest.mark.parametrize(
+    ("corrupt", "code"),
+    [
+        (_corrupt_unreadable, "HASH_MISMATCH"),
+        (_corrupt_list, "HASH_MISMATCH"),
+        (_corrupt_nan, "HASH_MISMATCH"),
+        (_corrupt_infinity, "HASH_MISMATCH"),
+        (_corrupt_runner_id_list, "UNKNOWN_RUNNER"),
+    ],
+    ids=["unreadable", "not-an-object", "nan", "infinity", "non-string-runner-id"],
+)
+def test_corrupt_stored_request_refused_and_audited(
+    core, store, store_root, runner, corrupt, code
+):
+    order_id, sealed_hash = make_sealed(core)
+    corrupt(store_root, order_id)
+    order_before = file_bytes(store_root, order_id, "order.json")
+    events_before = store.read_events(order_id)
+
+    err = refusal(core, "operator", order_id, {"request_hash": sealed_hash})
+
+    assert err.code == code, (
+        f"a corrupt stored request must be refused with {code} (FR-019 order), got {err.code!r}"
+    )
+    event = only_new_event(store, order_id, events_before)
+    assert event["type"] == "dispatch_refused"
+    assert event["actor"] == "core"
+    assert event["reason"] == code
+    assert file_bytes(store_root, order_id, "order.json") == order_before
+    assert runner.launch_count(order_id) == 0
+
+
+def test_refusal_event_records_version_and_time(core, store, store_root, runner, fixed_clock):
+    order_id, sealed_hash = make_sealed(core)
+    version = store.read_order(order_id)["version"]
+    assert version == 2, "test setup: create (1) then seal (2) leaves a sealed order at version 2"
+    events_before = store.read_events(order_id)
+    fixed_clock.now = fixed_clock.now.replace(hour=15, minute=30)
+
+    err = refusal(core, "operator", order_id, None)
+
+    assert err.code == "APPROVAL_REQUIRED"
+    event = only_new_event(store, order_id, events_before)
+    assert event["type"] == "dispatch_refused"
+    assert event["version"] == 2, (
+        f"a refusal event records the order's current version (data-model), got {event['version']!r}"
+    )
+    assert event["at"] == "2026-01-01T15:30:00+00:00", (
+        f"the refusal event time comes from the injected clock, got {event['at']!r}"
+    )
