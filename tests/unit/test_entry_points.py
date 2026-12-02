@@ -104,3 +104,20 @@ def test_detects_server_submodule_from_import(tmp_path):
     assert "srv_aliased.py" in text, f"'from http import ..., server as srv' not reported: {text!r}"
     assert "ok_http.py" not in text, f"'from http import HTTPStatus' was flagged: {text!r}"
     assert "ok_xmlrpc.py" not in text, f"'from xmlrpc import client' was flagged: {text!r}"
+
+
+def test_relative_from_import_is_ignored(tmp_path):
+    pkg = tmp_path / "src" / "demo"
+    pkg.mkdir(parents=True)
+    # FR-018: a relative import names a sibling module of the project, never the third-party
+    # server package, even when the sibling happens to share a server module's name.
+    (pkg / "rel_sibling.py").write_text("from .mcp import x\n")
+    (pkg / "rel_dot_only.py").write_text("from . import server\n")
+    (pkg / "rel_parent.py").write_text("from ..http import server\n")
+    # Positive control: the same name, absolute, is still reported.
+    (pkg / "abs_server.py").write_text("from mcp import x\n")
+    text = _find(tmp_path)
+    assert "abs_server.py" in text, f"positive control not reported; got: {text!r}"
+    assert "rel_sibling.py" not in text, f"'from .mcp import x' was flagged: {text!r}"
+    assert "rel_dot_only.py" not in text, f"'from . import server' was flagged: {text!r}"
+    assert "rel_parent.py" not in text, f"'from ..http import server' was flagged: {text!r}"
