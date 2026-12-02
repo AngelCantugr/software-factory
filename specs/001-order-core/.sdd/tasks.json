@@ -1364,6 +1364,24 @@
       "expected_files": [
         "src/software_factory/store.py"
       ]
+    },
+    "T178": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_store_atomicity.py"
+      ]
+    },
+    "T179": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/store.py"
+      ]
     }
   }
 }

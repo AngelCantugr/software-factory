@@ -210,6 +210,8 @@ at the chosen point (research R10).
 - [x] T172 [GREEN] Implement: fsync the order directory when append_event creates events.jsonl — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T171)
 - [x] T173 [RED] Write failing test: creating a missing store root (or missing ancestors) fsyncs each parent directory after creating its child, so the new root entry survives a host crash — tests/unit/test_store.py::test_created_root_components_fsync_parent (FR-012, FR-014) (from: T025)
 - [x] T174 [GREEN] Implement: fsync the parent directory descriptor after each directory _open_root creates — src/software_factory/store.py (FR-012, FR-014) (from: T025) (pairs: T173)
+- [ ] T178 [RED] Write failing test: a read_events that overlaps the first append after a crash left a torn final line never returns a partial or merged event: with the reader paused after its first read of the torn file, the append repairs the tail and writes the event, and the reader then returns either the events before the repair or the complete log, never a fragment spliced with the new bytes — tests/integration/test_store_atomicity.py::test_read_events_never_sees_spliced_torn_tail (FR-012, FR-014) (from: T033)
+- [ ] T179 [GREEN] Implement: the appender holds an exclusive flock on the events file while it repairs a torn tail and appends, and read_events takes a shared flock on the descriptor it already opened, which still creates and modifies nothing — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T178)
 
 ## PR 3: Create and seal
 
