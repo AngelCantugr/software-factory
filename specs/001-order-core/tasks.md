@@ -26,7 +26,7 @@ behavior in the layer that owns it and record it as a bug in that layer's PR des
 Scaffolding, reason codes, the lifecycle and actor tables, the lifecycle doc check and the
 entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table), SC-006.
 
-- [ ] T001 [SKIP-TDD: project scaffolding and test configuration, no product behavior] Create
+- [x] T001 [SKIP-TDD: project scaffolding and test configuration, no product behavior] Create
       pyproject.toml (requires-python >=3.12, [tool.uv] package=false, pytest pythonpath ["src",
       "."], dev group with pytest, no [project.scripts]), run `uv lock`, add .gitignore
       (__pycache__, .venv, .pytest_cache), src/software_factory/__init__.py,
@@ -38,7 +38,7 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
 
 ### Reason codes
 
-- [ ] T002 [RED] Write failing test: FactoryError carries a reason code from the one enumeration
+- [x] T002 [RED] Write failing test: FactoryError carries a reason code from the one enumeration
       (MISSING_FIELD, INVALID_FIELD, UNKNOWN_RUNNER, SECRET_IN_BRIEF, ORDER_SEALED, ORDER_NOT_FOUND,
       ORDER_CANCELLED, NOT_SEALED, ALREADY_DISPATCHED, HASH_MISMATCH, APPROVAL_REQUIRED,
       INVALID_TRANSITION, INVALID_FILTER, INVALID_ACTOR, UNSAFE_STORE_PATH, LAUNCH_NOT_FOUND,
@@ -46,60 +46,65 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
       such as launch_description.model) and `location` (path and line such as brief:3), and accepts
       no other free-text argument —
       tests/unit/test_errors.py::test_reason_codes_exact_and_error_is_structured (SC-004, FR-015)
-- [ ] T003 [GREEN] Implement: FactoryError with code, field and location, and the ReasonCode
+- [x] T003 [GREEN] Implement: FactoryError with code, field and location, and the ReasonCode
       enumeration — src/software_factory/errors.py (SC-004, FR-015) (pairs: T002)
 
 ### Lifecycle table
 
-- [ ] T004 [RED] Write failing test: every allowed (from, to) pair in the FR-011 table is accepted
+- [x] T004 [RED] Write failing test: every allowed (from, to) pair in the FR-011 table is accepted
       by `transition()` and returns the new status —
       tests/unit/test_lifecycle_transitions.py::test_allowed_pairs_accepted (FR-011)
-- [ ] T005 [GREEN] Implement: the transition table as data and `transition()` for allowed pairs —
+- [x] T005 [GREEN] Implement: the transition table as data and `transition()` for allowed pairs —
       src/software_factory/lifecycle.py (FR-011) (pairs: T004)
-- [ ] T006 [RED] Write failing test: pairs outside the table (draft->running, draft->cancelled,
+- [x] T006 [RED] Write failing test: pairs outside the table (draft->running, draft->cancelled,
       launching->cancelled, failed->landed, cancelled->landed) raise INVALID_TRANSITION —
       tests/unit/test_lifecycle_transitions.py::test_disallowed_pairs_refused (FR-011)
-- [ ] T007 [GREEN] Implement: refuse every pair not in the table with INVALID_TRANSITION —
+- [x] T007 [GREEN] Implement: refuse every pair not in the table with INVALID_TRANSITION —
       src/software_factory/lifecycle.py (FR-011) (pairs: T006)
 
 ### Actor rules
 
-- [ ] T008 [RED] Write failing test: the closed actor set is model, operator, core; the
+- [x] T008 [RED] Write failing test: the closed actor set is model, operator, core; the
       operation-to-allowed-actor table matches data-model.md; a missing or other actor raises
       INVALID_ACTOR — tests/unit/test_actors.py::test_actor_table_and_invalid_actor (FR-020)
-- [ ] T009 [GREEN] Implement: the actor set, the operation-to-actor table and `check_actor()` —
+- [x] T009 [GREEN] Implement: the actor set, the operation-to-actor table and `check_actor()` —
       src/software_factory/lifecycle.py (FR-020) (pairs: T008)
+- [x] T162 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_actors.py::test_non_string_actor_refused: check_actor refuses a non-string or unhashable actor (an int, a list, a dict) with INVALID_ACTOR rather than raising TypeError (FR-020) (from: T009)
 
 ### Lifecycle documentation
 
-- [ ] T010 [RED] Write failing test: the Markdown rendered from the transition table equals the
+- [x] T010 [RED] Write failing test: the Markdown rendered from the transition table equals the
       block between the generated markers in docs/lifecycle.md —
       tests/contract/test_lifecycle_doc.py::test_doc_matches_table (SC-006)
-- [ ] T011 [GREEN] Implement: `render_markdown()` and docs/lifecycle.md with generated-block markers
+- [x] T011 [GREEN] Implement: `render_markdown()` and docs/lifecycle.md with generated-block markers
       — src/software_factory/lifecycle.py, docs/lifecycle.md (SC-006) (pairs: T010)
 
 ### Entry-point guard
 
-- [ ] T012 [RED] Write failing test: `find_entry_points()` reports [project.scripts],
+- [x] T012 [RED] Write failing test: `find_entry_points()` reports [project.scripts],
       [project.gui-scripts] and [project.entry-points] found in a synthetic pyproject.toml —
       tests/unit/test_entry_points.py::test_detects_config_entry_points (FR-018)
-- [ ] T013 [GREEN] Implement: config entry-point detection — src/software_factory/entry_points.py
+- [x] T013 [GREEN] Implement: config entry-point detection — src/software_factory/entry_points.py
       (FR-018) (pairs: T012)
-- [ ] T014 [RED] Write failing test: `find_entry_points()` reports a __main__.py in a synthetic
+- [x] T014 [RED] Write failing test: `find_entry_points()` reports a __main__.py in a synthetic
       package tree — tests/unit/test_entry_points.py::test_detects_main_module (FR-018)
-- [ ] T015 [GREEN] Implement: __main__.py detection — src/software_factory/entry_points.py (FR-018)
+- [x] T015 [GREEN] Implement: __main__.py detection — src/software_factory/entry_points.py (FR-018)
       (pairs: T014)
-- [ ] T016 [RED] Write failing test: `find_entry_points()` reports an import of a server or MCP
+- [x] T016 [RED] Write failing test: `find_entry_points()` reports an import of a server or MCP
       module found by parsing imports with `ast`, and does not flag its own list of module names
       held as strings — tests/unit/test_entry_points.py::test_detects_server_imports_not_own_strings
       (FR-018)
-- [ ] T017 [GREEN] Implement: AST-based import detection — src/software_factory/entry_points.py
+- [x] T017 [GREEN] Implement: AST-based import detection — src/software_factory/entry_points.py
       (FR-018) (pairs: T016)
-- [ ] T018 [RED] Write failing test: scanning the repository root ignores .venv, .git and tests/
+- [x] T018 [RED] Write failing test: scanning the repository root ignores .venv, .git and tests/
       fixtures and reports a clean repo —
       tests/contract/test_no_entry_points.py::test_repo_has_no_entry_points (FR-018)
-- [ ] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
+- [x] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
       src/software_factory/entry_points.py (FR-018) (pairs: T018)
+- [x] T163 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_unparseable_python_file_is_skipped: find_entry_points() skips a .py file with a syntax error or undecodable bytes and still reports entry points in the other files (FR-018) (from: T019)
+- [x] T164 [RED] Write failing test: find_entry_points() reports a from-import that names a server submodule (from http import server, from xmlrpc import server) — tests/unit/test_entry_points.py::test_detects_server_submodule_from_import (FR-018) (from: T017)
+- [x] T165 [GREEN] Implement: check the qualified module.name of each alias in a from-import against the server modules — src/software_factory/entry_points.py (FR-018) (from: T017) (pairs: T164)
+- [x] T166 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_relative_from_import_is_ignored: a relative from-import (from .mcp import x, from . import server) inside the scanned project is not reported as a server import (FR-018) (from: T165)
 
 ## PR 2: Store and events
 
