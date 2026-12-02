@@ -265,8 +265,9 @@ cleanup.
   connection settings are in force: synchronous `FULL`, foreign keys on, busy timeout equal to the
   configured wait. (These are per-connection settings an outside connection cannot show.)
 - **FR-007**: A book audit helper MUST check, for the whole store: each order's status equals the
-  to-status of its last event; each order's events replay against the lifecycle table (check name `replay`: every event is a
-  row of the table, except the event-only types `dispatch_refused`, `launch_outcome_unknown`,
+  to-status of its last event; each order's events replay against the lifecycle table (check name `replay`: the `created` event starts the
+  history, and every later event is a row of the table, except the event-only types
+  `draft_updated` (draft to draft), `dispatch_refused`, `launch_outcome_unknown`,
   `resolution_inconclusive` and `late_handle`, which keep the status; `launching` is an allowed end
   state); launches per order in the runner log are at most 1 and are 0 for any
   order without a `dispatched` event; `dispatched` events per order are at most 1; every
@@ -299,9 +300,10 @@ cleanup.
   the audit passes.
 - **FR-008b**: The suite MUST include a late-handle journey. The fake runner's launch is blocked;
   while it is blocked the test commits the order to `running` with handle H1 through the store, as
-  the existing late-handle test does (this forging of the race is accepted); lookup is set to
-  return a handle H2 different from the launch's own; the launch is released. Expected: exactly one
-  `late_handle` event keeping H1 in its extra data, the order `running` with H2, and the clock
+  the existing late-handle test does (this forging of the race is accepted); the blocked launch is
+  configured to return a handle H2 different from H1 (lookup is not involved), and it is then
+  released. Expected: exactly one `late_handle` event keeping H1 in its extra data, the order
+  `running` with H2, and the clock
   advanced between the two commits so the response's timestamp differs from the original.
 - **FR-009**: Opening a store MUST be shown, across every journey, never to append an event: the
   total event count is identical immediately before and after each reopen.
