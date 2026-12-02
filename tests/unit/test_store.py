@@ -617,3 +617,81 @@ def test_reconcile_timestamp_and_missing_fields(store_root, fixed_ids, fixed_clo
     assert _events_path(store_root, no_approval).read_bytes() == raw, (
         "a refused reconcile must append nothing (FR-012)"
     )
+
+
+def test_symlinked_root_ancestor_refused(tmp_path):
+    """A symlink in any component of the store path is UNSAFE_STORE_PATH (FR-014, research R3)."""
+    # nested component missing beneath the symlink
+    target_a = tmp_path / "target_a"
+    target_a.mkdir()
+    link_a = tmp_path / "link_a"
+    link_a.symlink_to(target_a, target_is_directory=True)
+    _refused(
+        "opening <symlink>/nested (nested missing) (FR-014)",
+        ReasonCode.UNSAFE_STORE_PATH,
+        Store,
+        link_a / "nested",
+    )
+    assert os.listdir(target_a) == [], (
+        f"nothing may be created in the symlink target, found {os.listdir(target_a)!r} (FR-014)"
+    )
+
+    # nested component already existing beneath the symlink
+    target_b = tmp_path / "target_b"
+    (target_b / "nested").mkdir(parents=True)
+    link_b = tmp_path / "link_b"
+    link_b.symlink_to(target_b, target_is_directory=True)
+    _refused(
+        "opening <symlink>/nested (nested existing) (FR-014)",
+        ReasonCode.UNSAFE_STORE_PATH,
+        Store,
+        link_b / "nested",
+    )
+    assert os.listdir(target_b / "nested") == [], (
+        "nothing may be created in the existing directory behind the symlink, found "
+        f"{os.listdir(target_b / 'nested')!r} (FR-014)"
+    )
+
+    # trailing slash on the symlink itself
+    target_c = tmp_path / "target_c"
+    target_c.mkdir()
+    link_c = tmp_path / "link_c"
+    link_c.symlink_to(target_c, target_is_directory=True)
+    _refused(
+        "opening <symlink>/ with a trailing slash (FR-014)",
+        ReasonCode.UNSAFE_STORE_PATH,
+        Store,
+        str(link_c) + "/",
+    )
+    assert os.listdir(target_c) == [], (
+        f"nothing may be created in the symlink target, found {os.listdir(target_c)!r} (FR-014)"
+    )
+
+
+def test_first_append_fsyncs_order_directory(store_root, fixed_ids, monkeypatch):
+    """Creating events.jsonl must be made durable by fsyncing the order directory (FR-012, FR-014)."""
+    store = _new(store_root, ids=fixed_ids)
+    order_id = _ok("create_order", store.create_order, _record())
+    order_dir = os.path.join(store_root, order_id)
+    dir_ino = os.stat(order_dir).st_ino
+    events_path = os.path.join(order_dir, "events.jsonl")
+    assert not os.path.exists(events_path), "precondition: no events file before the first append"
+
+    dir_syncs_after_create = []
+    real_fsync = os.fsync
+
+    def spy_fsync(fd):
+        st = os.fstat(fd)
+        if stat.S_ISDIR(st.st_mode) and st.st_ino == dir_ino:
+            dir_syncs_after_create.append(os.path.exists(events_path))
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+    _ok("first append_event", store.append_event, order_id, _event("created", 1))
+    monkeypatch.undo()
+
+    assert True in dir_syncs_after_create, (
+        "the first append must fsync the order directory after creating events.jsonl so the new "
+        f"file's directory entry is durable; directory fsyncs seen (file existed?): "
+        f"{dir_syncs_after_create!r} (FR-012, FR-014)"
+    )
