@@ -278,8 +278,9 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
       tests/unit/test_create.py::test_update_draft_and_sealed_refused (FR-004)
 - [x] T066 [GREEN] Implement: update_draft with the sealed-field refusal —
       src/software_factory/core.py (FR-004) (pairs: T065)
-- [ ] T175 [RED] Write failing test: if create_order is interrupted after the order directory is created but before its created event is appended (Store.commit or Store.append_event raising), the stored order can be completed by Store.reconcile, which yields exactly one created event (actor and draft status intact) and an order that carries its order_id and last_commit — tests/unit/test_create.py::test_create_order_interrupted_is_recoverable (FR-012, FR-014) (from: T060)
-- [ ] T176 [GREEN] Implement: create_order writes its order_id and last_commit into the record it creates, so every interruption leaves an order that reconcile can finish — src/software_factory/core.py (FR-012, FR-014) (from: T060) (pairs: T175)
+- [x] T175 [RED] Write failing test: if create_order is interrupted after the order directory is created but before its created event is appended (Store.commit or Store.append_event raising), the stored order can be completed by Store.reconcile, which yields exactly one created event (actor and draft status intact) and an order that carries its order_id and last_commit — tests/unit/test_create.py::test_create_order_interrupted_is_recoverable (FR-012, FR-014) (from: T060)
+- [x] T176 [GREEN] Implement: create_order writes its order_id and last_commit into the record it creates, so every interruption leaves an order that reconcile can finish — src/software_factory/core.py (FR-012, FR-014) (from: T060) (pairs: T175)
+- [ ] T177 [SKIP-TDD: test-only regression guard for the collision redraw and attempt cap that T176 added; the behavior already exists, so there is no RED step] Add test: create_order redraws when its first id collides with an existing order (the returned id is the next one, the stored order_id equals its directory name, no .tmp or orphan directory remains), and raises UNSAFE_STORE_PATH once an id source that always collides has been drawn from 8 times — tests/unit/test_create.py::test_create_order_id_collision_redraw_and_cap (FR-012) (from: T060)
 
 ### Seal
 

@@ -1383,6 +1383,15 @@
         "src/software_factory/core.py"
       ]
     },
+    "T177": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_create.py"
+      ]
+    },
     "T178": {
       "added_by": "add-task",
       "depends_on_packages": [

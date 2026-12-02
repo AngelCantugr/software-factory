@@ -1,5 +1,7 @@
 """The order core: draft creation and update (FR-001, FR-004, FR-009, FR-012, FR-020)."""
 
+import secrets
+import threading
 from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, ReasonCode
@@ -34,12 +36,28 @@ def _check_fields(fields) -> None:
             raise FactoryError(ReasonCode.INVALID_FIELD, field=str(name))
 
 
+_MAX_ID_ATTEMPTS = 8
+
+
+class _IdCollision(Exception):
+    """The store wanted a second id for one create: the offered one is already taken."""
+
+
 class OrderCore:
     def __init__(self, store_root, runners, *, clock=None, ids=None, launch_grace=60):
         self._clock = clock if clock is not None else _utc_now
         self._runners = runners
         self._launch_grace = launch_grace
-        self._store = Store(store_root, ids=ids, clock=self._clock)
+        self._ids = ids if ids is not None else (lambda: secrets.token_hex(8))
+        self._offered = threading.local()
+        self._offered.ids = []
+        self._store = Store(store_root, ids=self._offered_id, clock=self._clock)
+
+    def _offered_id(self):
+        pending = getattr(self._offered, "ids", [])
+        if not pending:
+            raise _IdCollision
+        return pending.pop()
 
     def create_order(self, actor, fields):
         check_actor("create_order", actor)
@@ -52,24 +70,39 @@ class OrderCore:
             "from_status": None,
             "to_status": "draft",
         }
-        # The store picks the id, so the record is created at version 0 without it and the
-        # commit that stamps `order_id` (version 1) is the one the single `created` event
-        # belongs to.
-        order_id = self._store.create_order(
-            {
-                "status": "draft",
-                "repo": fields.get("repo"),
-                "version": 0,
-                "created_at": now,
-                "updated_at": now,
-                "draft": dict(fields),
-                "approval": None,
-                "launch_attempt": None,
-                "response": None,
-                "reason": None,
-            }
-        )
-        record = {**self._store.read_order(order_id), "order_id": order_id}
+        # Draw the id here so the very first write already carries `order_id` and `last_commit`
+        # (version 0; the commit below makes it version 1 and the one `created` event follows):
+        # a crash right after it leaves an order Store.reconcile can finish (research R3/R4).
+        # The store is handed exactly that id; if it collides with an existing order the store
+        # asks for another, which aborts this attempt so the record is rebuilt with a fresh id.
+        for _ in range(_MAX_ID_ATTEMPTS):
+            raw_id = self._ids()
+            self._offered.ids = [raw_id]
+            try:
+                order_id = self._store.create_order(
+                    {
+                        "order_id": f"ord_{raw_id}",
+                        "status": "draft",
+                        "repo": fields.get("repo"),
+                        "version": 0,
+                        "created_at": now,
+                        "updated_at": now,
+                        "draft": dict(fields),
+                        "approval": None,
+                        "launch_attempt": None,
+                        "response": None,
+                        "reason": None,
+                        "last_commit": last_commit,
+                    }
+                )
+                break
+            except _IdCollision:
+                continue
+            finally:
+                self._offered.ids = []
+        else:
+            raise FactoryError(ReasonCode.UNSAFE_STORE_PATH)
+        record = self._store.read_order(order_id)
         written = self._store.commit(order_id, record, last_commit)
         self._store.append_event(
             order_id, {**last_commit, "version": written["version"], "at": now}
