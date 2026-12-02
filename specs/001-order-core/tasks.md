@@ -218,7 +218,7 @@ at the chosen point (research R10).
 Canonical hashing, the secret scan, the Runner interface, OrderCore construction, draft operations
 and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 
-- [ ] T048 [SKIP-TDD: interface declaration only, no behavior] Declare the Runner protocol (launch,
+- [x] T048 [SKIP-TDD: interface declaration only, no behavior] Declare the Runner protocol (launch,
       lookup) in runner.py and add a trivial stub Runner fixture to tests/conftest.py beside the
       fixtures from the scaffolding task — src/software_factory/runner.py, tests/conftest.py
       (research R6)
