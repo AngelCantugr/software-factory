@@ -38,7 +38,7 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
 
 ### Reason codes
 
-- [ ] T002 [RED] Write failing test: FactoryError carries a reason code from the one enumeration
+- [x] T002 [RED] Write failing test: FactoryError carries a reason code from the one enumeration
       (MISSING_FIELD, INVALID_FIELD, UNKNOWN_RUNNER, SECRET_IN_BRIEF, ORDER_SEALED, ORDER_NOT_FOUND,
       ORDER_CANCELLED, NOT_SEALED, ALREADY_DISPATCHED, HASH_MISMATCH, APPROVAL_REQUIRED,
       INVALID_TRANSITION, INVALID_FILTER, INVALID_ACTOR, UNSAFE_STORE_PATH, LAUNCH_NOT_FOUND,
@@ -46,7 +46,7 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
       such as launch_description.model) and `location` (path and line such as brief:3), and accepts
       no other free-text argument —
       tests/unit/test_errors.py::test_reason_codes_exact_and_error_is_structured (SC-004, FR-015)
-- [ ] T003 [GREEN] Implement: FactoryError with code, field and location, and the ReasonCode
+- [x] T003 [GREEN] Implement: FactoryError with code, field and location, and the ReasonCode
       enumeration — src/software_factory/errors.py (SC-004, FR-015) (pairs: T002)
 
 ### Lifecycle table
