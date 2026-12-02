@@ -218,109 +218,117 @@ at the chosen point (research R10).
 Canonical hashing, the secret scan, the Runner interface, OrderCore construction, draft operations
 and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 
-- [ ] T048 [SKIP-TDD: interface declaration only, no behavior] Declare the Runner protocol (launch,
+- [x] T048 [SKIP-TDD: interface declaration only, no behavior] Declare the Runner protocol (launch,
       lookup) in runner.py and add a trivial stub Runner fixture to tests/conftest.py beside the
       fixtures from the scaffolding task — src/software_factory/runner.py, tests/conftest.py
       (research R6)
 
 ### Hashing
 
-- [ ] T049 [RED] Write failing test: the hash is SHA-256 over exactly json.dumps(fields,
+- [x] T049 [RED] Write failing test: the hash is SHA-256 over exactly json.dumps(fields,
       sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False) encoded as UTF-8,
       stored as sha256:<hex>, and changing any single sealed field (one parametrized case per field,
       including launch_description.model) changes it —
       tests/unit/test_hashing.py::test_canonical_encoding_and_every_field_covered (FR-003, SC-003)
-- [ ] T050 [GREEN] Implement: canonical encoding and request hash over every sealed field —
+- [x] T050 [GREEN] Implement: canonical encoding and request hash over every sealed field —
       src/software_factory/hashing.py (FR-003, SC-003) (pairs: T049)
-- [ ] T051 [RED] Write failing test: a float, NaN or non-string key anywhere in a sealed field
+- [x] T051 [RED] Write failing test: a float, NaN or non-string key anywhere in a sealed field
       raises INVALID_FIELD with err.field naming the path, and true and 1 hash differently —
       tests/unit/test_hashing.py::test_non_canonical_values_refused (FR-003, FR-002)
-- [ ] T052 [GREEN] Implement: sealed-value type check — src/software_factory/hashing.py (FR-003,
+- [x] T052 [GREEN] Implement: sealed-value type check — src/software_factory/hashing.py (FR-003,
       FR-002) (pairs: T051)
 
 ### Secret scan
 
-- [ ] T053 [RED] Write failing test: each FR-016 pattern (private key header, ghp_/github_pat_
+- [x] T053 [RED] Write failing test: each FR-016 pattern (private key header, ghp_/github_pat_
       token, sk- key, AKIA key id) is caught and its not-caught example passes —
       tests/unit/test_secret_scan.py::test_patterns_caught_and_not_caught (FR-016)
-- [ ] T054 [GREEN] Implement: the fixed pattern table and line scanner —
+- [x] T054 [GREEN] Implement: the fixed pattern table and line scanner —
       src/software_factory/secrets_scan.py (FR-016) (pairs: T053)
-- [ ] T055 [RED] Write failing test: err.location names path and line (brief:3, memories[2]:5,
+- [x] T055 [RED] Write failing test: err.location names path and line (brief:3, memories[2]:5,
       launch_description.args.env.TOKEN:1, deliverable_predicate.verify[0].cmd:1, repo:1) and every
       string leaf is walked — tests/unit/test_secret_scan.py::test_locations_and_leaf_walk (FR-016)
-- [ ] T056 [GREEN] Implement: string-leaf walk with path naming —
+- [x] T056 [GREEN] Implement: string-leaf walk with path naming —
       src/software_factory/secrets_scan.py (FR-016) (pairs: T055)
-- [ ] T057 [RED] Write failing test: the raised error and its string contain the location and
+- [x] T057 [RED] Write failing test: the raised error and its string contain the location and
       pattern name but never the matched value —
       tests/unit/test_secret_scan.py::test_error_never_contains_value (FR-016, FR-015)
-- [ ] T058 [GREEN] Implement: value-free SECRET_IN_BRIEF error —
+- [x] T058 [GREEN] Implement: value-free SECRET_IN_BRIEF error —
       src/software_factory/secrets_scan.py (FR-016, FR-015) (pairs: T057)
 
 ### Create and draft
 
-- [ ] T059 [RED] Write failing test: OrderCore(store_root, runners, clock=, ids=) `create_order`
+- [x] T059 [RED] Write failing test: OrderCore(store_root, runners, clock=, ids=) `create_order`
       returns an ord_ id, status draft, with one created event whose actor is the caller's —
       tests/unit/test_create.py::test_create_order_draft_and_created_event (FR-001, FR-012, FR-020)
-- [ ] T060 [GREEN] Implement: OrderCore construction and create_order — src/software_factory/core.py
+- [x] T060 [GREEN] Implement: OrderCore construction and create_order — src/software_factory/core.py
       (FR-001, FR-012, FR-020) (pairs: T059)
-- [ ] T061 [RED] Write failing test: create_order and update_draft refuse a field name outside
+- [x] T061 [RED] Write failing test: create_order and update_draft refuse a field name outside
       FR-001 (including approval) with INVALID_FIELD and write nothing —
       tests/unit/test_create.py::test_unknown_draft_field_refused (FR-001, FR-009)
-- [ ] T062 [GREEN] Implement: FR-001 field allow-list — src/software_factory/core.py (FR-001,
+- [x] T062 [GREEN] Implement: FR-001 field allow-list — src/software_factory/core.py (FR-001,
       FR-009) (pairs: T061)
-- [ ] T063 [RED] Write failing test: create_order and update_draft refuse a missing actor or actor
+- [x] T063 [RED] Write failing test: create_order and update_draft refuse a missing actor or actor
       core with INVALID_ACTOR — tests/unit/test_create.py::test_draft_operations_check_actor
       (FR-020)
-- [ ] T064 [GREEN] Implement: actor check on draft operations — src/software_factory/core.py
+- [x] T064 [GREEN] Implement: actor check on draft operations — src/software_factory/core.py
       (FR-020) (pairs: T063)
-- [ ] T065 [RED] Write failing test: update_draft changes a draft's fields, and on any non-draft
+- [x] T065 [RED] Write failing test: update_draft changes a draft's fields, and on any non-draft
       order is refused with ORDER_SEALED with the stored order unchanged —
       tests/unit/test_create.py::test_update_draft_and_sealed_refused (FR-004)
-- [ ] T066 [GREEN] Implement: update_draft with the sealed-field refusal —
+- [x] T066 [GREEN] Implement: update_draft with the sealed-field refusal —
       src/software_factory/core.py (FR-004) (pairs: T065)
+- [x] T175 [RED] Write failing test: if create_order is interrupted after the order directory is created but before its created event is appended (Store.commit or Store.append_event raising), the stored order can be completed by Store.reconcile, which yields exactly one created event (actor and draft status intact) and an order that carries its order_id and last_commit — tests/unit/test_create.py::test_create_order_interrupted_is_recoverable (FR-012, FR-014) (from: T060)
+- [x] T176 [GREEN] Implement: create_order writes its order_id and last_commit into the record it creates, so every interruption leaves an order that reconcile can finish — src/software_factory/core.py (FR-012, FR-014) (from: T060) (pairs: T175)
+- [x] T177 [SKIP-TDD: test-only regression guard for the collision redraw and attempt cap that T176 added; the behavior already exists, so there is no RED step] Add test: create_order redraws when its first id collides with an existing order (the returned id is the next one, the stored order_id equals its directory name, no .tmp or orphan directory remains), and raises UNSAFE_STORE_PATH once an id source that always collides has been drawn from 8 times — tests/unit/test_create.py::test_create_order_id_collision_redraw_and_cap (FR-012) (from: T060)
 
 ### Seal
 
-- [ ] T067 [RED] Write failing test: sealing a complete draft that has empty memories ([]) and empty
+- [x] T067 [RED] Write failing test: sealing a complete draft that has empty memories ([]) and empty
       conventions ("") sets status sealed, target branch factory/<order-id>, a request hash over
       every sealed field, writes request.json and appends one sealed event whose actor is the
       caller's — tests/unit/test_seal.py::test_seal_complete_draft (FR-003, FR-020, US1)
-- [ ] T068 [GREEN] Implement: seal_order success path — src/software_factory/core.py (FR-003,
+- [x] T068 [GREEN] Implement: seal_order success path — src/software_factory/core.py (FR-003,
       FR-020, US1) (pairs: T067)
-- [ ] T069 [RED] Write failing test: seal_order with a missing actor or actor core raises
+- [x] T069 [RED] Write failing test: seal_order with a missing actor or actor core raises
       INVALID_ACTOR and writes nothing — tests/unit/test_seal.py::test_seal_checks_actor (FR-020)
-- [ ] T070 [GREEN] Implement: actor check first in seal_order — src/software_factory/core.py
+- [x] T070 [GREEN] Implement: actor check first in seal_order — src/software_factory/core.py
       (FR-020) (pairs: T069)
-- [ ] T071 [RED] Write failing test: a draft missing exactly one required field raises MISSING_FIELD
+### Seal field checks
+
+- [x] T071 [RED] Write failing test: a draft missing exactly one required field raises MISSING_FIELD
       with err.field naming it, one parametrized case per field (intent, brief, repo, base_sha,
       runner_id, launch_description, launch_description.model, deliverable_predicate), status stays
       draft, no event — tests/unit/test_seal.py::test_missing_field_refused (FR-002)
-- [ ] T072 [GREEN] Implement: required-field check in the specified order —
+- [x] T072 [GREEN] Implement: required-field check in the specified order —
       src/software_factory/core.py (FR-002) (pairs: T071)
-- [ ] T073 [RED] Write failing test: a base SHA that is not exactly 40 hexadecimal characters raises
+- [x] T073 [RED] Write failing test: a base SHA that is not exactly 40 hexadecimal characters raises
       INVALID_FIELD with err.field base_sha — tests/unit/test_seal.py::test_bad_base_sha_refused
       (FR-002)
-- [ ] T074 [GREEN] Implement: base SHA format check — src/software_factory/core.py (FR-002)
+- [x] T074 [GREEN] Implement: base SHA format check — src/software_factory/core.py (FR-002)
       (pairs: T073)
-- [ ] T075 [RED] Write failing test: a runner_id not in the runners mapping raises UNKNOWN_RUNNER —
+- [x] T075 [RED] Write failing test: a runner_id not in the runners mapping raises UNKNOWN_RUNNER —
       tests/unit/test_seal.py::test_unknown_runner_refused (FR-002)
-- [ ] T076 [GREEN] Implement: runner registry check — src/software_factory/core.py (FR-002)
+- [x] T076 [GREEN] Implement: runner registry check — src/software_factory/core.py (FR-002)
       (pairs: T075)
-- [ ] T077 [RED] Write failing test: a secret in any scanned field (brief, intent, repo,
+- [x] T077 [RED] Write failing test: a secret in any scanned field (brief, intent, repo,
       conventions, a memory, launch_description, a verify command) raises SECRET_IN_BRIEF —
       tests/unit/test_seal.py::test_secret_in_any_scanned_field_refused (FR-016)
-- [ ] T078 [GREEN] Implement: run the scan across every scanned field at seal —
+- [x] T078 [GREEN] Implement: run the scan across every scanned field at seal —
       src/software_factory/core.py (FR-016) (pairs: T077)
-- [ ] T079 [RED] Write failing test: when several field conditions apply the first in MISSING_FIELD,
+- [x] T079 [RED] Write failing test: when several field conditions apply the first in MISSING_FIELD,
       INVALID_FIELD, UNKNOWN_RUNNER, SECRET_IN_BRIEF order wins (a bad SHA plus a secret gives
       INVALID_FIELD) — tests/unit/test_seal.py::test_seal_check_order (FR-002)
-- [ ] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
+- [x] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
       (pairs: T079)
-- [ ] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
+- [x] T180 [SKIP-TDD: test-only regression guard for the check_sealed_values call and the non-string runner_id refusal that T072-T076 added; the behavior already exists, so there is no RED step] Add test: seal_order refuses a draft whose sealed values hold a float, NaN or non-string key with INVALID_FIELD naming the path (for example launch_description.args.temperature), and a non-string runner_id with UNKNOWN_RUNNER, leaving the store unchanged — tests/unit/test_seal.py::test_seal_refuses_unsealable_values_and_non_string_runner (FR-002) (from: T074)
+### Seal state and crash safety
+
+- [x] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
       and changes nothing, even when its fields would also fail MISSING_FIELD, because the state
       check runs before field checks —
       tests/unit/test_seal.py::test_seal_non_draft_refused_before_field_checks (FR-011, FR-002)
-- [ ] T082 [GREEN] Implement: seal state check ahead of field checks — src/software_factory/core.py
+- [x] T082 [GREEN] Implement: seal state check ahead of field checks — src/software_factory/core.py
       (FR-011, FR-002) (pairs: T081)
 - [ ] T083 [RED] Write failing test: a crash after request.json is written but before order.json
       commits leaves a draft that a retried seal completes, overwriting the leftover request.json —
@@ -329,6 +337,7 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 - [ ] T084 [GREEN] Implement: seal writes request.json by atomic replace, then commits order.json;
       request.json is authoritative only when status is not draft — src/software_factory/core.py
       (FR-014, SC-005) (pairs: T083)
+- [x] T181 [SKIP-TDD: test-only regression guard for seal crash safety: the seal already writes request.json by atomic replace and then commits order.json, so the RED test written for the abandoned pair passed against the existing code; the test is kept as a guard] Add test: a crash after request.json is written but before order.json commits leaves a draft that a retried seal completes, overwriting the leftover request.json — tests/integration/test_seal_crash.py::test_crash_between_request_and_order_files (FR-014, SC-005) (from: T083)
 
 ## PR 4: Dispatch and resolve
 

@@ -46,6 +46,23 @@ def fixed_ids():
     return FixedIds()
 
 
+class StubRunner:
+    """Trivial Runner: launch returns a fixed handle, lookup finds nothing."""
+
+    HANDLE = "stub-handle"
+
+    def launch(self, order_id: str, launch_description: dict) -> str:
+        return self.HANDLE
+
+    def lookup(self, order_id: str) -> str | None:
+        return None
+
+
+@pytest.fixture
+def stub_runner():
+    return StubRunner()
+
+
 def pytest_sessionfinish(session, exitstatus):
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is None:
