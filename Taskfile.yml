@@ -1,0 +1,14 @@
+version: '3'
+
+tasks:
+  speckit:install:
+    # Pinned. Keep this literal equal to the first line of the spec-kit-dev
+    # plugin's references/speckit-version: this Taskfile has to work where the
+    # plugin is not installed, so it cannot read that file at run time.
+    desc: "Install or upgrade specify-cli (spec-kit) via uv to the tag spec-kit-dev is tested against."
+    vars:
+      SPECKIT_VERSION: v1.0.12
+    cmds:
+      - echo "Installing spec-kit {{.SPECKIT_VERSION}}"
+      - uv tool install specify-cli --from "git+https://github.com/github/spec-kit.git@{{.SPECKIT_VERSION}}" --force
+      - specify --version
