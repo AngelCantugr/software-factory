@@ -388,3 +388,56 @@ def test_cancel_unknown_order_refused(core, store_root):
     before = store_tree(store_root)
     assert refusal_code(core.cancel_order, "model", "ord_00000000000000aa") == "ORDER_NOT_FOUND"
     assert store_tree(store_root) == before, "a refused cancel writes no lock or event file"
+
+
+def test_reads_are_read_only(core, store_root):
+    # FR-012, FR-014: get_order, get_events and list_orders write nothing, even while a mutating
+    # operation's reconcile would have work to do (order.json ahead of its last event).
+    store = Store(store_root)
+    ahead_ids = []
+    for repo, status in (("example/a", "cancelled"), ("example/b", "failed")):
+        order_id, _ = make_sealed(core, repo=repo)
+        record = store.read_order(order_id)
+        record["status"] = status
+        store.commit(
+            order_id,
+            record,
+            {
+                "type": status,
+                "actor": "core",
+                "reason": None,
+                "from_status": "sealed",
+                "to_status": status,
+            },
+        )  # committed but never logged, and deliberately not reconciled
+        ahead_ids.append(order_id)
+    draft_id = make_draft(core, repo="example/c")
+    (store_root / "ord_00000000000000aa").mkdir()  # a directory holding no order
+
+    def state():
+        entries = {
+            str(p.relative_to(store_root)): (
+                p.read_bytes() if p.is_file() else None,
+                p.stat().st_mtime_ns,
+            )
+            for p in sorted(store_root.rglob("*"))
+        }
+        return entries
+
+    events_before = {i: [e["type"] for e in store.read_events(i)] for i in ahead_ids}
+    assert all(types == ["created", "sealed"] for types in events_before.values())
+    before = state()
+
+    for actor in ("model", "operator", "core"):
+        for order_id in (*ahead_ids, draft_id):
+            core.get_order(actor, order_id)
+            core.get_events(actor, order_id)
+        core.list_orders(actor)
+        core.list_orders(actor, repo="example/a", status="sealed")
+        core.list_orders(actor, status="cancelled")
+
+    assert state() == before, "reads must not create, change, or touch any file or directory"
+    for order_id in ahead_ids:
+        assert [e["type"] for e in store.read_events(order_id)] == events_before[order_id], (
+            "a read must not append a recovered event"
+        )

@@ -609,15 +609,15 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 
 ### Regression guards and verification
 
-- [ ] T157 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T157 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/unit/test_order_book.py::test_reads_are_read_only: get_order, get_events and list_orders
       write nothing even when reconcile would have work to do — tests/unit/test_order_book.py
       (FR-012, FR-014)
-- [ ] T158 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T158 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/integration/test_refusal_sweep.py::test_dispatch_after_cancel: dispatch after
       cancel_order raises ORDER_CANCELLED end to end — tests/integration/test_refusal_sweep.py
       (FR-017, FR-019)
-- [ ] T159 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T159 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/integration/test_refusal_sweep.py::test_every_refusal_leaves_state_unchanged, one
       parametrized case per row of the contracts/core-api.md refusal table: ORDER_NOT_FOUND for
       every operation that takes an order id (update_draft, seal_order, dispatch, resolve,
@@ -629,7 +629,7 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
       Each asserts the named code, byte-identical request.json and order.json, and an event log that
       grows by one dispatch_refused event only for a dispatch refusal of an existing order —
       tests/integration/test_refusal_sweep.py (SC-004)
-- [ ] T160 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T160 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/contract/test_sc_coverage.py::test_every_success_criterion_has_a_test: an explicit
       SC-to-test mapping held in the test module (SC-001 to SC-006, each to its test node ids) where
       every listed node id exists in the collected suite — tests/contract/test_sc_coverage.py
