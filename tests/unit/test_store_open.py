@@ -175,6 +175,33 @@ def test_identity_change_after_connect_refused(store_root):
     assert caught.value.code == ReasonCode.UNSAFE_STORE_PATH
 
 
+def test_directory_swap_after_open_refused(store_root, tmp_path):
+    # R3 step 4: a root renamed away and replaced by another store is not followed by SQLite.
+    store = SqliteStore(store_root)
+    store.close()
+    other_root = tmp_path / "other"
+    with SqliteStore(other_root):
+        pass
+    os.rename(store_root, tmp_path / "orig")
+    os.rename(other_root, store_root)
+    with pytest.raises(FactoryError) as caught:
+        store.list_order_ids()
+    assert caught.value.code == ReasonCode.UNSAFE_STORE_PATH
+
+
+def test_symlink_swapped_root_after_open_refused(store_root, tmp_path):
+    store = SqliteStore(store_root)
+    store.close()
+    other_root = tmp_path / "other"
+    with SqliteStore(other_root):
+        pass
+    os.rename(store_root, tmp_path / "orig")
+    os.symlink(other_root, store_root)
+    with pytest.raises(FactoryError) as caught:
+        store.list_order_ids()
+    assert caught.value.code == ReasonCode.UNSAFE_STORE_PATH
+
+
 def test_open_writes_no_event_and_close_checkpoints(store_root):
     with SqliteStore(store_root) as store:
         store.create_order(
