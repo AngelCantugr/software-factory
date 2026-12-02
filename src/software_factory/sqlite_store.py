@@ -391,6 +391,14 @@ class SqliteStore:
             raise _unsafe() from exc
         if stat.S_ISLNK(st.st_mode) or (st.st_dev, st.st_ino) != self._identity:
             raise _unsafe()
+        # SQLite connects by path, so the path itself must still lead to the vetted file: a root
+        # or ancestor renamed or swapped for a symlink leaves the directory fd pointing elsewhere.
+        try:
+            by_path = os.lstat(self._db_path)
+        except OSError as exc:
+            raise _unsafe() from exc
+        if stat.S_ISLNK(by_path.st_mode) or (by_path.st_dev, by_path.st_ino) != self._identity:
+            raise _unsafe()
 
     def _conn(self) -> sqlite3.Connection:
         """This thread's connection; one per thread, never inherited across fork."""
