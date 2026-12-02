@@ -204,6 +204,10 @@ at the chosen point (research R10).
 - [x] T047 [GREEN] Implement: version comparison and write-free read functions —
       src/software_factory/store.py (FR-012) (pairs: T046)
 - [x] T168 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_store.py::test_reconcile_timestamp_and_missing_fields: with a Store built on the fixed_clock fixture, a recovered event takes at from the record updated_at when present and from the injected clock otherwise; reconcile on an order whose record lacks last_commit, or a dispatched last_commit with no approval, raises MISSING_FIELD and appends nothing (FR-012) (from: T045)
+- [ ] T169 [RED] Write failing test: a store root reached through a symlinked ancestor (<link>/nested) or given as a symlink with a trailing slash (<link>/) raises UNSAFE_STORE_PATH and creates nothing in the symlink target — tests/unit/test_store.py::test_symlinked_root_ancestor_refused (FR-014) (from: T025)
+- [ ] T170 [GREEN] Implement: open the store root component by component through directory descriptors with O_NOFOLLOW, creating missing parents the same way — src/software_factory/store.py (FR-014) (from: T025) (pairs: T169)
+- [ ] T171 [RED] Write failing test: the first append_event on an order fsyncs the order directory after creating events.jsonl, so the new file name is durable — tests/unit/test_store.py::test_first_append_fsyncs_order_directory (FR-012, FR-014) (from: T033)
+- [ ] T172 [GREEN] Implement: fsync the order directory when append_event creates events.jsonl — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T171)
 
 ## PR 3: Create and seal
 
