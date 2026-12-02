@@ -594,17 +594,18 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 
 ### Cancel
 
-- [ ] T153 [RED] Write failing test: cancelling a sealed order and a running order each give status
+- [x] T153 [RED] Write failing test: cancelling a sealed order and a running order each give status
       cancelled with one cancelled event whose actor is the caller's —
       tests/unit/test_order_book.py::test_cancel_sealed_and_running (FR-017, US4)
-- [ ] T154 [GREEN] Implement: cancel_order — src/software_factory/core.py (FR-017, US4)
+- [x] T154 [GREEN] Implement: cancel_order — src/software_factory/core.py (FR-017, US4)
       (pairs: T153)
-- [ ] T155 [RED] Write failing test: cancelling a draft, launching or terminal order raises
+- [x] T155 [RED] Write failing test: cancelling a draft, launching or terminal order raises
       INVALID_TRANSITION with no event, and a missing actor or actor core raises INVALID_ACTOR —
       tests/unit/test_order_book.py::test_cancel_other_states_and_actor_refused (FR-017, FR-011,
       FR-020)
-- [ ] T156 [GREEN] Implement: cancel state and actor checks — src/software_factory/core.py (FR-017,
+- [x] T156 [GREEN] Implement: cancel state and actor checks — src/software_factory/core.py (FR-017,
       FR-011, FR-020) (pairs: T155)
+- [ ] T195 [SKIP-TDD: test-only regression guard for a mutation gap reported on cancel, no new behavior] Write a test-only regression guard: cancel_order on an unknown order id raises ORDER_NOT_FOUND and appends no event — tests/unit/test_order_book.py::test_cancel_unknown_order_refused (FR-017) (from: T154)
 
 ### Regression guards and verification
 

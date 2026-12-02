@@ -1544,6 +1544,15 @@
       "expected_files": [
         "tests/unit/test_order_book.py"
       ]
+    },
+    "T195": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
     }
   }
 }

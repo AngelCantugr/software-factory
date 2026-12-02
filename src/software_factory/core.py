@@ -298,7 +298,27 @@ class OrderCore:
             return self._commit_resolution(order_id, order, "running", handle)
 
     def cancel_order(self, actor, order_id):
-        return None
+        """Cancel a sealed or running order; any other state is refused with no event (FR-017)."""
+        check_actor("cancel_order", actor)
+        self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
+        with self._store.lock(order_id):
+            self._store.reconcile(order_id)
+            order = self._store.read_order(order_id)
+            status = transition(order["status"], "cancelled")
+            now = self._clock().isoformat()
+            last_commit = {
+                "type": "cancelled",
+                "actor": actor,
+                "reason": None,
+                "from_status": order["status"],
+                "to_status": status,
+            }
+            record = {**order, "status": status, "updated_at": now}
+            written = self._store.commit(order_id, record, last_commit)
+            self._store.append_event(
+                order_id, {**last_commit, "version": written["version"], "at": now}
+            )
+            return status
 
     def get_order(self, actor, order_id):
         """The fixed-field summary of one order; read-only, never reconciles (FR-015, FR-013)."""
