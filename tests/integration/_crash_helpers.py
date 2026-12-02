@@ -26,3 +26,32 @@ def commit_then_crash(store_root, order_id, record, last_commit, point):
     store_module.os.replace = crashing_replace
     store = store_module.Store(store_root)
     store.commit(order_id, record, last_commit)
+
+
+def seal_then_crash_at_order_commit(store_root, order_id):
+    """Run ``OrderCore.seal_order`` and die at the ``os.replace`` that publishes order.json.
+
+    ``software_factory.store.os`` is the global ``os`` module, so the wrapper only crashes when the
+    destination is ``order.json``; the ``request.json`` replace in core.py passes through.
+    """
+    import software_factory.store as store_module
+    from software_factory.core import OrderCore
+
+    real_replace = os.replace
+
+    def crashing_replace(*args, **kwargs):
+        dst = args[1] if len(args) > 1 else kwargs.get("dst")
+        if os.fspath(dst).rsplit("/", 1)[-1] == "order.json":
+            os._exit(CRASH_EXIT_CODE)
+        return real_replace(*args, **kwargs)
+
+    class _Runner:
+        def launch(self, order_id, launch_description):
+            return "stub-handle"
+
+        def lookup(self, order_id):
+            return None
+
+    store_module.os.replace = crashing_replace
+    core = OrderCore(store_root, {"stub": _Runner()})
+    core.seal_order("operator", order_id)

@@ -337,7 +337,7 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 - [ ] T084 [GREEN] Implement: seal writes request.json by atomic replace, then commits order.json;
       request.json is authoritative only when status is not draft — src/software_factory/core.py
       (FR-014, SC-005) (pairs: T083)
-- [ ] T181 [SKIP-TDD: test-only regression guard for seal crash safety: the seal already writes request.json by atomic replace and then commits order.json, so the RED test written for the abandoned pair passed against the existing code; the test is kept as a guard] Add test: a crash after request.json is written but before order.json commits leaves a draft that a retried seal completes, overwriting the leftover request.json — tests/integration/test_seal_crash.py::test_crash_between_request_and_order_files (FR-014, SC-005) (from: T083)
+- [x] T181 [SKIP-TDD: test-only regression guard for seal crash safety: the seal already writes request.json by atomic replace and then commits order.json, so the RED test written for the abandoned pair passed against the existing code; the test is kept as a guard] Add test: a crash after request.json is written but before order.json commits leaves a draft that a retried seal completes, overwriting the leftover request.json — tests/integration/test_seal_crash.py::test_crash_between_request_and_order_files (FR-014, SC-005) (from: T083)
 
 ## PR 4: Dispatch and resolve
 
