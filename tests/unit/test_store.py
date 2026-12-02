@@ -5,6 +5,9 @@ API pinned by these tests (the GREEN tasks implement against it):
   Store.create_order(record: dict) -> order_id   builds the order directory and returns its id
   Store.read_order(order_id) -> dict             reads order.json
   Store.list_order_ids() -> list[str]            safe enumeration of valid order ids
+  Store.append_event(order_id, event: dict) -> dict   appends one line to events.jsonl; returns the
+                                                 stored event (caller's fields + order_id + seq)
+  Store.read_events(order_id) -> list[dict]      complete events in seq order (torn tail ignored)
 """
 
 import os
@@ -251,3 +254,132 @@ def test_files_owner_only_and_symlinks_refused(store_root, fixed_ids, tmp_path):
     (store_root / other).symlink_to(moved, target_is_directory=True)
     _refused("reading a symlinked order directory (FR-014)", ReasonCode.UNSAFE_STORE_PATH,
              store.read_order, other)
+
+
+def _event(type_="created", version=1, **extra):
+    event = {
+        "type": type_,
+        "version": version,
+        "from_status": None,
+        "to_status": "draft",
+        "at": "2026-01-01T12:00:00+00:00",
+        "actor": "operator",
+        "reason": None,
+    }
+    event.update(extra)
+    return event
+
+
+def _events_path(store_root, order_id):
+    return store_root / order_id / "events.jsonl"
+
+
+def test_append_event_assigns_sequential_seq(store_root, fixed_ids, monkeypatch):
+    store = _new(store_root, ids=fixed_ids)
+    order_id = _ok("create_order", store.create_order, _record())
+
+    fsyncs = []
+    real_fsync = os.fsync
+
+    def spy_fsync(fd):
+        fsyncs.append(fd)
+        return real_fsync(fd)
+
+    stored = []
+    for version, type_ in ((1, "created"), (2, "sealed"), (3, "dispatched")):
+        before = len(fsyncs)
+        monkeypatch.setattr(os, "fsync", spy_fsync)
+        value, exc = _try(store.append_event, order_id, _event(type_, version))
+        monkeypatch.undo()
+        assert exc is None, f"append_event must succeed, but raised {exc!r} (FR-012)"
+        assert len(fsyncs) > before, f"event {type_!r} must be fsynced when appended (FR-012)"
+        stored.append(value)
+
+    assert [e["seq"] for e in stored] == [1, 2, 3], (
+        f"append_event must return events with seq 1, 2, 3, got {[e.get('seq') for e in stored]!r} "
+        "(FR-012)"
+    )
+
+    raw = _events_path(store_root, order_id).read_bytes()
+    assert raw.endswith(b"\n"), "every event line must be newline-terminated (FR-012)"
+    lines = raw.split(b"\n")[:-1]
+    assert len(lines) == 3, f"one JSON line per event: expected 3 lines, got {len(lines)} (FR-012)"
+    import json
+
+    parsed = [json.loads(line) for line in lines]
+    assert [e["seq"] for e in parsed] == [1, 2, 3], "seq must increase from 1 in the file (FR-012)"
+    assert [e["version"] for e in parsed] == [1, 2, 3], (
+        "the order.json version each event belongs to must be recorded (FR-012)"
+    )
+    assert [e["type"] for e in parsed] == ["created", "sealed", "dispatched"], (
+        "events must keep their type in append order (FR-012)"
+    )
+    assert all(e["order_id"] == order_id for e in parsed), (
+        "every event must record its order id (FR-012)"
+    )
+    for field in ("from_status", "to_status", "at", "actor", "reason"):
+        assert field in parsed[0], f"event must record {field!r} (FR-012)"
+    assert parsed[0]["actor"] == "operator", "event must record the actor given (FR-012)"
+    assert parsed[0]["to_status"] == "draft", "event must record to_status given (FR-012)"
+
+    assert _ok("read_events", store.read_events, order_id) == parsed, (
+        "read_events must return the appended events in seq order (FR-012)"
+    )
+
+
+def test_torn_last_line_ignored_by_readers(store_root, fixed_ids):
+    store = _new(store_root, ids=fixed_ids)
+    order_id = _ok("create_order", store.create_order, _record())
+    _ok("append_event", store.append_event, order_id, _event("created", 1))
+    _ok("append_event", store.append_event, order_id, _event("sealed", 2))
+
+    # Simulate a crash mid-append: a final line with no terminating newline.
+    with open(_events_path(store_root, order_id), "ab") as fh:
+        fh.write(b'{"order_id": "' + order_id.encode() + b'", "seq": 3, "type": "dispatc')
+
+    events = _ok("read_events", store.read_events, order_id)
+    assert [e["seq"] for e in events] == [1, 2], (
+        f"a final line without a newline must be ignored by readers, got {events!r} (FR-012)"
+    )
+
+    # Clean log of lines 1-2 plus an unterminated final line that happens to parse as JSON.
+    path = _events_path(store_root, order_id)
+    clean = path.read_bytes().split(b'{"order_id": "' + order_id.encode() + b'", "seq": 3')[0]
+    path.write_bytes(clean + b'{"seq": 3, "type": "dispatched"}')
+    assert clean.endswith(b"\n") and clean.count(b"\n") == 2, "test setup: two clean lines"
+    events = _ok("read_events", store.read_events, order_id)
+    assert [e["seq"] for e in events] == [1, 2], (
+        f"an unterminated final line must be ignored even if it parses as JSON, got {events!r} "
+        "(research R4)"
+    )
+
+
+def test_append_truncates_torn_line(store_root, fixed_ids):
+    import json
+
+    store = _new(store_root, ids=fixed_ids)
+    order_id = _ok("create_order", store.create_order, _record())
+    _ok("append_event", store.append_event, order_id, _event("created", 1))
+    path = _events_path(store_root, order_id)
+    good = path.read_bytes()
+
+    torn = b'{"order_id": "' + order_id.encode() + b'", "seq": 2, "type": "seal'
+    with open(path, "ab") as fh:
+        fh.write(torn)
+
+    stored = _ok("append_event", store.append_event, order_id, _event("sealed", 2))
+    assert stored["seq"] == 2, (
+        f"the torn line never completed, so the next event takes seq 2, got {stored.get('seq')!r} "
+        "(FR-012)"
+    )
+
+    raw = path.read_bytes()
+    assert torn not in raw, "the torn fragment must be truncated before the next append (FR-012)"
+    assert raw.startswith(good), "complete earlier events must be left byte-for-byte intact (FR-012)"
+    assert raw.endswith(b"\n") and raw.count(b"\n") == 2, (
+        f"file must hold exactly two newline-terminated events, got {raw!r} (FR-012)"
+    )
+    parsed = [json.loads(line) for line in raw.split(b"\n")[:-1]]
+    assert [(e["seq"], e["type"]) for e in parsed] == [(1, "created"), (2, "sealed")], (
+        f"log must be the complete event, then the new one, got {parsed!r} (FR-012)"
+    )

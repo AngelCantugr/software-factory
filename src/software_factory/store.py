@@ -211,3 +211,9 @@ class Store:
             finally:
                 os.close(dir_fd)
         return sorted(result)
+
+    def append_event(self, order_id, event):
+        raise NotImplementedError
+
+    def read_events(self, order_id):
+        raise NotImplementedError
