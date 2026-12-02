@@ -7,6 +7,7 @@ data-model.md and FR-020. Orders reach `launching` through the public dispatch p
 runner raising on launch; the marker states in the last two tests are seeded with ``Store.commit``.
 """
 
+import os
 import subprocess
 import sys
 import threading
@@ -329,3 +330,126 @@ def test_dead_but_young_marker_waits_out_grace(core, store, runner, fixed_clock)
     assert runner.lookup_count(order_id) == 1, "lookup is called once the grace period has passed"
     assert store.read_order(order_id)["response"]["handle"] == "handle-after-grace"
     assert runner.launch_count(order_id) == 0, "resolve never launches (FR-010)"
+
+
+def seed_launching(core, store, marker):
+    """A launching order whose in-flight marker is `marker`, seeded with ``Store.commit``."""
+    order_id, sealed_hash = make_sealed(core)
+    record = store.read_order(order_id)
+    store.commit(
+        order_id,
+        {
+            **record,
+            "status": "launching",
+            "approval": {"source": "operator_signal", "request_hash": sealed_hash, "at": NOW},
+            "launch_attempt": marker,
+        },
+        {
+            "type": "dispatched",
+            "actor": "operator",
+            "reason": None,
+            "from_status": "sealed",
+            "to_status": "launching",
+        },
+    )
+    store.reconcile(order_id)  # the seeded commit carries its event, as a completed commit does
+    return order_id
+
+
+def test_resolve_clears_the_marker(core, store, runner, fixed_clock):
+    found_id = seed_launching(
+        core, store, {"pid": dead_pid(), "process_token": "tok-found", "started_at": NOW}
+    )
+    missing_id = seed_launching(
+        core, store, {"pid": dead_pid(), "process_token": "tok-missing", "started_at": NOW}
+    )
+    assert store.read_order(found_id)["launch_attempt"] is not None, "precondition: marker set"
+    assert store.read_order(missing_id)["launch_attempt"] is not None, "precondition: marker set"
+    fixed_clock.advance(seconds=61)  # past the default 60 second grace, the process is gone
+
+    runner.lookup_returns("handle-found")
+    assert core.resolve("core", found_id) == "running", "precondition: lookup found the launch"
+    runner.lookup_returns(None)
+    assert core.resolve("core", missing_id) == "failed", "precondition: lookup found nothing"
+
+    for label, oid, status in (("found", found_id, "running"), ("not found", missing_id, "failed")):
+        order = store.read_order(oid)
+        assert order["status"] == status
+        assert order["launch_attempt"] is None, (
+            f"resolve that {label} the launch leaves no in-flight marker (FR-010, FR-021)"
+        )
+
+
+def test_order_changed_during_lookup_is_not_overwritten(core, store, runner, fixed_clock):
+    order_id = make_launching_after_failed_launch(core, runner)
+    fixed_clock.advance(seconds=61)  # past the grace period, so resolve reaches lookup
+    runner.lookup_returns("handle-too-late")
+    seen = {}
+    original_lookup = runner.lookup
+
+    def lookup_while_order_changes(oid):
+        record = store.read_order(oid)
+        last = {
+            "type": "cancelled",
+            "actor": "operator",
+            "reason": None,
+            "from_status": "launching",
+            "to_status": "cancelled",
+        }
+        written = store.commit(oid, {**record, "status": "cancelled", "launch_attempt": None}, last)
+        store.append_event(oid, {**last, "version": written["version"], "at": NOW})
+        seen["order"] = store.read_order(oid)
+        seen["events"] = store.read_events(oid)
+        return original_lookup(oid)
+
+    runner.lookup = lookup_while_order_changes
+
+    result = core.resolve("core", order_id)
+
+    assert "order" in seen, "resolve must call lookup"
+    assert result == "cancelled", f"resolve returns the current status, got {result!r} (FR-010)"
+    assert store.read_order(order_id) == seen["order"], "resolve does not overwrite the changed order"
+    assert store.read_order(order_id)["status"] == "cancelled"
+    assert store.read_events(order_id) == seen["events"], "resolve appends no event of its own"
+    assert runner.lookup_count(order_id) == 1
+
+
+def test_marker_liveness_pid_and_token(store_root, runner, fixed_clock, fixed_ids):
+    core = OrderCore(store_root, {"stub": runner}, clock=fixed_clock, ids=fixed_ids, launch_grace=0)
+    store = Store(store_root)
+
+    # (a) this process's own pid with a token no launch here registered: dead, so lookup runs
+    own_id = seed_launching(
+        core,
+        store,
+        {"pid": os.getpid(), "process_token": "tok-never-registered", "started_at": NOW},
+    )
+    runner.lookup_returns("handle-own-pid")
+
+    assert core.resolve("core", own_id) == "running", (
+        "an own-pid marker with an unregistered token is dead: resolve uses lookup (FR-021, R5)"
+    )
+    assert runner.lookup_count(own_id) == 1, "lookup is called once for the dead own-pid marker"
+
+    # (b) a live foreign pid, started_at far past the grace period: still live, no lookup
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    try:
+        assert child.pid != os.getpid()
+        foreign_id = seed_launching(
+            core,
+            store,
+            {"pid": child.pid, "process_token": "tok-foreign", "started_at": NOW},
+        )
+        fixed_clock.advance(hours=1)
+        before = store.read_events(foreign_id)
+
+        result = core.resolve("core", foreign_id)
+
+        assert result == "launching", f"a live foreign process keeps resolve inconclusive, got {result!r}"
+        assert runner.lookup_count(foreign_id) == 0, "no lookup while the foreign pid is alive (FR-021)"
+        new = store.read_events(foreign_id)[len(before):]
+        assert types(new) == ["resolution_inconclusive"], f"got {types(new)!r}"
+        assert store.read_order(foreign_id)["status"] == "launching"
+    finally:
+        child.kill()
+        child.wait(timeout=TIMEOUT)
