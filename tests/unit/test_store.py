@@ -572,3 +572,48 @@ def test_reconcile_noop_and_reads_never_write(store_root, fixed_ids):
     assert _events_path(store_root, missing).read_bytes() == healed, (
         "a second reconcile must append nothing: one event per commit (FR-012)"
     )
+
+
+def test_reconcile_timestamp_and_missing_fields(store_root, fixed_ids, fixed_clock):
+    store = _new(store_root, ids=fixed_ids, clock=fixed_clock)
+
+    # `at` is the record's updated_at when present.
+    stamped = _seeded_through_sealed(store)
+    _ok("commit", store.commit, stamped,
+        {**_record(), "status": "sealed", "updated_at": "2025-06-30T08:15:00+00:00"},
+        _last_commit("late_handle", "sealed", "sealed", actor="core"))
+    _reconcile(store, stamped)
+    got = _ok("read_events", store.read_events, stamped)
+    assert got[2]["at"] == "2025-06-30T08:15:00+00:00", (
+        f"rebuilt event must take the record's updated_at, got {got[2].get('at')!r} (FR-012)"
+    )
+
+    # Otherwise `at` is the injected clock's value, as ISO 8601.
+    unstamped = _seeded_through_sealed(store)
+    _ok("commit", store.commit, unstamped, {**_record(), "status": "sealed"},
+        _last_commit("late_handle", "sealed", "sealed", actor="core"))
+    _reconcile(store, unstamped)
+    got = _ok("read_events", store.read_events, unstamped)
+    assert got[2]["at"] == fixed_clock().isoformat() == "2026-01-01T12:00:00+00:00", (
+        f"rebuilt event must take the injected clock's time, got {got[2].get('at')!r} (FR-012)"
+    )
+
+    # A missing event with no last_commit is MISSING_FIELD and appends nothing.
+    no_last = _ok("create_order", store.create_order, _record())
+    path = _events_path(store_root, no_last)
+    before = path.read_bytes() if path.exists() else None
+    _refused("reconcile without last_commit", ReasonCode.MISSING_FIELD, store.reconcile, no_last)
+    assert (path.read_bytes() if path.exists() else None) == before, (
+        "a refused reconcile must append nothing (FR-012)"
+    )
+
+    # A dispatched last_commit with no approval is MISSING_FIELD and appends nothing.
+    no_approval = _seeded_through_sealed(store)
+    _ok("commit", store.commit, no_approval, {**_record(), "status": "launching"},
+        _last_commit("dispatched", "sealed", "launching"))
+    raw = _events_path(store_root, no_approval).read_bytes()
+    _refused("reconcile of dispatched without approval", ReasonCode.MISSING_FIELD,
+             store.reconcile, no_approval)
+    assert _events_path(store_root, no_approval).read_bytes() == raw, (
+        "a refused reconcile must append nothing (FR-012)"
+    )

@@ -203,7 +203,7 @@ at the chosen point (research R10).
       tests/unit/test_store.py::test_reconcile_noop_and_reads_never_write (FR-012)
 - [x] T047 [GREEN] Implement: version comparison and write-free read functions —
       src/software_factory/store.py (FR-012) (pairs: T046)
-- [ ] T168 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_store.py::test_reconcile_timestamp_and_missing_fields: with a Store built on the fixed_clock fixture, a recovered event takes at from the record updated_at when present and from the injected clock otherwise; reconcile on an order whose record lacks last_commit, or a dispatched last_commit with no approval, raises MISSING_FIELD and appends nothing (FR-012) (from: T045)
+- [x] T168 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_store.py::test_reconcile_timestamp_and_missing_fields: with a Store built on the fixed_clock fixture, a recovered event takes at from the record updated_at when present and from the injected clock otherwise; reconcile on an order whose record lacks last_commit, or a dispatched last_commit with no approval, raises MISSING_FIELD and appends nothing (FR-012) (from: T045)
 
 ## PR 3: Create and seal
 
