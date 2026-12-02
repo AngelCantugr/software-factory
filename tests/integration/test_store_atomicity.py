@@ -152,3 +152,71 @@ def test_commit_writes_version_and_last_commit(store_root, fixed_ids):
         f"crash after replace must keep the new last_commit {next_last!r}, got {after!r}"
     )
     assert after.get("status") == "approved", "crash after replace must keep the new status"
+
+
+def test_nested_lock_and_commit_contract(store_root, fixed_ids):
+    """FR-014: lock() is re-entrant per thread, exclusive across threads; commit's contract."""
+    from software_factory.errors import FactoryError, ReasonCode
+
+    store = _store(store_root, ids=fixed_ids)
+    old = {"repo": "repo-a", "status": "draft", "version": 1}
+    order_id = store.create_order(old)
+
+    # (a) holding lock() while calling append_event and commit on the same order must not hang.
+    outcome = {}
+
+    def nested():
+        try:
+            with store.lock(order_id):
+                store.append_event(order_id, {"type": "refused"})
+                outcome["written"] = store.commit(order_id, {**old, "status": "sealed"}, LAST_COMMIT)
+        except Exception as exc:  # noqa: BLE001 - surfaced by the assertion below
+            outcome["error"] = repr(exc)
+
+    worker = threading.Thread(target=nested, daemon=True)
+    worker.start()
+    worker.join(10)
+    assert not worker.is_alive(), "append_event/commit under a held lock() must re-enter, not hang"
+    assert "error" not in outcome, f"nested lock/append/commit raised {outcome.get('error')}"
+
+    # (c) commit returns the written record with the bumped version and last_commit.
+    written = outcome["written"]
+    assert written["version"] == 2, f"commit must return version 2, got {written!r}"
+    assert written["last_commit"] == LAST_COMMIT, f"commit must return last_commit, got {written!r}"
+    assert written["status"] == "sealed", f"commit must return the given fields, got {written!r}"
+    assert store.read_order(order_id) == written, "returned record must equal what was stored"
+
+    # (b) a second thread's lock() on the same order waits until the holder releases.
+    a_holding = threading.Event()
+    a_release = threading.Event()
+    b_acquired = threading.Event()
+
+    def holder():
+        with store.lock(order_id):
+            a_holding.set()
+            a_release.wait(10)
+
+    def waiter():
+        with store.lock(order_id):
+            b_acquired.set()
+
+    thread_a = threading.Thread(target=holder, daemon=True)
+    thread_b = threading.Thread(target=waiter, daemon=True)
+    thread_a.start()
+    assert a_holding.wait(10), "thread A must acquire the lock"
+    thread_b.start()
+    assert not b_acquired.wait(0.3), "thread B must not acquire the lock while A holds it"
+    a_release.set()
+    assert b_acquired.wait(10), "thread B must acquire the lock once A releases it"
+    thread_a.join(10)
+    thread_b.join(10)
+    assert not thread_a.is_alive() and not thread_b.is_alive(), "both lock threads must finish"
+
+    # (d) commit on a well-formed but missing order id is ORDER_NOT_FOUND.
+    missing = "ord_" + "0" * 16
+    try:
+        store.commit(missing, old, LAST_COMMIT)
+    except FactoryError as exc:
+        assert exc.code == ReasonCode.ORDER_NOT_FOUND, f"expected ORDER_NOT_FOUND, got {exc.code}"
+    else:
+        raise AssertionError("commit on a missing order must raise FactoryError")

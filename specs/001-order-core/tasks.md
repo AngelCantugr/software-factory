@@ -187,7 +187,7 @@ at the chosen point (research R10).
       FR-014, SC-005)
 - [x] T043 [GREEN] Implement: version increment and last_commit inside the commit replace —
       src/software_factory/store.py (FR-012, FR-014, SC-005) (pairs: T042)
-- [ ] T167 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/integration/test_store_atomicity.py::test_nested_lock_and_commit_contract: in one thread, lock() held while calling append_event and commit on the same order does not deadlock, while a second thread trying lock() on that order blocks until the first releases; commit returns the written record (version and last_commit); and commit on a missing order raises ORDER_NOT_FOUND (FR-014) (from: T039)
+- [x] T167 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/integration/test_store_atomicity.py::test_nested_lock_and_commit_contract: in one thread, lock() held while calling append_event and commit on the same order does not deadlock, while a second thread trying lock() on that order blocks until the first releases; commit returns the written record (version and last_commit); and commit on a missing order raises ORDER_NOT_FOUND (FR-014) (from: T039)
 
 ### Reconcile
 
