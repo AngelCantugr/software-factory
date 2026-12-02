@@ -51,15 +51,15 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
 
 ### Lifecycle table
 
-- [ ] T004 [RED] Write failing test: every allowed (from, to) pair in the FR-011 table is accepted
+- [x] T004 [RED] Write failing test: every allowed (from, to) pair in the FR-011 table is accepted
       by `transition()` and returns the new status —
       tests/unit/test_lifecycle_transitions.py::test_allowed_pairs_accepted (FR-011)
-- [ ] T005 [GREEN] Implement: the transition table as data and `transition()` for allowed pairs —
+- [x] T005 [GREEN] Implement: the transition table as data and `transition()` for allowed pairs —
       src/software_factory/lifecycle.py (FR-011) (pairs: T004)
-- [ ] T006 [RED] Write failing test: pairs outside the table (draft->running, draft->cancelled,
+- [x] T006 [RED] Write failing test: pairs outside the table (draft->running, draft->cancelled,
       launching->cancelled, failed->landed, cancelled->landed) raise INVALID_TRANSITION —
       tests/unit/test_lifecycle_transitions.py::test_disallowed_pairs_refused (FR-011)
-- [ ] T007 [GREEN] Implement: refuse every pair not in the table with INVALID_TRANSITION —
+- [x] T007 [GREEN] Implement: refuse every pair not in the table with INVALID_TRANSITION —
       src/software_factory/lifecycle.py (FR-011) (pairs: T006)
 
 ### Actor rules
