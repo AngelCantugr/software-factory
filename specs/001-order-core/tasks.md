@@ -73,10 +73,10 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
 
 ### Lifecycle documentation
 
-- [ ] T010 [RED] Write failing test: the Markdown rendered from the transition table equals the
+- [x] T010 [RED] Write failing test: the Markdown rendered from the transition table equals the
       block between the generated markers in docs/lifecycle.md —
       tests/contract/test_lifecycle_doc.py::test_doc_matches_table (SC-006)
-- [ ] T011 [GREEN] Implement: `render_markdown()` and docs/lifecycle.md with generated-block markers
+- [x] T011 [GREEN] Implement: `render_markdown()` and docs/lifecycle.md with generated-block markers
       — src/software_factory/lifecycle.py, docs/lifecycle.md (SC-006) (pairs: T010)
 
 ### Entry-point guard

@@ -45,3 +45,12 @@ def transition(current: str, target: str) -> str:
     if target not in TRANSITIONS.get(current, frozenset()):
         raise FactoryError(ReasonCode.INVALID_TRANSITION)
     return target
+
+
+def render_markdown() -> str:
+    """Render ``TRANSITIONS`` as a Markdown table, one row per source status."""
+    lines = ["| From | To |", "| --- | --- |"]
+    for source, targets in TRANSITIONS.items():
+        rendered = ", ".join(sorted(targets)) if targets else "(terminal)"
+        lines.append(f"| {source} | {rendered} |")
+    return "\n".join(lines)
