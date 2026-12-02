@@ -282,55 +282,24 @@ class _Interrupted(Exception):
     """A simulated crash that is not a FactoryError."""
 
 
-@pytest.mark.parametrize("failing_step", ["_insert_event"])
-def test_create_order_interrupted_is_recoverable(
-    core_factory, store_root, monkeypatch, failing_step
-):
+def test_create_order_interrupted_leaves_nothing(core_factory, store_root, monkeypatch):
     core = core_factory()
 
     def boom(*args, **kwargs):
-        raise _Interrupted(failing_step)
+        raise _Interrupted("_insert_event")
 
-    # FR-014: a store update interrupted part-way must not leave a state recovery cannot finish
+    # FR-014: a create interrupted part-way is all-or-nothing: no order and no event is visible
     with monkeypatch.context() as patch:
-        patch.setattr(Store, failing_step, boom)
+        patch.setattr(Store, "_insert_event", boom)
         with pytest.raises(_Interrupted):
             core.create_order("operator", dict(FIELDS))
 
-    order_dirs = (
-        [p.name for p in store_root.iterdir() if p.name.startswith("ord_")]
-        if store_root.exists()
-        else []
-    )
-    assert len(order_dirs) <= 1, f"at most one order directory expected, got {order_dirs}"
-    if not order_dirs:
-        return  # all-or-nothing: nothing half-built is visible, which is recoverable
-
-    order_id = order_dirs[0]
-    store = Store(store_root)
-    try:
-        store.reconcile(order_id)
-    except Exception as exc:  # noqa: BLE001
-        pytest.fail(
-            f"reconcile must finish an order whose create_order was interrupted at "
-            f"{failing_step} (FR-014, FR-012), got {exc!r}"
-        )
-
-    # FR-012 / FR-020: exactly one created event, actor is the caller's, status draft
-    events = store.read_events(order_id)
-    assert len(events) == 1, (
-        f"after recovery exactly one event is expected (FR-012), got {events!r}"
-    )
-    assert events[0]["type"] == "created"
-    assert events[0]["actor"] == "operator", "created event actor must be the caller's"
-    assert events[0]["to_status"] == "draft"
-
-    # FR-014: the recovered record is complete
-    order = store.read_order(order_id)
-    assert order.get("order_id") == order_id, (
-        "recovered order must carry an order_id equal to its directory name"
-    )
-    assert order.get("last_commit"), "recovered order must carry a last_commit"
+    assert Store(store_root).list_order_ids() == [], "an interrupted create leaves no order"
+    order_id = core.create_order("operator", dict(FIELDS))
+    events = Store(store_root).read_events(order_id)
+    assert [(e["type"], e["actor"], e["to_status"]) for e in events] == [
+        ("created", "operator", "draft")
+    ], "a later create yields exactly one created event"
 
 
 def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed_clock):

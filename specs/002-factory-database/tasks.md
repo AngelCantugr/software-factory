@@ -581,28 +581,28 @@ through-the-core parts of SC-001, SC-002, SC-004, SC-005 and SC-007.
 
 Delete what the switch-over left unreferenced. Depends on PR 4. Owns FR-015.
 
-- [ ] T155 [SKIP-TDD: deletes tests of the removed file layout, FR-014 class a] Delete the tests
+- [x] T155 [SKIP-TDD: deletes tests of the removed file layout, FR-014 class a] Delete the tests
       that assert the file layout itself (ord_ folders, order.lock, symlinked directory walks,
       torn lines), re-map each affected 001 criterion in the coverage map to its SqliteStore test,
       and keep every property covered — tests/unit/test_store.py,
       tests/integration/test_store_atomicity.py, tests/contract/test_sc_coverage.py (FR-014,
       FR-015, SC-005)
-- [ ] T156 [RED] Write failing test: the file-store module, reconcile, last_commit, the recovered
+- [x] T156 [RED] Write failing test: the file-store module, reconcile, last_commit, the recovered
       event field and the PR 1 shims are gone: no module in src or in tests other than this file
       imports software_factory.store or names them —
       tests/contract/test_store_seam.py::test_file_store_and_recovery_code_removed (FR-003,
       FR-015)
-- [ ] T157 [GREEN] Implement: the file-store module, reconcile, last_commit, the recovered event
+- [x] T157 [GREEN] Implement: the file-store module, reconcile, last_commit, the recovered event
       field and the PR 1 shims are gone: no module in src or in tests other than this file imports
       software_factory.store or names them — src/software_factory/store.py,
       src/software_factory/core.py (FR-003, FR-015) (pairs: T156)
-- [ ] T158 [SKIP-TDD: documentation only, no product behavior] Add only a superseded note to the
+- [x] T158 [SKIP-TDD: documentation only, no product behavior] Add only a superseded note to the
       001 data-model.md (the reason-code list was edited in PR 2): its storage, order-record and
       event sections are replaced by specs/002-factory-database/data-model.md; state in 002's
       data-model.md that the file store is gone — specs/001-order-core/data-model.md,
       specs/002-factory-database/data-model.md (FR-015)
-- [ ] T159 [VERIFY: check] the whole suite passes with no skips (FR-014, FR-015, SC-005)
+- [x] T159 [VERIFY: check] the whole suite passes with no skips (FR-014, FR-015, SC-005)
       check: `uv run pytest -q`
-- [ ] T160 [VERIFY: check] the quickstart suite command passes (SC-001, SC-002, SC-003, SC-004,
+- [x] T160 [VERIFY: check] the quickstart suite command passes (SC-001, SC-002, SC-003, SC-004,
       SC-005, SC-006, SC-007, SC-008)
       check: `uv run pytest -q tests/unit tests/integration tests/contract`

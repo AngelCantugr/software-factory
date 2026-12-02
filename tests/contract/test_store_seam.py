@@ -165,3 +165,27 @@ def test_remaining_operations_use_public_store_operations(guarded, stub_runner, 
     assert unknown.value.code == "LAUNCH_OUTCOME_UNKNOWN"
     assert "clear_marker" in {name for name, _, _ in guard.calls}
     assert store.read_order(failing_id)["launch_attempt"] is None
+
+
+def test_file_store_and_recovery_code_removed():
+    # FR-003, FR-015: the file store, reconcile, last_commit and the recovered event are gone.
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    assert not (root / "src" / "software_factory" / "store.py").exists()
+    forbidden_in_src = ("reconcile", "last_commit", "recovered", "write_request", "order.lock")
+    for path in (root / "src").rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for word in forbidden_in_src:
+            assert word not in text, f"{path.name} still names {word!r}"
+        assert "software_factory.store" not in text and "import store" not in text, path.name
+    me = Path(__file__).resolve()
+    for path in (root / "tests").rglob("*.py"):
+        if path == me:
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert "software_factory.store " not in text and "software_factory.store\n" not in text, (
+            f"{path.name} imports the removed file store"
+        )
+        assert "from software_factory.store import" not in text, path.name
+        assert ".reconcile(" not in text and "last_commit" not in text, path.name

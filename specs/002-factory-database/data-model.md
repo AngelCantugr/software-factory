@@ -6,6 +6,10 @@ store enforces. `last_commit` and the event field `recovered` no longer exist (F
 
 Header: `application_id` = factory constant, `user_version` = schema version (1).
 
+> The file store (`store.py`, `order.json`, `events.jsonl`, `request.json`, `order.lock`,
+> `reconcile`, `last_commit` and the `recovered` event field) is removed; `factory.db` is the only
+> store.
+
 ## Tables
 
 | Table | Key | Columns | Enforced by the store |
