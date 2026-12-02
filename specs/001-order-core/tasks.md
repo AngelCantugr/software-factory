@@ -642,9 +642,9 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 - [x] T201 [GREEN] Implement: reconcile under the order lock before another draft commit — src/software_factory/core.py (FR-012) (from: T066) (pairs: T200)
 - [x] T202 [RED] Write failing test: a launch marker whose pid is alive but whose recorded process start time differs from that process is treated as a dead launch by resolve, so a reused pid is not mistaken for the launcher — tests/integration/test_resolve.py::test_reused_pid_marker_is_not_alive (FR-021) (from: T127)
 - [x] T203 [GREEN] Implement: record the launching process start time in the marker and compare it when checking the process — src/software_factory/core.py (FR-021) (from: T128) (pairs: T202)
-- [ ] T204 [RED] Write failing test: cancelling a draft that has an unlogged update commit raises INVALID_TRANSITION and appends no event, including the recovered one — tests/unit/test_order_book.py::test_refused_cancel_appends_no_recovered_event (FR-017) (from: T153)
-- [ ] T205 [GREEN] Implement: validate the cancel transition from the current status under the lock before reconciling — src/software_factory/core.py (FR-017) (from: T154) (pairs: T204)
-- [ ] T206 [SKIP-TDD: test-only regression guard for a crash reported on mixed key types, no new behavior] Write a test-only regression guard: a draft field dict that mixes integer and string keys is refused with INVALID_FIELD instead of crashing — tests/unit/test_create.py::test_draft_refuses_mixed_key_types (FR-001) (from: T198)
+- [x] T204 [RED] Write failing test: cancelling a draft that has an unlogged update commit raises INVALID_TRANSITION and appends no event, including the recovered one — tests/unit/test_order_book.py::test_refused_cancel_appends_no_recovered_event (FR-017) (from: T153)
+- [x] T205 [GREEN] Implement: validate the cancel transition from the current status under the lock before reconciling — src/software_factory/core.py (FR-017) (from: T154) (pairs: T204)
+- [x] T206 [SKIP-TDD: test-only regression guard for a crash reported on mixed key types, no new behavior] Write a test-only regression guard: a draft field dict that mixes integer and string keys is refused with INVALID_FIELD instead of crashing — tests/unit/test_create.py::test_draft_refuses_mixed_key_types (FR-001) (from: T198)
 - [x] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
       test (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
       check: `uv run pytest -q`

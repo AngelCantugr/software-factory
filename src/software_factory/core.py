@@ -355,6 +355,10 @@ class OrderCore:
         check_actor("cancel_order", actor)
         self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
         with self._store.lock(order_id):
+            order = self._store.read_order(order_id)
+            # Validate against the on-disk status first (reconcile only appends a missing event
+            # and never changes status), so a refusal writes nothing, not even a recovered event.
+            transition(order["status"], "cancelled")
             self._store.reconcile(order_id)
             order = self._store.read_order(order_id)
             status = transition(order["status"], "cancelled")

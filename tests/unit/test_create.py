@@ -462,3 +462,27 @@ def test_update_draft_recovers_missing_event_first(core_factory, store_root, mon
     assert events[1].get("recovered") is True, "the rebuilt event is flagged recovered"
     draft = store.read_order(order_id)["draft"]
     assert (draft["intent"], draft["brief"]) == ("operator change", "later brief")
+
+
+# --- Mixed integer and string keys must be refused, not crash (FR-001) ------------------------
+
+def test_draft_refuses_mixed_key_types(core_factory, store_root):
+    bad = {"launch_description": {"model": "model-x", "args": {1: "x", "a": "y"}}}
+    core = core_factory()
+
+    # FR-001: a dict mixing int and string keys is INVALID_FIELD (not a sort/compare crash)
+    before = snapshot(store_root)
+    err = refusal(core.create_order, "model", {**FIELDS, **bad}, expect=ReasonCode.INVALID_FIELD)
+    assert err.code is ReasonCode.INVALID_FIELD, (
+        f"create_order with mixed int/string keys must be INVALID_FIELD, got {err.code}"
+    )
+    assert snapshot(store_root) == before, "a refused create must write nothing"
+
+    order_id = create(core)
+    before = snapshot(store_root)
+    err = refusal(core.update_draft, "model", order_id, bad)
+    assert err.code is ReasonCode.INVALID_FIELD, (
+        f"update_draft with mixed int/string keys must be INVALID_FIELD, got {err.code}"
+    )
+    assert snapshot(store_root) == before, "a refused update must write nothing"
+    assert Store(store_root).read_order(order_id)["draft"] == FIELDS
