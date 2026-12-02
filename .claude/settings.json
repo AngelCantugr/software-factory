@@ -1,5 +1,43 @@
 {
+  "permissions": {
+    "allow": [
+      "Read(.spec-kit-dev/**)",
+      "Write(.spec-kit-dev/**)",
+      "Edit(.spec-kit-dev/**)",
+      "Read(specs/**)",
+      "Write(specs/**)",
+      "Edit(specs/**)",
+      "Read(src/**)",
+      "Write(src/**)",
+      "Edit(src/**)",
+      "Read(tests/**)",
+      "Write(tests/**)",
+      "Edit(tests/**)",
+      "Bash(uv run pytest:*)",
+      "Bash(python3 /root/.claude/plugins/synced/*/spec-kit-dev*/scripts/*:*)",
+      "Bash(git -C /home/user/software-factory:*)"
+    ]
+  },
   "enabledPlugins": {
-    "autoresearch@autoresearch": false
+    "spec-kit-dev@angel-personal-claude-marketplace": true,
+    "pr-workflow@angel-personal-claude-marketplace": false,
+    "wealth-compass@angel-personal-claude-marketplace": false,
+    "prompt-craft@angel-personal-claude-marketplace": false,
+    "hindsight-memory@angel-personal-claude-marketplace": false,
+    "change-desk@angel-personal-claude-marketplace": false,
+    "engineering-core@angel-personal-claude-marketplace": false,
+    "github-project-management@angel-personal-claude-marketplace": false,
+    "lineage@angel-personal-claude-marketplace": false,
+    "memory-craft@angel-personal-claude-marketplace": false,
+    "product-ownership@angel-personal-claude-marketplace": false,
+    "rubberduck@angel-personal-claude-marketplace": false,
+    "testing-toolkit@angel-personal-claude-marketplace": false,
+    "autoresearch@autoresearch": false,
+    "codex@codex-plugin-cc": false,
+    "cowork-plugin-management@knowledge-work-plugins": false,
+    "code-simplifier@anthropic-plugin-directory": false,
+    "superpowers@anthropic-plugin-directory": false,
+    "feature-dev@anthropic-plugin-directory": false,
+    "pr-review-toolkit@anthropic-plugin-directory": false
   }
 }
