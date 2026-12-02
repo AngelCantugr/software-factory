@@ -13,6 +13,7 @@ import re
 import secrets
 import stat
 import threading
+from datetime import datetime, timezone
 from contextlib import contextmanager
 
 from software_factory.errors import FactoryError, ReasonCode
@@ -31,6 +32,15 @@ def _default_ids() -> str:
     return secrets.token_hex(8)
 
 
+def _utc_now() -> datetime:
+    """The module's only wall-clock read; injectable via ``Store(clock=...)``."""
+    return datetime.now(timezone.utc)
+
+
+def _missing(field: str) -> FactoryError:
+    return FactoryError(ReasonCode.MISSING_FIELD, field=field)
+
+
 def _unsafe() -> FactoryError:
     return FactoryError(ReasonCode.UNSAFE_STORE_PATH)
 
@@ -45,8 +55,9 @@ def _is_symlink_error(exc: OSError) -> bool:
 
 
 class Store:
-    def __init__(self, store_root, *, ids=None):
+    def __init__(self, store_root, *, ids=None, clock=None):
         self._ids = ids if ids is not None else _default_ids
+        self._clock = clock if clock is not None else _utc_now
         self._root_path = os.fspath(store_root)
         self._root_fd = self._open_root(self._root_path)
 
@@ -324,3 +335,39 @@ class Store:
                 return self._complete_events(self._read_all(fd))[0]
             finally:
                 os.close(fd)
+
+    def reconcile(self, order_id):
+        """Append the one event a crash between commit and append left missing (research R4).
+
+        Runs under the (re-entrant) order lock. If order.json's version is ahead of the last
+        complete event's version, appends one event rebuilt from ``last_commit`` with
+        ``recovered=True``; otherwise appends nothing. ``at`` is the record's ``updated_at``
+        when present, else the injected clock (a datetime, formatted as ISO 8601). A missing
+        ``last_commit`` (or ``approval`` on a dispatched event) is ``MISSING_FIELD``.
+        """
+        with self.lock(order_id):
+            order = self.read_order(order_id)
+            events = self.read_events(order_id)
+            if events and events[-1]["version"] >= order["version"]:
+                return
+            last = order.get("last_commit")
+            if not isinstance(last, dict):
+                raise _missing("last_commit")
+            at = order.get("updated_at") or self._clock().isoformat()
+            event = {
+                "type": last["type"],
+                "actor": last["actor"],
+                "reason": last["reason"],
+                "from_status": last["from_status"],
+                "to_status": last["to_status"],
+                "version": order["version"],
+                "recovered": True,
+                "at": at,
+            }
+            if last["type"] == "dispatched":
+                approval = order.get("approval")
+                if not isinstance(approval, dict):
+                    raise _missing("approval")
+                event["request_hash"] = approval["request_hash"]
+                event["approval_source"] = approval["source"]
+            self.append_event(order_id, event)
