@@ -213,6 +213,14 @@ class Store:
                 os.close(dir_fd)
         return sorted(result)
 
+    def lock(self, order_id):
+        """Per-order exclusive lock (context manager). Not implemented yet (T039)."""
+        raise NotImplementedError
+
+    def commit(self, order_id, record, last_commit):
+        """Atomically replace order.json, bumping version. Not implemented yet (T041/T043)."""
+        raise NotImplementedError
+
     @staticmethod
     def _read_all(fd: int) -> bytes:
         chunks = []
