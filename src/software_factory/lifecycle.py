@@ -17,6 +17,29 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 }
 
 
+ACTORS: frozenset[str] = frozenset({"model", "operator", "core"})
+
+# One row per operation: the actors allowed to perform it (FR-020).
+ALLOWED_ACTORS: dict[str, frozenset[str]] = {
+    "create_order": frozenset({"model", "operator"}),
+    "update_draft": frozenset({"model", "operator"}),
+    "seal_order": frozenset({"model", "operator"}),
+    "cancel_order": frozenset({"model", "operator"}),
+    "dispatch": frozenset({"operator"}),
+    "resolve": frozenset({"core"}),
+    "get_order": ACTORS,
+    "get_events": ACTORS,
+    "list_orders": ACTORS,
+}
+
+
+def check_actor(operation: str, actor: object) -> None:
+    """Refuse with INVALID_ACTOR unless ``actor`` may perform ``operation``."""
+    allowed = ALLOWED_ACTORS.get(operation, frozenset())
+    if not isinstance(actor, str) or actor not in allowed:
+        raise FactoryError(ReasonCode.INVALID_ACTOR)
+
+
 def transition(current: str, target: str) -> str:
     """Return ``target`` if ``current -> target`` is in the table, else refuse."""
     if target not in TRANSITIONS.get(current, frozenset()):
