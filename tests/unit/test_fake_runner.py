@@ -95,3 +95,12 @@ def test_fake_logs_durably_and_switches_work(tmp_path):
         ("order-x", "launch")
     ]
     assert FakeRunner(exit_log).launch_count("order-x") == 1
+
+
+def test_counts_are_zero_before_any_call(tmp_path):
+    log = tmp_path / "none.jsonl"
+    fake = FakeRunner(log)
+
+    assert fake.launch_count("x") == 0
+    assert fake.lookup_count("x") == 0
+    assert not log.exists()

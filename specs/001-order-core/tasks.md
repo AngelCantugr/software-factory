@@ -355,7 +355,7 @@ from PR 2. Owns FR-005 to FR-010, FR-015, FR-019, FR-021, SC-001, SC-002 and SC-
       tests/unit/test_fake_runner.py::test_fake_logs_durably_and_switches_work (FR-008, SC-002)
 - [x] T086 [GREEN] Implement: the fake runner with a durable call log and failure switches —
       tests/fakes/runner.py (FR-008, SC-002) (pairs: T085)
-- [ ] T182 [SKIP-TDD: test-only regression guard for a mutation gap reported on the fake runner, no new behavior] Write a test-only regression guard: asking a fake runner for a launch or lookup count before any call has created its log file returns 0 — tests/unit/test_fake_runner.py::test_counts_are_zero_before_any_call (FR-008, SC-002) (from: T086)
+- [x] T182 [SKIP-TDD: test-only regression guard for a mutation gap reported on the fake runner, no new behavior] Write a test-only regression guard: asking a fake runner for a launch or lookup count before any call has created its log file returns 0 — tests/unit/test_fake_runner.py::test_counts_are_zero_before_any_call (FR-008, SC-002) (from: T086)
 
 ### Dispatch refusal order
 
