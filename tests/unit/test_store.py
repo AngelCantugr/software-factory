@@ -383,3 +383,192 @@ def test_append_truncates_torn_line(store_root, fixed_ids):
     assert [(e["seq"], e["type"]) for e in parsed] == [(1, "created"), (2, "sealed")], (
         f"log must be the complete event, then the new one, got {parsed!r} (FR-012)"
     )
+
+
+# -- reconcile (FR-012, SC-005; research R4) ----------------------------------------------------
+#
+#   Store.commit(order_id, record, last_commit) -> dict   replaces order.json, version+1
+#   Store.reconcile(order_id)                             appends the one event a crash between
+#                                                         commit and append left missing
+
+
+def _reconcile(store, order_id):
+    # getattr inside the lambda so a missing method surfaces as a message-bearing assertion.
+    return _ok("reconcile", lambda: getattr(store, "reconcile")(order_id))
+
+
+def _last_commit(type_, from_status, to_status, actor="operator", reason=None):
+    return {
+        "type": type_,
+        "actor": actor,
+        "reason": reason,
+        "from_status": from_status,
+        "to_status": to_status,
+    }
+
+
+def _seeded_through_sealed(store):
+    """created (v1) and sealed (v2) both committed and logged; returns the order id."""
+    order_id = _ok("create_order", store.create_order, _record())
+    _ok("append_event", store.append_event, order_id, _event("created", 1))
+    sealed = _last_commit("sealed", "draft", "sealed")
+    _ok("commit sealed", store.commit, order_id, {**_record(), "status": "sealed"}, sealed)
+    _ok("append_event", store.append_event, order_id,
+        _event("sealed", 2, from_status="draft", to_status="sealed"))
+    return order_id
+
+
+def _crash_after_dispatch_commit(store, order_id):
+    """Commit the dispatch (v3) and 'crash' before its event is appended."""
+    approval = {
+        "source": "operator_signal",
+        "request_hash": "sha256:" + "ab" * 32,
+        "at": "2026-01-01T12:05:00+00:00",
+    }
+    record = {**_record(), "status": "launching", "approval": approval}
+    last = _last_commit("dispatched", "sealed", "launching")
+    _ok("commit dispatched", store.commit, order_id, record, last)
+    return approval, last
+
+
+def test_reconcile_rebuilds_missing_event_from_last_commit(store_root, fixed_ids):
+    store = _new(store_root, ids=fixed_ids)
+    order_id = _seeded_through_sealed(store)
+    approval, last = _crash_after_dispatch_commit(store, order_id)
+
+    stored_order = _ok("read_order", store.read_order, order_id)
+    assert stored_order["version"] == 3, "test setup: three commits make order.json version 3"
+    before = _events_path(store_root, order_id).read_bytes()
+    assert len(_ok("read_events", store.read_events, order_id)) == 2, "test setup: event 3 missing"
+
+    _reconcile(store, order_id)
+
+    events = _ok("read_events", store.read_events, order_id)
+    assert len(events) == 3, (
+        f"reconcile must append exactly one missing event (2 -> 3 events), got {len(events)} "
+        "(FR-012, SC-005)"
+    )
+    raw = _events_path(store_root, order_id).read_bytes()
+    assert raw.startswith(before), "earlier events must stay byte-for-byte intact (FR-012)"
+
+    rebuilt = events[2]
+    assert rebuilt["seq"] == 3, f"the rebuilt event takes the next seq 3, got {rebuilt.get('seq')!r}"
+    assert rebuilt["order_id"] == order_id, "rebuilt event must record the order id (FR-012)"
+    # Rebuilt exactly from order.json.last_commit (research R4, plan-mandated: "rebuilt exactly
+    # from `order.json.last_commit` (original type, actor and reason)"; FR-012 covers type, status
+    # change, actor and reason code).
+    assert rebuilt["type"] == "dispatched", (
+        f"rebuilt event must keep last_commit's original type, got {rebuilt.get('type')!r} (FR-012)"
+    )
+    assert rebuilt["actor"] == "operator", "rebuilt event must keep last_commit's actor (FR-012)"
+    assert rebuilt["reason"] is None, "rebuilt event must keep last_commit's reason (FR-012)"
+    assert rebuilt["from_status"] == "sealed" and rebuilt["to_status"] == "launching", (
+        f"rebuilt event must carry the old and new status, got "
+        f"{rebuilt.get('from_status')!r} -> {rebuilt.get('to_status')!r} (FR-012)"
+    )
+    # Plan-mandated (research R4): the event carries the version it belongs to, and is marked.
+    assert rebuilt["version"] == 3, (
+        f"rebuilt event must carry order.json's version 3, got {rebuilt.get('version')!r} (R4)"
+    )
+    assert rebuilt.get("recovered") is True, "a rebuilt event must have recovered == true (R4)"
+    assert isinstance(rebuilt.get("at"), str) and rebuilt["at"], (
+        "rebuilt event must carry a timestamp (FR-012)"
+    )
+    # Plan-mandated (research R4): a recovered dispatched event takes the SC-002 join fields.
+    assert rebuilt.get("request_hash") == approval["request_hash"], (
+        "recovered dispatched event must take request_hash from order.json.approval (R4)"
+    )
+    assert rebuilt.get("approval_source") == approval["source"], (
+        "recovered dispatched event must take approval_source from order.json.approval (R4)"
+    )
+    assert not any(e.get("recovered") for e in events[:2]), (
+        "events appended normally must not be marked recovered (R4)"
+    )
+    assert _ok("read_order", store.read_order, order_id) == stored_order, (
+        "reconcile must not alter order.json: the order stays in its committed state (SC-005)"
+    )
+
+    # Same recovery for a commit with no status change (original type kept, not hard-coded).
+    other = _seeded_through_sealed(store)
+    _ok("commit", store.commit, other, {**_record(), "status": "sealed"},
+        _last_commit("late_handle", "sealed", "sealed", actor="core", reason="LAUNCH_NOT_FOUND"))
+    _reconcile(store, other)
+    got = _ok("read_events", store.read_events, other)
+    assert [(e["type"], e["actor"], e["reason"]) for e in got[2:]] == [
+        ("late_handle", "core", "LAUNCH_NOT_FOUND")
+    ], f"reconcile must rebuild type, actor and reason from last_commit, got {got[2:]!r} (FR-012)"
+    assert got[2]["recovered"] is True and got[2]["version"] == 3
+
+
+def _snapshot(root):
+    """Every path under root with its type, size, mtime and bytes."""
+    snap = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            path = os.path.join(dirpath, name)
+            st = os.lstat(path)
+            data = open(path, "rb").read() if stat.S_ISREG(st.st_mode) else None
+            snap[path] = (stat.S_IFMT(st.st_mode), st.st_size, st.st_mtime_ns, data)
+    return snap
+
+
+def _age_everything(root):
+    for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+        for name in dirnames + filenames:
+            os.utime(os.path.join(dirpath, name), ns=(10**9, 10**9))
+        os.utime(dirpath, ns=(10**9, 10**9))
+
+
+def test_reconcile_noop_and_reads_never_write(store_root, fixed_ids):
+    store = _new(store_root, ids=fixed_ids)
+    synced = _seeded_through_sealed(store)  # version 2, last event version 2
+    missing = _seeded_through_sealed(store)
+    _crash_after_dispatch_commit(store, missing)  # version 3, last event version 2
+    # An event-only refusal carries the current version, so it is not a missing event either.
+    refused = _seeded_through_sealed(store)
+    _ok("append_event", store.append_event, refused,
+        _event("dispatch_refused", 2, from_status="sealed", to_status="sealed",
+               reason="HASH_MISMATCH"))
+
+    # Reads never write, even when an event is missing.
+    _age_everything(store_root)
+    before = _snapshot(store_root)
+    for order_id in (synced, missing, refused):
+        _ok("read_order", store.read_order, order_id)
+        _ok("read_events", store.read_events, order_id)
+    _ok("list_order_ids", store.list_order_ids)
+    after = _snapshot(store_root)
+    assert after == before, (
+        "read_order, read_events and list_order_ids must not create, modify or touch any file or "
+        f"directory, even with a missing event; differences: "
+        f"{sorted(set(after) ^ set(before)) or [p for p in before if before[p] != after.get(p)]} "
+        "(FR-012, research R4)"
+    )
+    assert len(_ok("read_events", store.read_events, missing)) == 2, (
+        "reading must not have repaired the missing event (FR-012, research R4)"
+    )
+
+    # Reconcile is a no-op when the last event's version equals order.json.version.
+    for order_id in (synced, refused):
+        path = _events_path(store_root, order_id)
+        raw = path.read_bytes()
+        order_before = _ok("read_order", store.read_order, order_id)
+        _reconcile(store, order_id)
+        assert path.read_bytes() == raw, (
+            f"reconcile must append nothing when the last event's version equals "
+            f"order.json.version, but the log of {order_id} changed (FR-012)"
+        )
+        assert _ok("read_order", store.read_order, order_id) == order_before, (
+            "a no-op reconcile must not change order.json (FR-012)"
+        )
+
+    # Reconcile heals once, then is a no-op: the missing event is never appended twice.
+    _reconcile(store, missing)
+    healed = _events_path(store_root, missing).read_bytes()
+    assert healed.count(b"\n") == 3, (
+        f"reconcile of a missing event must append exactly one line, got {healed!r} (FR-012)"
+    )
+    _reconcile(store, missing)
+    assert _events_path(store_root, missing).read_bytes() == healed, (
+        "a second reconcile must append nothing: one event per commit (FR-012)"
+    )
