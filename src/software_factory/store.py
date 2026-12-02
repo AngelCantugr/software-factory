@@ -1,15 +1,213 @@
-"""Per-order store: path safety, creation, enumeration (scaffold)."""
+"""Per-order store: path safety, creation, enumeration.
+
+Every filesystem operation after the root is opened goes through directory descriptors
+(``dir_fd``) opened with ``O_NOFOLLOW``, so there is no check-then-use window and any symlink is
+refused as ``UNSAFE_STORE_PATH`` (research R3).
+"""
+
+import errno
+import json
+import os
+import re
+import secrets
+import stat
+from contextlib import contextmanager
+
+from software_factory.errors import FactoryError, ReasonCode
+
+_ID_RE = re.compile(r"ord_[0-9a-f]{16}")
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+ORDER_FILE = "order.json"
+_MAX_CREATE_ATTEMPTS = 100
+
+
+def _default_ids() -> str:
+    return secrets.token_hex(8)
+
+
+def _unsafe() -> FactoryError:
+    return FactoryError(ReasonCode.UNSAFE_STORE_PATH)
+
+
+def _not_found() -> FactoryError:
+    return FactoryError(ReasonCode.ORDER_NOT_FOUND)
+
+
+def _is_symlink_error(exc: OSError) -> bool:
+    # Linux reports ELOOP for O_NOFOLLOW on a symlink; with O_DIRECTORY some kernels say ENOTDIR.
+    return exc.errno in (errno.ELOOP, errno.ENOTDIR)
 
 
 class Store:
     def __init__(self, store_root, *, ids=None):
-        raise NotImplementedError
+        self._ids = ids if ids is not None else _default_ids
+        self._root_path = os.fspath(store_root)
+        self._root_fd = self._open_root(self._root_path)
+
+    def __del__(self):
+        fd = getattr(self, "_root_fd", None)
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    # -- helpers reusable by later layers -------------------------------------------------
+
+    @staticmethod
+    def _open_root(path: str) -> int:
+        try:
+            os.mkdir(path, 0o700)
+            created = True
+        except FileExistsError:
+            created = False
+        except FileNotFoundError:
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+            os.mkdir(path, 0o700)
+            created = True
+        try:
+            fd = os.open(path, _DIR_FLAGS)
+        except OSError as exc:
+            if _is_symlink_error(exc):
+                raise _unsafe() from exc
+            raise
+        if created:
+            os.fchmod(fd, 0o700)  # independent of umask
+        return fd
+
+    @staticmethod
+    def _check_id(order_id) -> None:
+        if not isinstance(order_id, str) or _ID_RE.fullmatch(order_id) is None:
+            raise _not_found()
+
+    def _open_order_dir(self, order_id: str) -> int:
+        """Validate the id, then open the order directory through the root descriptor."""
+        self._check_id(order_id)
+        try:
+            return os.open(order_id, _DIR_FLAGS, dir_fd=self._root_fd)
+        except FileNotFoundError as exc:
+            raise _not_found() from exc
+        except OSError as exc:
+            if _is_symlink_error(exc):
+                raise _unsafe() from exc
+            raise
+
+    @contextmanager
+    def _order_dir(self, order_id: str):
+        fd = self._open_order_dir(order_id)
+        try:
+            yield fd
+        finally:
+            os.close(fd)
+
+    @staticmethod
+    def _open_in(dir_fd: int, name: str, flags: int, mode: int = 0o600) -> int:
+        """Open ``name`` inside ``dir_fd``, never following a symlink."""
+        try:
+            return os.open(name, flags | os.O_NOFOLLOW | os.O_CLOEXEC, mode, dir_fd=dir_fd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise _unsafe() from exc
+            raise
+
+    def _write_new_file(self, dir_fd: int, name: str, data: bytes) -> None:
+        fd = self._open_in(dir_fd, name, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        try:
+            os.fchmod(fd, 0o600)  # independent of umask
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view) :]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    # -- public API ---------------------------------------------------------------------
 
     def create_order(self, record):
-        raise NotImplementedError
+        data = json.dumps(record, sort_keys=True).encode()
+        for _ in range(_MAX_CREATE_ATTEMPTS):
+            order_id = f"ord_{self._ids()}"
+            self._check_id(order_id)
+            tmp_name = f".tmp-{secrets.token_hex(8)}"
+            os.mkdir(tmp_name, 0o700, dir_fd=self._root_fd)
+            try:
+                tmp_fd = os.open(tmp_name, _DIR_FLAGS, dir_fd=self._root_fd)
+                try:
+                    os.fchmod(tmp_fd, 0o700)
+                    self._write_new_file(tmp_fd, ORDER_FILE, data)
+                    os.fsync(tmp_fd)
+                finally:
+                    os.close(tmp_fd)
+                # Claim the final name exclusively (mkdir fails if anything exists there), then
+                # rename over the empty placeholder: never merges into an existing order.
+                try:
+                    os.mkdir(order_id, 0o700, dir_fd=self._root_fd)
+                except FileExistsError:
+                    self._remove_tmp(tmp_name)
+                    continue
+                try:
+                    os.rename(
+                        tmp_name, order_id, src_dir_fd=self._root_fd, dst_dir_fd=self._root_fd
+                    )
+                except BaseException:
+                    os.rmdir(order_id, dir_fd=self._root_fd)
+                    raise
+                os.fsync(self._root_fd)
+                return order_id
+            except BaseException:
+                self._remove_tmp(tmp_name)
+                raise
+        raise FactoryError(ReasonCode.UNSAFE_STORE_PATH)
+
+    def _remove_tmp(self, tmp_name: str) -> None:
+        try:
+            fd = os.open(tmp_name, _DIR_FLAGS, dir_fd=self._root_fd)
+        except OSError:
+            return
+        try:
+            for name in os.listdir(fd):
+                try:
+                    os.unlink(name, dir_fd=fd)
+                except OSError:
+                    pass
+        finally:
+            os.close(fd)
+        try:
+            os.rmdir(tmp_name, dir_fd=self._root_fd)
+        except OSError:
+            pass
 
     def read_order(self, order_id):
-        raise NotImplementedError
+        with self._order_dir(order_id) as dir_fd:
+            try:
+                fd = self._open_in(dir_fd, ORDER_FILE, os.O_RDONLY)
+            except FileNotFoundError as exc:
+                raise _not_found() from exc
+            with os.fdopen(fd, "rb") as fh:
+                return json.loads(fh.read())
 
     def list_order_ids(self):
-        raise NotImplementedError
+        result = []
+        for name in os.listdir(self._root_fd):
+            if _ID_RE.fullmatch(name) is None:
+                continue
+            try:
+                st = os.stat(name, dir_fd=self._root_fd, follow_symlinks=False)
+            except OSError:
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                continue
+            try:
+                dir_fd = os.open(name, _DIR_FLAGS, dir_fd=self._root_fd)
+            except OSError:
+                continue
+            try:
+                try:
+                    fst = os.stat(ORDER_FILE, dir_fd=dir_fd, follow_symlinks=False)
+                except OSError:
+                    continue
+                if stat.S_ISREG(fst.st_mode):
+                    result.append(name)
+            finally:
+                os.close(dir_fd)
+        return sorted(result)

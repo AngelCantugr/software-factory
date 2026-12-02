@@ -116,34 +116,34 @@ at the chosen point (research R10).
 
 ### Path safety and creation
 
-- [ ] T020 [RED] Write failing test: order ids not matching ^ord_[0-9a-f]{16}$ (including ../x and
+- [x] T020 [RED] Write failing test: order ids not matching ^ord_[0-9a-f]{16}$ (including ../x and
       absolute paths) raise ORDER_NOT_FOUND before any file is touched —
       tests/unit/test_store.py::test_invalid_order_id_is_not_found (FR-014)
-- [ ] T021 [GREEN] Implement: order id validation — src/software_factory/store.py (FR-014)
+- [x] T021 [GREEN] Implement: order id validation — src/software_factory/store.py (FR-014)
       (pairs: T020)
-- [ ] T022 [RED] Write failing test: a generated id is ord_ plus 16 lowercase hex characters from
+- [x] T022 [RED] Write failing test: a generated id is ord_ plus 16 lowercase hex characters from
       the injected id source — tests/unit/test_store.py::test_generated_id_format (FR-001)
-- [ ] T023 [GREEN] Implement: id generation through the injectable source —
+- [x] T023 [GREEN] Implement: id generation through the injectable source —
       src/software_factory/store.py (FR-001) (pairs: T022)
-- [ ] T024 [RED] Write failing test: a symlinked store root raises UNSAFE_STORE_PATH, and a new root
+- [x] T024 [RED] Write failing test: a symlinked store root raises UNSAFE_STORE_PATH, and a new root
       is created with mode 0700 —
       tests/unit/test_store.py::test_symlinked_root_refused_and_root_mode (FR-014)
-- [ ] T025 [GREEN] Implement: open the root with O_DIRECTORY|O_NOFOLLOW and create it 0700 —
+- [x] T025 [GREEN] Implement: open the root with O_DIRECTORY|O_NOFOLLOW and create it 0700 —
       src/software_factory/store.py (FR-014) (pairs: T024)
-- [ ] T026 [RED] Write failing test: an order is built in a .tmp-<random> directory and renamed into
+- [x] T026 [RED] Write failing test: an order is built in a .tmp-<random> directory and renamed into
       place, and an id collision retries with a new id instead of merging —
       tests/unit/test_store.py::test_create_renames_into_place_and_collision_retries (FR-014)
-- [ ] T027 [GREEN] Implement: temp-directory build, exclusive rename and collision retry —
+- [x] T027 [GREEN] Implement: temp-directory build, exclusive rename and collision retry —
       src/software_factory/store.py (FR-014) (pairs: T026)
-- [ ] T028 [RED] Write failing test: enumeration skips .tmp-* directories, directories without
+- [x] T028 [RED] Write failing test: enumeration skips .tmp-* directories, directories without
       order.json, symlinks and invalid ids —
       tests/unit/test_store.py::test_enumeration_skips_unsafe_entries (FR-013, FR-014)
-- [ ] T029 [GREEN] Implement: safe enumeration of order ids — src/software_factory/store.py (FR-013,
+- [x] T029 [GREEN] Implement: safe enumeration of order ids — src/software_factory/store.py (FR-013,
       FR-014) (pairs: T028)
-- [ ] T030 [RED] Write failing test: files are created mode 0600 and a symlinked order directory or
+- [x] T030 [RED] Write failing test: files are created mode 0600 and a symlinked order directory or
       file raises UNSAFE_STORE_PATH —
       tests/unit/test_store.py::test_files_owner_only_and_symlinks_refused (FR-014)
-- [ ] T031 [GREEN] Implement: directory-descriptor file opens with O_NOFOLLOW and 0600 modes —
+- [x] T031 [GREEN] Implement: directory-descriptor file opens with O_NOFOLLOW and 0600 modes —
       src/software_factory/store.py (FR-014) (pairs: T030)
 
 ### Events
