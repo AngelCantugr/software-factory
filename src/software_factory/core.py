@@ -332,7 +332,10 @@ class OrderCore:
                 raise FactoryError(ReasonCode.INVALID_TRANSITION)
             if self._launch_in_flight(order.get("launch_attempt")):
                 return self._record_inconclusive(order_id, order)
-            runner = self._runners[self._read_request(order_id)["runner_id"]]
+            request = self._read_request(order_id)
+            if self._hash_of(request) != request.get("request_hash"):
+                raise FactoryError(ReasonCode.HASH_MISMATCH)
+            runner = self._runners[request["runner_id"]]
         # No lock is held across the runner call (research R5).
         handle, failed = None, False
         try:
@@ -597,15 +600,18 @@ class OrderCore:
         if not isinstance(runner_id, str) or runner_id not in self._runners:
             raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
         sealed_hash = request.get("request_hash")
-        try:
-            recomputed = request_hash(request)
-        except (ValueError, TypeError) as exc:  # e.g. a NaN/Infinity a tamperer wrote in
-            raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
-        if recomputed != sealed_hash:
+        if self._hash_of(request) != sealed_hash:
             raise FactoryError(ReasonCode.HASH_MISMATCH)
         if not (isinstance(approval, dict) and approval.get("request_hash") == sealed_hash):
             raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
         return request
+
+    @staticmethod
+    def _hash_of(request):
+        try:
+            return request_hash(request)
+        except (ValueError, TypeError) as exc:  # e.g. a NaN/Infinity a tamperer wrote in
+            raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
 
     def _audit_refusal(self, order_id, order, code):
         """Append the one event-only `dispatch_refused` event; order.json is not touched."""

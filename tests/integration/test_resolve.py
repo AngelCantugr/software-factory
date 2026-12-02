@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -506,3 +507,21 @@ def test_reused_pid_marker_is_not_alive(store_root, runner, fixed_clock, fixed_i
     finally:
         child.kill()
         child.wait(timeout=TIMEOUT)
+
+
+def test_resolve_refuses_a_tampered_request(core, store, runner, fixed_clock):
+    # FR-021: resolve chooses the runner from request.json, so an edited request (hash no longer
+    # matching) must be refused, not trusted.
+    order_id = seed_launching(
+        core, store, {"pid": dead_pid(), "process_token": "tok-tamper", "started_at": NOW}
+    )
+    path = Path(store._root_path) / order_id / "request.json"
+    assert path.exists(), "precondition: request.json located"
+    path.write_text(path.read_text().replace('"intent": "Add a health endpoint"', '"intent": "x"'))
+    fixed_clock.advance(hours=1)
+
+    with pytest.raises(FactoryError) as caught:
+        core.resolve("core", order_id)
+
+    assert str(caught.value.code) == "HASH_MISMATCH"
+    assert runner.lookup_count(order_id) == 0, "no lookup on a tampered request"
