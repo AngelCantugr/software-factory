@@ -1,5 +1,10 @@
 # Data Model: Order Core
 
+> **Superseded in part by [002-factory-database](../002-factory-database/data-model.md).** The
+> storage layout, the order record (`order.json`) and the event log (`events.jsonl`) described
+> below are replaced by the SQLite tables there; the sealed fields, the hash rules and the
+> lifecycle still hold.
+
 Entities from the spec, with fields, validation and state rules. Field names are the ones used in
 the store files and in the sealed hash.
 
@@ -82,4 +87,6 @@ operation-to-allowed-actor table:
 `APPROVAL_REQUIRED`, `INVALID_TRANSITION`, `INVALID_FILTER`, `INVALID_ACTOR`,
 `UNSAFE_STORE_PATH`, `LAUNCH_NOT_FOUND`, `LAUNCH_OUTCOME_UNKNOWN`. One enumeration, used by
 errors, events and tests. `LAUNCH_OUTCOME_UNKNOWN` is a plan-level addition (the reason on
-`launch_outcome_unknown` events); recovery is a flag, not a reason code.
+`launch_outcome_unknown` events); recovery is a flag, not a reason code. `002-factory-database`
+adds `STORE_IMMUTABLE`, `STORE_BUSY`, `STORE_SCHEMA_UNSUPPORTED`, `STORE_CORRUPT` and
+`STORE_WRITE_FAILED`; no 001 code changes meaning.

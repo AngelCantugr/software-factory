@@ -1,16 +1,16 @@
 """The order core: draft creation and update (FR-001, FR-004, FR-009, FR-012, FR-020)."""
 
-import json
 import os
 import secrets
 import threading
+import time
 from datetime import UTC, datetime
 
-from software_factory.errors import FactoryError, ReasonCode
+from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
 from software_factory.hashing import check_sealed_values, request_hash
 from software_factory.lifecycle import TRANSITIONS, check_actor, transition
 from software_factory.secrets_scan import scan_secrets
-from software_factory.store import Store
+from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 
 # The FR-001 draft field names; anything else (an approval, a hash, a status) is INVALID_FIELD.
 DRAFT_FIELDS = frozenset(
@@ -134,6 +134,9 @@ def _pid_start(pid: int) -> int | None:
 
 
 _MAX_ID_ATTEMPTS = 8
+# A StoreConflict means the order moved since it was read: re-read and re-check, at most this many
+# conflicts in one operation before giving up (FR-007).
+_MAX_CONFLICTS = 5
 
 # The fixed fields reads return (FR-015); nothing approval-, hash- or runner-derived.
 _SUMMARY_FIELDS = ("order_id", "repo", "status", "created_at", "updated_at", "reason")
@@ -143,52 +146,73 @@ _LIST_FIELDS = ("order_id", "repo", "status", "updated_at")
 _LIVE_TOKENS: set[str] = set()
 
 
-class _IdCollision(Exception):
-    """The store wanted a second id for one create: the offered one is already taken."""
+def _event(type_, actor, from_status, to_status, at, *, reason=None, **extra):
+    """An event the store logs with its commit; the store adds the version, seq and order id."""
+    return {
+        "type": type_,
+        "actor": actor,
+        "reason": reason,
+        "from_status": from_status,
+        "to_status": to_status,
+        "at": at,
+        **extra,
+    }
 
 
 class OrderCore:
-    def __init__(self, store_root, runners, *, clock=None, ids=None, launch_grace=60):
+    def __init__(
+        self, store_root, runners, *, clock=None, ids=None, launch_grace=60, store_options=None
+    ):
         self._clock = clock if clock is not None else _utc_now
         self._runners = runners
         self._launch_grace = launch_grace
         self._ids = ids if ids is not None else (lambda: secrets.token_hex(8))
-        self._offered = threading.local()
-        self._offered.ids = []
-        self._store = Store(store_root, ids=self._offered_id, clock=self._clock)
+        options = dict(store_options or {})
+        self._wait_seconds = options.get("wait_seconds", DEFAULT_WAIT_SECONDS)
+        self._store = SqliteStore(store_root, clock=self._clock, **options)
+        self._retry_lock = threading.Lock()
+        self.conflict_retries = 0  # StoreConflicts retried so far; tests read it
 
-    def _offered_id(self):
-        pending = getattr(self._offered, "ids", [])
-        if not pending:
-            raise _IdCollision
-        return pending.pop()
+    def _retrying(self, operation):
+        """Run ``operation`` again, from its first read, each time the order moved under it.
+
+        Gives up with STORE_BUSY after five conflicts or once ``wait_seconds`` has passed; nothing
+        has been written by the attempts that lost (FR-007).
+        """
+        deadline = time.monotonic() + self._wait_seconds
+        conflicts = 0
+        while True:
+            try:
+                return operation()
+            except StoreConflict:
+                conflicts += 1
+                if conflicts >= _MAX_CONFLICTS or time.monotonic() >= deadline:
+                    raise FactoryError(ReasonCode.STORE_BUSY) from None
+                with self._retry_lock:
+                    self.conflict_retries += 1
 
     def create_order(self, actor, fields):
         check_actor("create_order", actor)
         _check_fields(fields)
         now = self._clock().isoformat()
-        last_commit = {
+        event = {
             "type": "created",
             "actor": actor,
             "reason": None,
             "from_status": None,
             "to_status": "draft",
+            "at": now,
         }
-        # Draw the id here so the very first write already carries `order_id` and `last_commit`
-        # (version 0; the commit below makes it version 1 and the one `created` event follows):
-        # a crash right after it leaves an order Store.reconcile can finish (research R3/R4).
-        # The store is handed exactly that id; if it collides with an existing order the store
-        # asks for another, which aborts this attempt so the record is rebuilt with a fresh id.
+        # The id is drawn here; a store that already holds it raises IdCollision and the record
+        # is rebuilt with a fresh one, so an existing order is never touched.
         for _ in range(_MAX_ID_ATTEMPTS):
-            raw_id = self._ids()
-            self._offered.ids = [raw_id]
+            order_id = f"ord_{self._ids()}"
             try:
-                order_id = self._store.create_order(
+                return self._store.create_order(
                     {
-                        "order_id": f"ord_{raw_id}",
+                        "order_id": order_id,
                         "status": "draft",
                         "repo": fields.get("repo"),
-                        "version": 0,
                         "created_at": now,
                         "updated_at": now,
                         "draft": dict(fields),
@@ -196,88 +220,54 @@ class OrderCore:
                         "launch_attempt": None,
                         "response": None,
                         "reason": None,
-                        "last_commit": last_commit,
-                    }
+                    },
+                    event,
                 )
-                break
-            except _IdCollision:
+            except IdCollision:
                 continue
-            finally:
-                self._offered.ids = []
-        else:
-            raise FactoryError(ReasonCode.UNSAFE_STORE_PATH)
-        record = self._store.read_order(order_id)
-        written = self._store.commit(order_id, record, last_commit)
-        self._store.append_event(
-            order_id, {**last_commit, "version": written["version"], "at": now}
-        )
-        return order_id
+        raise FactoryError(ReasonCode.UNSAFE_STORE_PATH)
 
     def update_draft(self, actor, order_id, fields):
         check_actor("update_draft", actor)
-        with self._store.lock(order_id):
-            order = self._store.read_order(order_id)
-            if order["status"] != "draft":
-                raise FactoryError(ReasonCode.ORDER_SEALED)
-            _check_fields(fields)
-            if order.get("last_commit") is not None:
-                # Recover a committed-but-unlogged event first, so versions stay contiguous;
-                # only once this update will proceed, so a refusal writes nothing.
-                self._store.reconcile(order_id)
-                order = self._store.read_order(order_id)
-            now = self._clock().isoformat()
-            last_commit = {
-                "type": "draft_updated",
-                "actor": actor,
-                "reason": None,
-                "from_status": "draft",
-                "to_status": "draft",
-            }
-            record = {
-                **order,
-                "draft": {**order["draft"], **fields},
-                "updated_at": now,
-            }
-            if "repo" in fields:
-                record["repo"] = fields["repo"]
-            written = self._store.commit(order_id, record, last_commit)
-            self._store.append_event(
-                order_id, {**last_commit, "version": written["version"], "at": now}
-            )
+        self._retrying(lambda: self._update_draft(actor, order_id, fields))
+
+    def _update_draft(self, actor, order_id, fields):
+        order = self._store.read_order(order_id)
+        if order["status"] != "draft":
+            raise FactoryError(ReasonCode.ORDER_SEALED)
+        _check_fields(fields)
+        now = self._clock().isoformat()
+        record = {**order, "draft": {**order["draft"], **fields}, "updated_at": now}
+        if "repo" in fields:
+            record["repo"] = fields["repo"]
+        event = _event("draft_updated", actor, "draft", "draft", now)
+        self._store.commit(order_id, record, event, order["version"])
 
     def seal_order(self, actor, order_id):
         check_actor("seal_order", actor)
-        with self._store.lock(order_id):
-            self._store.reconcile(order_id)
-            order = self._store.read_order(order_id)
-            transition(order["status"], "sealed")
-            draft = order["draft"]
-            _check_required(draft)
-            _check_valid(draft)
-            if not isinstance(draft["runner_id"], str) or draft["runner_id"] not in self._runners:
-                raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
-            _scan_draft(draft)
-            now = self._clock().isoformat()
-            request = {
-                **order["draft"],
-                "order_id": order_id,
-                "target_branch": f"factory/{order_id}",
-            }
-            request["request_hash"] = request_hash(request)
-            self._write_request(order_id, request)
-            last_commit = {
-                "type": "sealed",
-                "actor": actor,
-                "reason": None,
-                "from_status": "draft",
-                "to_status": "sealed",
-            }
-            record = {**order, "status": "sealed", "draft": None, "updated_at": now}
-            written = self._store.commit(order_id, record, last_commit)
-            self._store.append_event(
-                order_id, {**last_commit, "version": written["version"], "at": now}
-            )
-            return request["request_hash"]
+        return self._retrying(lambda: self._seal_order(actor, order_id))
+
+    def _seal_order(self, actor, order_id):
+        order = self._store.read_order(order_id)
+        transition(order["status"], "sealed")
+        draft = order["draft"]
+        _check_required(draft)
+        _check_valid(draft)
+        if not isinstance(draft["runner_id"], str) or draft["runner_id"] not in self._runners:
+            raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
+        _scan_draft(draft)
+        now = self._clock().isoformat()
+        request = {
+            **order["draft"],
+            "order_id": order_id,
+            "target_branch": f"factory/{order_id}",
+        }
+        request["request_hash"] = request_hash(request)
+        record = {**order, "status": "sealed", "draft": None, "updated_at": now}
+        event = _event("sealed", actor, "draft", "sealed", now)
+        # The request is written inside the commit, before the order record (FR-014).
+        self._store.commit(order_id, record, event, order["version"], request=request)
+        return request["request_hash"]
 
     def dispatch(self, actor, order_id, approval):
         try:
@@ -286,21 +276,13 @@ class OrderCore:
             # An unknown id writes nothing; the actor is still checked first (FR-020, FR-019).
             check_actor("dispatch", actor)
             raise
-        with self._store.lock(order_id):
-            self._store.reconcile(order_id)
-            order = self._store.read_order(order_id)
-            try:
-                check_actor("dispatch", actor)
-                request = self._check_dispatchable(order_id, order, approval)
-            except FactoryError as refusal:
-                self._audit_refusal(order_id, order, refusal.code)
-                raise
-            runner = self._runners[request["runner_id"]]
-            token = self._commit_launching(order_id, order, request["request_hash"], actor)
+        runner, request, token = self._retrying(
+            lambda: self._begin_dispatch(actor, order_id, approval)
+        )
         # No lock is held across the runner call (research R5): other dispatches are refused
         # ALREADY_DISPATCHED meanwhile, and the in-flight marker tells resolve a launch is live.
-        # The token was registered in `_commit_launching`, before the lock was released, and stays
-        # live until the second lock phase has cleared the marker (so resolve never sees a gap).
+        # The token was registered in `_commit_launching`, before the commit became visible, and
+        # stays live until the second phase has cleared the marker (so resolve never sees a gap).
         handle, unknown = None, False
         try:
             try:
@@ -308,11 +290,19 @@ class OrderCore:
             except Exception:  # noqa: BLE001 - any runner failure is an unknown outcome (R6)
                 # Record only that it happened; the runner's exception is never stored or chained.
                 unknown = True
-            with self._store.lock(order_id):
+            try:
                 if unknown:
-                    status = self._record_unknown_outcome(order_id)
+                    status = self._retrying(lambda: self._record_unknown_outcome(order_id))
                 else:
-                    status = self._store_handle(order_id, handle, actor)
+                    status = self._retrying(lambda: self._store_handle(order_id, handle, actor))
+            except FactoryError as busy:
+                if busy.code != ReasonCode.STORE_BUSY:
+                    raise
+                # The launch happened but the store stayed busy: the order stays launching and
+                # resolve finds the launch (FR-007, FR-008).
+                unknown = True
+                status = "launching"
+                self._release_marker_best_effort(order_id)
         finally:
             _LIVE_TOKENS.discard(token)
         if unknown:
@@ -321,21 +311,26 @@ class OrderCore:
             raise FactoryError(ReasonCode.LAUNCH_OUTCOME_UNKNOWN)
         return status
 
+    def _begin_dispatch(self, actor, order_id, approval):
+        """Phase one: check, refuse with an audit event, or commit ``launching`` and the marker."""
+        order = self._store.read_order(order_id)
+        try:
+            check_actor("dispatch", actor)
+            request = self._check_dispatchable(order_id, order, approval)
+        except FactoryError as refusal:
+            self._audit_refusal(order_id, order, refusal.code)
+            raise
+        runner = self._runners[request["runner_id"]]
+        token = self._commit_launching(order_id, order, request["request_hash"], actor)
+        return runner, request, token
+
     def resolve(self, actor, order_id):
         """Settle a `launching` order by runner lookup only; never launches (FR-010, FR-021)."""
         check_actor("resolve", actor)
         self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
-        with self._store.lock(order_id):
-            self._store.reconcile(order_id)
-            order = self._store.read_order(order_id)
-            if order["status"] != "launching":
-                raise FactoryError(ReasonCode.INVALID_TRANSITION)
-            if self._launch_in_flight(order.get("launch_attempt")):
-                return self._record_inconclusive(order_id, order)
-            request = self._read_request(order_id)
-            if self._hash_of(request) != request.get("request_hash"):
-                raise FactoryError(ReasonCode.HASH_MISMATCH)
-            runner = self._runners[request["runner_id"]]
+        settled, runner = self._retrying(lambda: self._begin_resolve(order_id))
+        if runner is None:
+            return settled
         # No lock is held across the runner call (research R5).
         handle, failed = None, False
         try:
@@ -343,45 +338,46 @@ class OrderCore:
         except Exception:  # noqa: BLE001 - any lookup failure is inconclusive (R6)
             # Record only that it happened; the runner's exception is never stored or chained.
             failed = True
-        with self._store.lock(order_id):
-            order = self._store.read_order(order_id)
-            if order["status"] != "launching":
-                return order["status"]  # settled meanwhile (e.g. dispatch stored its handle)
-            if failed:
-                return self._record_inconclusive(order_id, order)
-            if handle is None:
-                return self._commit_resolution(order_id, order, "failed", None)
-            return self._commit_resolution(order_id, order, "running", handle)
+        return self._retrying(lambda: self._finish_resolve(order_id, handle, failed))
+
+    def _begin_resolve(self, order_id):
+        order = self._store.read_order(order_id)
+        if order["status"] != "launching":
+            raise FactoryError(ReasonCode.INVALID_TRANSITION)
+        if self._launch_in_flight(order.get("launch_attempt")):
+            return self._record_inconclusive(order_id, order), None
+        request = self._store.read_request(order_id)
+        if self._hash_of(request) != request.get("request_hash"):
+            raise FactoryError(ReasonCode.HASH_MISMATCH)
+        return None, self._runners[request["runner_id"]]
+
+    def _finish_resolve(self, order_id, handle, failed):
+        order = self._store.read_order(order_id)
+        if order["status"] != "launching":
+            return order["status"]  # settled meanwhile (e.g. dispatch stored its handle)
+        if failed:
+            return self._record_inconclusive(order_id, order)
+        if handle is None:
+            return self._commit_resolution(order_id, order, "failed", None)
+        return self._commit_resolution(order_id, order, "running", handle)
 
     def cancel_order(self, actor, order_id):
         """Cancel a sealed or running order; any other state is refused with no event (FR-017)."""
         check_actor("cancel_order", actor)
         self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
-        with self._store.lock(order_id):
-            order = self._store.read_order(order_id)
-            # Validate against the on-disk status first (reconcile only appends a missing event
-            # and never changes status), so a refusal writes nothing, not even a recovered event.
-            transition(order["status"], "cancelled")
-            self._store.reconcile(order_id)
-            order = self._store.read_order(order_id)
-            status = transition(order["status"], "cancelled")
-            now = self._clock().isoformat()
-            last_commit = {
-                "type": "cancelled",
-                "actor": actor,
-                "reason": None,
-                "from_status": order["status"],
-                "to_status": status,
-            }
-            record = {**order, "status": status, "updated_at": now}
-            written = self._store.commit(order_id, record, last_commit)
-            self._store.append_event(
-                order_id, {**last_commit, "version": written["version"], "at": now}
-            )
-            return status
+        return self._retrying(lambda: self._cancel_order(actor, order_id))
+
+    def _cancel_order(self, actor, order_id):
+        order = self._store.read_order(order_id)
+        status = transition(order["status"], "cancelled")  # a refusal writes nothing
+        now = self._clock().isoformat()
+        event = _event("cancelled", actor, order["status"], status, now)
+        record = {**order, "status": status, "updated_at": now}
+        self._store.commit(order_id, record, event, order["version"])
+        return status
 
     def get_order(self, actor, order_id):
-        """The fixed-field summary of one order; read-only, never reconciles (FR-015, FR-013)."""
+        """The fixed-field summary of one order; read-only, reads only (FR-015, FR-013)."""
         check_actor("get_order", actor)
         order = self._store.read_order(order_id)
         return {name: order.get(name) for name in _SUMMARY_FIELDS}
@@ -439,55 +435,48 @@ class OrderCore:
         return recorded is None or current is None or recorded == current
 
     def _record_inconclusive(self, order_id, order):
-        """Append the one event-only `resolution_inconclusive` event; order.json is not touched."""
-        self._store.append_event(
-            order_id,
-            {
-                "type": "resolution_inconclusive",
-                "actor": "core",
-                "reason": None,
-                "from_status": "launching",
-                "to_status": "launching",
-                "version": order["version"],
-                "at": self._clock().isoformat(),
-            },
-        )
+        """Append the one event-only `resolution_inconclusive` event."""
+        event = _event("resolution_inconclusive", "core", "launching", "launching", None)
+        event["at"] = self._clock().isoformat()
+        self._store.append_event(order_id, {**event, "version": order["version"]}, order["version"])
         return "launching"
 
     def _commit_resolution(self, order_id, order, target, handle):
         """Commit launching -> running (handle found) or failed (LAUNCH_NOT_FOUND)."""
         now = self._clock().isoformat()
         found = target == "running"
-        last_commit = {
-            "type": "launched" if found else "failed",
-            "actor": "core",
-            "reason": None if found else ReasonCode.LAUNCH_NOT_FOUND.value,
-            "from_status": "launching",
-            "to_status": transition("launching", target),
-        }
+        event = _event(
+            "launched" if found else "failed",
+            "core",
+            "launching",
+            transition("launching", target),
+            now,
+            reason=None if found else ReasonCode.LAUNCH_NOT_FOUND.value,
+        )
         record = {
             **order,
             "status": target,
             "response": {"handle": handle, "launched_at": now} if found else None,
-            "reason": last_commit["reason"],
+            "reason": event["reason"],
             "launch_attempt": None,
             "updated_at": now,
         }
-        written = self._store.commit(order_id, record, last_commit)
-        self._store.append_event(order_id, {**last_commit, "version": written["version"], "at": now})
+        self._store.commit(order_id, record, event, order["version"])
         return target
 
     def _commit_launching(self, order_id, order, sealed_hash, actor):
         """Commit sealed -> launching: approval recorded, attempt consumed, marker set."""
         now = self._clock().isoformat()
         token = secrets.token_hex(8)
-        last_commit = {
-            "type": "dispatched",
-            "actor": actor,
-            "reason": None,
-            "from_status": "sealed",
-            "to_status": "launching",
-        }
+        event = _event(
+            "dispatched",
+            actor,
+            "sealed",
+            "launching",
+            now,
+            request_hash=sealed_hash,
+            approval_source="operator_signal",
+        )
         record = {
             **order,
             "status": "launching",
@@ -504,24 +493,14 @@ class OrderCore:
         # a marker whose token is missing; dispatch discards it once the launch is settled.
         _LIVE_TOKENS.add(token)
         try:
-            written = self._store.commit(order_id, record, last_commit)
-            self._store.append_event(
-                order_id,
-                {
-                    **last_commit,
-                    "version": written["version"],
-                    "request_hash": sealed_hash,
-                    "approval_source": "operator_signal",
-                    "at": now,
-                },
-            )
+            self._store.commit(order_id, record, event, order["version"])
         except BaseException:
             _LIVE_TOKENS.discard(token)
             raise
         return token
 
     def _store_handle(self, order_id, handle, actor):
-        """Second lock phase after a launch that returned `handle`; returns the final status."""
+        """Second phase after a launch that returned `handle`; returns the final status."""
         order = self._store.read_order(order_id)
         status = order["status"]
         stored = order.get("response")
@@ -532,23 +511,11 @@ class OrderCore:
             return status
         response = {"handle": handle, "launched_at": now}
         if status == "launching":
-            last_commit = {
-                "type": "launched",
-                "actor": actor,
-                "reason": None,
-                "from_status": "launching",
-                "to_status": "running",
-            }
-            new_status = transition("launching", "running")
+            event = _event("launched", actor, "launching", transition("launching", "running"), now)
+            new_status = event["to_status"]
         else:
             # The order moved on while the runner call was in flight: keep the handle, no transition.
-            last_commit = {
-                "type": "late_handle",
-                "actor": "core",
-                "reason": None,
-                "from_status": status,
-                "to_status": status,
-            }
+            event = _event("late_handle", "core", status, status, now)
             new_status = status
         record = {
             **order,
@@ -557,33 +524,44 @@ class OrderCore:
             "launch_attempt": None,
             "updated_at": now,
         }
-        written = self._store.commit(order_id, record, last_commit)
-        self._store.append_event(order_id, {**last_commit, "version": written["version"], "at": now})
+        self._store.commit(order_id, record, event, order["version"])
         return new_status
 
     def _record_unknown_outcome(self, order_id):
-        """Second lock phase after a launch that raised: the order stays launching."""
+        """Second phase after a launch that raised: the order stays launching."""
         order = self._store.read_order(order_id)
         if order["status"] != "launching":
             self._clear_marker(order_id, order)
             return order["status"]
         now = self._clock().isoformat()
-        last_commit = {
-            "type": "launch_outcome_unknown",
-            "actor": "core",
-            "reason": ReasonCode.LAUNCH_OUTCOME_UNKNOWN.value,
-            "from_status": "launching",
-            "to_status": "launching",
-        }
+        event = _event(
+            "launch_outcome_unknown",
+            "core",
+            "launching",
+            "launching",
+            now,
+            reason=ReasonCode.LAUNCH_OUTCOME_UNKNOWN.value,
+        )
         record = {**order, "launch_attempt": None, "updated_at": now}
-        written = self._store.commit(order_id, record, last_commit)
-        self._store.append_event(order_id, {**last_commit, "version": written["version"], "at": now})
+        self._store.commit(order_id, record, event, order["version"])
         return "launching"
+
+    def _release_marker_best_effort(self, order_id):
+        """After a busy second phase, try once more to clear the persisted marker.
+
+        Another process's resolve treats a marker whose pid is alive as a live launch, so a marker
+        left behind by a long-lived dispatcher would block recovery. A store that is still busy
+        leaves it, and resolve recovers once this process exits or the store frees up.
+        """
+        try:
+            self._retrying(lambda: self._clear_marker(order_id, self._store.read_order(order_id)))
+        except FactoryError:
+            pass
 
     def _clear_marker(self, order_id, order):
         """Clear the in-flight marker without a commit: no version bump, so no event is owed."""
         if order.get("launch_attempt") is not None:
-            self._replace_file(order_id, "order.json", {**order, "launch_attempt": None})
+            self._store.clear_marker(order_id, order["version"])
 
     def _check_dispatchable(self, order_id, order, approval):
         """Refuse in the FR-019 order (the actor was checked first); read-only."""
@@ -594,7 +572,7 @@ class OrderCore:
             raise FactoryError(ReasonCode.NOT_SEALED)
         if status != "sealed":
             raise FactoryError(ReasonCode.ALREADY_DISPATCHED)
-        request = self._read_request(order_id)
+        request = self._store.read_request(order_id)
         # Re-checked before any commit, so a refusal consumes no approval (contract: dispatch).
         runner_id = request.get("runner_id")
         if not isinstance(runner_id, str) or runner_id not in self._runners:
@@ -614,50 +592,13 @@ class OrderCore:
             raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
 
     def _audit_refusal(self, order_id, order, code):
-        """Append the one event-only `dispatch_refused` event; order.json is not touched."""
-        self._store.append_event(
-            order_id,
-            {
-                "type": "dispatch_refused",
-                "actor": "core",
-                "reason": code.value,
-                "from_status": order["status"],
-                "to_status": order["status"],
-                "version": order["version"],
-                "at": self._clock().isoformat(),
-            },
+        """Append the one event-only `dispatch_refused` event."""
+        event = _event(
+            "dispatch_refused",
+            "core",
+            order["status"],
+            order["status"],
+            self._clock().isoformat(),
+            reason=code.value,
         )
-
-    def _read_request(self, order_id):
-        """Read the stored request.json; an unreadable or non-object file is a tampered request."""
-        store = self._store
-        with store._order_dir(order_id) as dir_fd:
-            try:
-                fd = store._open_in(dir_fd, "request.json", os.O_RDONLY)
-                with os.fdopen(fd, "rb") as fh:
-                    request = json.loads(fh.read())
-            except (OSError, ValueError) as exc:
-                raise FactoryError(ReasonCode.HASH_MISMATCH) from exc
-        if not isinstance(request, dict):
-            raise FactoryError(ReasonCode.HASH_MISMATCH)
-        return request
-
-    def _write_request(self, order_id, request):
-        self._replace_file(order_id, "request.json", request)
-
-    def _replace_file(self, order_id, name, content):
-        """Write `name` by atomic replace, through the order directory descriptor."""
-        store = self._store
-        data = json.dumps(content, sort_keys=True).encode()
-        tmp_name = f".tmp-{secrets.token_hex(8)}"
-        with store._order_dir(order_id) as dir_fd:
-            try:
-                store._write_new_file(dir_fd, tmp_name, data)
-                os.replace(tmp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-            except BaseException:
-                try:
-                    os.unlink(tmp_name, dir_fd=dir_fd)
-                except OSError:
-                    pass
-                raise
-            os.fsync(dir_fd)
+        self._store.append_event(order_id, {**event, "version": order["version"]}, order["version"])

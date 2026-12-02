@@ -1,4 +1,5 @@
-"""Every success criterion SC-001 to SC-006 is held by named tests that exist in the suite.
+"""Every success criterion of 001 (SC-001 to SC-006) and 002 (SC-001 to SC-008), keyed ``001/SC-nnn``
+and ``002/SC-nnn``, is held by named tests that exist in the suite.
 
 The mapping below is explicit and written by hand. A listed node id is satisfied by an exact
 collected id or, for a parametrized test, by any collected case of that function. Node ids are
@@ -27,40 +28,89 @@ SEALED_FIELDS = (
 )
 
 SC_TESTS = {
-    # SC-001: 0 orders receive more than one launch, including 100 concurrent dispatches.
-    "SC-001": [
+    # 001 SC-001: 0 orders receive more than one launch, including 100 concurrent dispatches.
+    "001/SC-001": [
         "tests/integration/test_dispatch_concurrency.py::test_hundred_concurrent_dispatches_one_launch",
         "tests/integration/test_dispatch_concurrency.py::test_second_dispatch_refused_while_launch_in_flight",
     ],
-    # SC-002: no launch without a recorded approval whose hash equals the sealed hash.
-    "SC-002": [
+    # 001 SC-002: no launch without a recorded approval whose hash equals the sealed hash.
+    "001/SC-002": [
         "tests/integration/test_dispatch_concurrency.py::test_launch_log_joins_dispatched_events",
-        "tests/integration/test_crash_points.py::test_recovered_dispatched_event_passes_join",
+        "tests/integration/test_crash_points.py::test_dispatched_event_lands_with_the_commit_and_passes_join",
         "tests/unit/test_dispatch_checks.py::test_each_bad_approval_signal_refused",
         "tests/contract/test_approval_surface.py::test_only_dispatch_accepts_approval",
     ],
-    # SC-003: one test per sealed field, each changing the request hash.
-    "SC-003": [f"{HASHING}[{name}]" for name in SEALED_FIELDS]
+    # 001 SC-003: one test per sealed field, each changing the request hash.
+    "001/SC-003": [f"{HASHING}[{name}]" for name in SEALED_FIELDS]
     + ["tests/unit/test_hashing.py::test_request_hash_key_excluded_from_hash"],
-    # SC-004: every refusal returns its named code and leaves the state unchanged.
-    "SC-004": [
+    # 001 SC-004: every refusal returns its named code and leaves the state unchanged.
+    "001/SC-004": [
         "tests/integration/test_refusal_sweep.py::test_every_refusal_leaves_state_unchanged",
         "tests/integration/test_refusal_sweep.py::test_dispatch_after_cancel",
         "tests/unit/test_dispatch_checks.py::test_refused_dispatch_event_and_unchanged_state",
         "tests/unit/test_errors.py::test_reason_codes_exact_and_error_is_structured",
     ],
-    # SC-005: a crash at each dispatch step leaves a valid state and no relaunch.
-    "SC-005": [
+    # 001 SC-005: a crash at each dispatch step leaves a valid state and no relaunch.
+    "001/SC-005": [
         "tests/integration/test_crash_points.py::test_crash_before_commit",
         "tests/integration/test_crash_points.py::test_dead_marker_resolved_by_lookup",
-        "tests/integration/test_seal_crash.py::test_crash_between_request_and_order_files",
-        "tests/integration/test_store_atomicity.py::test_crash_before_replace_keeps_old_state",
+        "tests/integration/test_seal_crash.py::test_crash_before_seal_commit",
+        "tests/integration/test_store_crash.py::test_kill_around_create_and_commit",
     ],
-    # SC-006: the lifecycle table and its documentation come from one source.
-    "SC-006": [
+    # 001 SC-006: the lifecycle table and its documentation come from one source.
+    "001/SC-006": [
         "tests/contract/test_lifecycle_doc.py::test_doc_matches_table",
         "tests/contract/test_lifecycle_doc.py::test_rendered_table_follows_the_table_data",
         "tests/contract/test_lifecycle_doc.py::test_doc_block_names_every_status",
+    ],
+    # 002 SC-001: a kill at every write point leaves orders and events in step.
+    "002/SC-001": [
+        "tests/integration/test_core_crash_points.py::test_kill_at_every_write_point_leaves_the_store_consistent",
+        "tests/integration/test_store_crash.py::test_kill_around_create_and_commit",
+        "tests/integration/test_store_crash.py::test_kill_around_event_only_append",
+        "tests/integration/test_store_crash.py::test_kill_around_clear_marker",
+        "tests/integration/test_store_crash.py::test_kill_during_initialisation",
+    ],
+    # 002 SC-002: 100 racing dispatches over 20 orders give one launch and one approval each.
+    "002/SC-002": [
+        "tests/integration/test_core_concurrency.py::test_hundred_racing_dispatches_one_launch_each",
+        "tests/integration/test_store_concurrency.py::test_two_process_race_leaves_one_attempt_each",
+    ],
+    # 002 SC-003: attempts to change what must not change are refused.
+    "002/SC-003": [
+        "tests/unit/test_store_immutability.py::test_second_approval_or_attempt_refused",
+        "tests/unit/test_store_immutability.py::test_event_update_and_delete_refused",
+        "tests/unit/test_store_immutability.py::test_replace_route_closed",
+        "tests/unit/test_store_immutability.py::test_sealed_request_is_write_once",
+    ],
+    # 002 SC-004: an out-of-band edit of a sealed request refuses dispatch with HASH_MISMATCH.
+    "002/SC-004": [
+        "tests/integration/test_tamper.py::test_tampered_sealed_field_refused",
+        "tests/unit/test_store_immutability.py::test_read_request_tampered_body_refused",
+    ],
+    # 002 SC-005: the 001 suite passes on the new store and this map is complete.
+    "002/SC-005": [
+        "tests/contract/test_sc_coverage.py::test_every_success_criterion_has_a_test",
+        "tests/unit/test_core_store.py::test_core_runs_on_sqlite_store",
+    ],
+    # 002 SC-006: the core touches no store internals.
+    "002/SC-006": [
+        "tests/contract/test_store_seam.py::test_create_update_seal_use_public_store_operations",
+        "tests/contract/test_store_seam.py::test_dispatch_uses_public_store_operations",
+        "tests/contract/test_store_seam.py::test_remaining_operations_use_public_store_operations",
+    ],
+    # 002 SC-007: the questions return the known answers on a seeded store.
+    "002/SC-007": [
+        "tests/integration/test_store_seeded_questions.py::test_seeded_store_known_answers",
+        "tests/integration/test_store_seeded_questions.py::test_core_get_events_equals_the_exported_history",
+    ],
+    # 002 SC-008: unsafe or foreign files are refused when opened.
+    "002/SC-008": [
+        "tests/unit/test_store_open.py::test_symlinked_paths_refused",
+        "tests/unit/test_store_open.py::test_broad_permissions_refused",
+        "tests/unit/test_store_open.py::test_newer_schema_refused_without_side_files",
+        "tests/unit/test_store_open.py::test_corrupt_or_foreign_file_refused",
+        "tests/integration/test_store_open_race.py::test_two_process_first_open",
     ],
 }
 
@@ -78,8 +128,10 @@ def _collected_node_ids() -> set[str]:
 
 
 def test_every_success_criterion_has_a_test():
-    # SC-001..SC-006: each criterion is mapped to at least one node id, and every mapped id exists.
-    assert sorted(SC_TESTS) == [f"SC-00{n}" for n in range(1, 7)]
+    # 001 SC-001..SC-006: each criterion is mapped to at least one node id, and every mapped id exists.
+    assert sorted(SC_TESTS) == [f"001/SC-00{n}" for n in range(1, 7)] + [
+        f"002/SC-00{n}" for n in range(1, 9)
+    ]
     collected = _collected_node_ids()
     assert len(collected) > 100, "collection looks truncated"
     for criterion, node_ids in SC_TESTS.items():

@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "Matches 001-order-core: the change reworks the store interface every later station depends on, so the separate tasks stage and converge coverage check earn their ceremony.",
+  "explored_from": "specs/002-factory-database/exploration.md"
+}

@@ -13,8 +13,11 @@ import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
+from tests.support import raw_db
+from tests.support.raw_db import snapshot as raw_snapshot
+from tests.support.seed import seed_commit
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -37,7 +40,6 @@ FIELDS = {
 UNKNOWN_ID = "ord_00000000000000ff"
 OTHER_HASH = "sha256:" + "0" * 64
 SECRET = "ghp_" + "a" * 36
-EVENTS = "events.jsonl"
 
 
 @dataclass
@@ -58,11 +60,7 @@ def env(store_root, tmp_path, fixed_clock, fixed_ids):
 
 
 def tree(store_root):
-    return {
-        str(p.relative_to(store_root)): p.read_bytes()
-        for p in sorted(store_root.rglob("*"))
-        if p.is_file()
-    }
+    return raw_snapshot(store_root)
 
 
 # -- seeding (small copies of the helpers in test_dispatch_checks.py / test_seal.py) -------------
@@ -80,7 +78,8 @@ def sealed(env):
 def seed(env, order_id, status):
     record = env.store.read_order(order_id)
     record["status"] = status
-    env.store.commit(
+    seed_commit(
+        env.store,
         order_id,
         record,
         {
@@ -91,14 +90,12 @@ def seed(env, order_id, status):
             "to_status": status,
         },
     )
-    env.store.reconcile(order_id)  # the seeded state carries its event, as a completed commit does
 
 
 def tamper_request(env, order_id):
-    path = env.store_root / order_id / "request.json"
-    request = json.loads(path.read_bytes())
-    request["intent"] = "A different intent"
-    path.write_bytes(json.dumps(request, sort_keys=True).encode())
+    raw_db.edit_sealed_request(
+        env.store_root, order_id, lambda r: {**r, "intent": "A different intent"}
+    )
 
 
 # -- setups: each returns the order id the call targets (or None / the unknown id) ---------------
@@ -143,7 +140,7 @@ def a_tampered(env):
 
 
 def sealed_hash(env, order_id):
-    return json.loads((env.store_root / order_id / "request.json").read_bytes())["request_hash"]
+    return json.loads(raw_db.request_body(env.store_root, order_id))["request_hash"]
 
 
 def approve(env, order_id):
@@ -277,12 +274,11 @@ def test_every_refusal_leaves_state_unchanged(env, setup, call, code, audited):
     if not existing:
         assert after == before, "a refusal with no order to audit writes nothing"
         return
-    for name in ("request.json", "order.json"):
-        path = f"{order_id}/{name}"
-        assert after.get(path) == before.get(path), f"{name} must be byte-identical"
-    others = {k: v for k, v in before.items() if k != f"{order_id}/{EVENTS}"}
-    assert {k: v for k, v in after.items() if k != f"{order_id}/{EVENTS}"} == others, (
-        "no other file may change or appear"
+    for table in ("requests", "orders"):
+        assert after[table] == before[table], f"{table} must be unchanged"
+    others = {k: v for k, v in before.items() if k != "events"}
+    assert {k: v for k, v in after.items() if k != "events"} == others, (
+        "no other table may change"
     )
     new = env.store.read_events(order_id)[len(events_before):]
     if audited:
@@ -298,13 +294,13 @@ def test_dispatch_after_cancel(env):
     # FR-017, FR-019: dispatch after cancel_order raises ORDER_CANCELLED, end to end.
     order_id, approved_hash = sealed(env)
     assert env.core.cancel_order("operator", order_id) == "cancelled"
-    order_before = (env.store_root / order_id / "order.json").read_bytes()
+    order_before = raw_db.order_rows(env.store_root, order_id)["orders"]
 
     with pytest.raises(FactoryError) as caught:
         env.core.dispatch("operator", order_id, {"request_hash": approved_hash})
 
     assert str(caught.value.code) == "ORDER_CANCELLED"
-    assert (env.store_root / order_id / "order.json").read_bytes() == order_before
+    assert raw_db.order_rows(env.store_root, order_id)["orders"] == order_before
     assert env.core.get_order("operator", order_id)["status"] == "cancelled"
     assert env.runner.launch_count(order_id) == 0, "a cancelled order is never launched"
     events = env.core.get_events("operator", order_id)

@@ -10,7 +10,7 @@ import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
 
 FIELDS = {

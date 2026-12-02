@@ -23,6 +23,12 @@ class ReasonCode(StrEnum):
     UNSAFE_STORE_PATH = "UNSAFE_STORE_PATH"
     LAUNCH_NOT_FOUND = "LAUNCH_NOT_FOUND"
     LAUNCH_OUTCOME_UNKNOWN = "LAUNCH_OUTCOME_UNKNOWN"
+    # Added by 002-factory-database (the SQLite store).
+    STORE_IMMUTABLE = "STORE_IMMUTABLE"
+    STORE_BUSY = "STORE_BUSY"
+    STORE_SCHEMA_UNSUPPORTED = "STORE_SCHEMA_UNSUPPORTED"
+    STORE_CORRUPT = "STORE_CORRUPT"
+    STORE_WRITE_FAILED = "STORE_WRITE_FAILED"
 
 
 class FactoryError(Exception):
@@ -39,3 +45,15 @@ class FactoryError(Exception):
         self.code = code
         self.field = field
         self.location = location
+
+
+class StoreConflict(Exception):
+    """The order moved since the caller read it (stale ``expected_version``).
+
+    Internal to the core and the store: never a reason code, never stored, never shown to a
+    model. The core re-reads and re-checks, and gives up after a bounded number of conflicts.
+    """
+
+
+class IdCollision(Exception):
+    """``create_order`` found its order id already taken; the core draws another and retries."""

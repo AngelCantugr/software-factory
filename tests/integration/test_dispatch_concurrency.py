@@ -8,7 +8,7 @@ import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
 
 FIELDS = {
@@ -110,7 +110,7 @@ def test_launch_log_joins_dispatched_events(core, runner, store_root):
     store = Store(store_root)
     for launch in launches:
         order_id = launch["order_id"]
-        request = json.loads((store_root / order_id / "request.json").read_text())
+        request = Store(store_root).read_request(order_id)
         dispatched = [e for e in store.read_events(order_id) if e["type"] == "dispatched"]
         assert len(dispatched) == 1, f"launch of {order_id} needs exactly one dispatched event"
         assert dispatched[0]["request_hash"] == request["request_hash"], (

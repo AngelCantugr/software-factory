@@ -12,14 +12,15 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
+from tests.support import raw_db
+from tests.support.seed import seed_commit
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -160,22 +161,6 @@ def test_lookup_error_is_inconclusive(core, store, runner):
     assert runner.lookup_count(order_id) == 1
 
 
-def seed_unlogged_commit(store, order_id):
-    record = store.read_order(order_id)
-    store.commit(
-        order_id,
-        record,
-        {
-            "type": "draft_updated",
-            "actor": "operator",
-            "reason": None,
-            "from_status": record["status"],
-            "to_status": record["status"],
-        },
-    )
-    return record["version"] + 1
-
-
 def test_resolve_wrong_state_and_actor(core, store, runner):
     draft_id = core.create_order("model", dict(FIELDS))
     sealed_id, _ = make_sealed(core)
@@ -207,28 +192,17 @@ def test_resolve_wrong_state_and_actor(core, store, runner):
     assert store.read_order(launching_id)["status"] == "launching"
     assert runner.lookup_count(launching_id) == 0, "a refused actor never reaches lookup"
 
-    # reconcile runs right after taking the lock, on the success path and on the refusal path
-    version = seed_unlogged_commit(store, launching_id)
-    runner.lookup_returns("handle-after-reconcile")
+    runner.lookup_returns("handle-after-refusals")
     core.resolve("core", launching_id)
     events = store.read_events(launching_id)
     new = events[len(events_before):]
-    assert types(new) == ["draft_updated", "launched"], (
-        f"resolve reconciles first: recovered event, then its own, got {types(new)!r}"
-    )
-    assert new[0]["recovered"] is True and new[0]["version"] == version
-    assert new[0]["actor"] == "operator"
+    assert types(new) == ["launched"], f"resolve appends exactly its own event, got {types(new)!r}"
 
-    version = seed_unlogged_commit(store, sealed_id)
     before = store.read_events(sealed_id)
     with pytest.raises(FactoryError) as err:
         core.resolve("core", sealed_id)
     assert err.value.code == "INVALID_TRANSITION"
-    new = store.read_events(sealed_id)[len(before):]
-    assert types(new) == ["draft_updated"] and new[0]["recovered"] is True, (
-        f"a refused resolve still reconciles first (FR-012), got {new!r}"
-    )
-    assert new[0]["version"] == version
+    assert store.read_events(sealed_id) == before, "a refused resolve writes nothing"
 
 
 def test_live_marker_makes_resolve_inconclusive(core, store, runner, fixed_clock):
@@ -291,7 +265,8 @@ def dead_pid():
 def test_dead_but_young_marker_waits_out_grace(core, store, runner, fixed_clock):
     order_id, sealed_hash = make_sealed(core)
     record = store.read_order(order_id)
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         {
             **record,
@@ -307,7 +282,6 @@ def test_dead_but_young_marker_waits_out_grace(core, store, runner, fixed_clock)
             "to_status": "launching",
         },
     )
-    store.reconcile(order_id)  # the seeded commit carries its event, as a completed commit does
     runner.lookup_returns("handle-after-grace")
 
     assert core.resolve("core", order_id) == "launching", (
@@ -337,7 +311,8 @@ def seed_launching(core, store, marker):
     """A launching order whose in-flight marker is `marker`, seeded with ``Store.commit``."""
     order_id, sealed_hash = make_sealed(core)
     record = store.read_order(order_id)
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         {
             **record,
@@ -353,7 +328,6 @@ def seed_launching(core, store, marker):
             "to_status": "launching",
         },
     )
-    store.reconcile(order_id)  # the seeded commit carries its event, as a completed commit does
     return order_id
 
 
@@ -397,8 +371,12 @@ def test_order_changed_during_lookup_is_not_overwritten(core, store, runner, fix
             "from_status": "launching",
             "to_status": "cancelled",
         }
-        written = store.commit(oid, {**record, "status": "cancelled", "launch_attempt": None}, last)
-        store.append_event(oid, {**last, "version": written["version"], "at": NOW})
+        store.commit(
+            oid,
+            {**record, "status": "cancelled", "launch_attempt": None},
+            {**last, "at": NOW},
+            record["version"],
+        )
         seen["order"] = store.read_order(oid)
         seen["events"] = store.read_events(oid)
         return original_lookup(oid)
@@ -509,15 +487,13 @@ def test_reused_pid_marker_is_not_alive(store_root, runner, fixed_clock, fixed_i
         child.wait(timeout=TIMEOUT)
 
 
-def test_resolve_refuses_a_tampered_request(core, store, runner, fixed_clock):
+def test_resolve_refuses_a_tampered_request(core, store, runner, fixed_clock, store_root):
     # FR-021: resolve chooses the runner from request.json, so an edited request (hash no longer
     # matching) must be refused, not trusted.
     order_id = seed_launching(
         core, store, {"pid": dead_pid(), "process_token": "tok-tamper", "started_at": NOW}
     )
-    path = Path(store._root_path) / order_id / "request.json"
-    assert path.exists(), "precondition: request.json located"
-    path.write_text(path.read_text().replace('"intent": "Add a health endpoint"', '"intent": "x"'))
+    raw_db.edit_sealed_request(store_root, order_id, lambda r: {**r, "intent": "x"})
     fixed_clock.advance(hours=1)
 
     with pytest.raises(FactoryError) as caught:

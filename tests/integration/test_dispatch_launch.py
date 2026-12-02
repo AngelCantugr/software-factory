@@ -12,9 +12,10 @@ import os
 import pytest
 
 from software_factory.core import OrderCore
-from software_factory.errors import FactoryError
-from software_factory.store import Store
+from software_factory.errors import FactoryError, ReasonCode
+from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
+from tests.support import raw_db
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -206,8 +207,7 @@ def _race(store, order_id, status, response, event_type, to_status):
         "from_status": from_status,
         "to_status": to_status,
     }
-    written = store.commit(order_id, record, last)
-    store.append_event(order_id, {**last, "version": written["version"], "at": NOW})
+    store.commit(order_id, record, {**last, "at": NOW}, record["version"])
 
 
 def test_same_handle_already_stored_is_noop(core, store, runner):
@@ -271,88 +271,12 @@ def test_late_handle_recorded_without_transition(core, store, runner, status, st
     assert runner.launch_count(order_id) == 1, "never relaunch (FR-008)"
 
 
-def seed_unlogged_commit(store, order_id):
-    """Commit with no event, so order.json's version is ahead of the last event (crash point)."""
-    record = store.read_order(order_id)
-    store.commit(
-        order_id,
-        record,
-        {
-            "type": "draft_updated",
-            "actor": "operator",
-            "reason": None,
-            "from_status": record["status"],
-            "to_status": record["status"],
-        },
-    )
-    return record["version"] + 1
-
-
-def assert_recovered(event, version):
-    assert event["type"] == "draft_updated" and event["recovered"] is True, (
-        f"the missing event is rebuilt from last_commit with recovered true, got {event!r}"
-    )
-    assert event["actor"] == "operator" and event["version"] == version
-
-
-def test_mutating_operations_reconcile_first(core, store, runner):
-    # seal_order: the recovered event precedes the sealed event.
-    draft_id = core.create_order("model", dict(FIELDS))
-    version = seed_unlogged_commit(store, draft_id)
-    core.seal_order("operator", draft_id)
-    events = store.read_events(draft_id)
-    assert types(events) == ["created", "draft_updated", "sealed"], (
-        f"seal_order reconciles first (FR-012, SC-005), got {types(events)!r}"
-    )
-    assert_recovered(events[1], version)
-
-    # seal_order refused (already sealed): the recovered event is still appended, nothing else.
-    version = seed_unlogged_commit(store, draft_id)
-    with pytest.raises(FactoryError) as refused:
-        core.seal_order("operator", draft_id)
-    assert refused.value.code == "INVALID_TRANSITION"
-    events = store.read_events(draft_id)
-    assert types(events) == ["created", "draft_updated", "sealed", "draft_updated"]
-    assert_recovered(events[3], version)
-
-    # dispatch refused (approval for another hash): recovered event, then dispatch_refused.
-    refused_id, sealed_hash = make_sealed(core)
-    version = seed_unlogged_commit(store, refused_id)
-    with pytest.raises(FactoryError) as bad:
-        core.dispatch("operator", refused_id, {"request_hash": "sha256:" + "0" * 64})
-    assert bad.value.code == "APPROVAL_REQUIRED"
-    events = store.read_events(refused_id)
-    assert types(events) == ["created", "sealed", "draft_updated", "dispatch_refused"], (
-        f"a refused dispatch still appends the recovered event first, got {types(events)!r}"
-    )
-    assert_recovered(events[2], version)
-
-    # dispatch succeeds: recovered event precedes dispatched and launched.
-    ok_id, ok_hash = make_sealed(core)
-    version = seed_unlogged_commit(store, ok_id)
-    core.dispatch("operator", ok_id, {"request_hash": ok_hash})
-    events = store.read_events(ok_id)
-    assert types(events) == ["created", "sealed", "draft_updated", "dispatched", "launched"], (
-        f"dispatch reconciles before its own events, got {types(events)!r}"
-    )
-    assert_recovered(events[2], version)
-    assert [e["seq"] for e in events] == [1, 2, 3, 4, 5]
-
-
 def test_dispatch_returns_running_status(core):
     order_id, sealed_hash = make_sealed(core)
 
     result = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
 
     assert result == "running", f"a successful dispatch returns the status 'running', got {result!r}"
-
-
-def _tree_text(root):
-    return "".join(
-        path.read_text(encoding="utf-8", errors="replace")
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    )
 
 
 def test_unknown_outcome_error_is_clean_and_covers_non_launching(core, store, runner, store_root):
@@ -368,7 +292,7 @@ def test_unknown_outcome_error_is_clean_and_covers_non_launching(core, store, ru
     assert marker not in str(err), "the runner's text is not in str(err)"
     assert marker not in repr(err), "the runner's text is not in repr(err)"
     assert marker not in repr(err.args), "the runner's text is not in err.args"
-    assert marker not in _tree_text(store_root), "the runner's text is never stored"
+    assert marker not in raw_db.database_text(store_root), "the runner's text is never stored"
     assert err.__cause__ is None, "the runner's exception is not chained as the cause (R6)"
     assert err.__context__ is None, "the runner's exception is not the implicit context (R6)"
 
@@ -391,4 +315,42 @@ def test_unknown_outcome_error_is_clean_and_covers_non_launching(core, store, ru
     assert order["launch_attempt"] is None, "the marker is cleared"
     assert store.read_events(cancelled_id) == seen["events"], "no launch_outcome_unknown is added"
     assert "launch_outcome_unknown" not in types(store.read_events(cancelled_id))
-    assert marker not in _tree_text(store_root)
+    assert marker not in raw_db.database_text(store_root)
+
+
+def test_phase_two_busy_reports_unknown_and_resolve_recovers(
+    core, store, runner, store_root, fixed_clock, fixed_ids
+):
+    # FR-007, FR-008, FR-014: the launch happened but the store was busy when the handle was to be
+    # stored; the caller is told the outcome is unknown, the order stays launching, and resolve
+    # finds the launch by lookup instead of launching again.
+    order_id, sealed_hash = make_sealed(core)
+    real_commit = core._store.commit
+
+    def busy_for_launched(oid, record, event, *args, **kwargs):
+        if event["type"] == "launched":
+            raise FactoryError(ReasonCode.STORE_BUSY)
+        return real_commit(oid, record, event, *args, **kwargs)
+
+    core._store.commit = busy_for_launched
+
+    with pytest.raises(FactoryError) as caught:
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+
+    assert caught.value.code == "LAUNCH_OUTCOME_UNKNOWN", (
+        f"a busy store in phase two reports an unknown outcome, got {caught.value.code!r}"
+    )
+    order = store.read_order(order_id)
+    assert order["status"] == "launching" and order["response"] is None
+    assert order["launch_attempt"] is None, (
+        "the marker is released so a resolver in another process is not told a launch is live"
+    )
+    assert runner.launch_count(order_id) == 1
+
+    runner.lookup_returns("handle-found")
+    resolver = OrderCore(store_root, {"stub": runner}, clock=fixed_clock, launch_grace=0)
+    fixed_clock.advance(hours=1)
+
+    assert resolver.resolve("core", order_id) == "running"
+    assert store.read_order(order_id)["response"]["handle"] == "handle-found"
+    assert runner.launch_count(order_id) == 1, "recovery never launches again (FR-008)"

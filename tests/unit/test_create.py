@@ -8,7 +8,9 @@ import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
+from tests.support.raw_db import snapshot as raw_snapshot
+from tests.support.seed import seed_commit, seed_order
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -73,14 +75,8 @@ def refusal(fn, *args, expect: ReasonCode | None = None) -> FactoryError:
 
 
 def snapshot(root):
-    """Every file under the store root, as {relative path: bytes}."""
-    if not root.exists():
-        return {}
-    return {
-        str(p.relative_to(root)): p.read_bytes()
-        for p in sorted(root.rglob("*"))
-        if p.is_file()
-    } | {str(p.relative_to(root)) + "/": b"" for p in root.rglob("*") if p.is_dir()}
+    """Every row of every table (what the file tree used to be)."""
+    return raw_snapshot(root)
 
 
 def test_create_order_draft_and_created_event(core_factory, store_root):
@@ -224,16 +220,17 @@ def test_draft_operations_check_actor(core_factory, store_root):
 def test_update_draft_and_sealed_refused(core_factory, store_root, status):
     core = core_factory()
     # Seed a draft directly through the store so this test does not depend on create_order.
-    store = Store(store_root, ids=lambda: "00000000000000aa")
-    order_id = store.create_order(
+    store = Store(store_root)
+    order_id = seed_order(
+        store,
         {
             "order_id": "ord_00000000000000aa",
             "status": "draft",
             "repo": FIELDS["repo"],
-            "version": 1,
             "draft": dict(FIELDS),
             "approval": None,
-        }
+        },
+        {"type": "created", "actor": "model", "from_status": None, "to_status": "draft"},
     )
 
     # FR-001: a draft can be updated; the updated field changes
@@ -248,7 +245,8 @@ def test_update_draft_and_sealed_refused(core_factory, store_root, status):
     # FR-004: once the status is not draft, changing a field is ORDER_SEALED, order unchanged
     record = store.read_order(order_id)
     record["status"] = status
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         record,
         {
@@ -284,55 +282,24 @@ class _Interrupted(Exception):
     """A simulated crash that is not a FactoryError."""
 
 
-@pytest.mark.parametrize("failing_step", ["commit", "append_event"])
-def test_create_order_interrupted_is_recoverable(
-    core_factory, store_root, monkeypatch, failing_step
-):
+def test_create_order_interrupted_leaves_nothing(core_factory, store_root, monkeypatch):
     core = core_factory()
 
     def boom(*args, **kwargs):
-        raise _Interrupted(failing_step)
+        raise _Interrupted("_insert_event")
 
-    # FR-014: a store update interrupted part-way must not leave a state recovery cannot finish
+    # FR-014: a create interrupted part-way is all-or-nothing: no order and no event is visible
     with monkeypatch.context() as patch:
-        patch.setattr(Store, failing_step, boom)
+        patch.setattr(Store, "_insert_event", boom)
         with pytest.raises(_Interrupted):
             core.create_order("operator", dict(FIELDS))
 
-    order_dirs = (
-        [p.name for p in store_root.iterdir() if p.name.startswith("ord_")]
-        if store_root.exists()
-        else []
-    )
-    assert len(order_dirs) <= 1, f"at most one order directory expected, got {order_dirs}"
-    if not order_dirs:
-        return  # all-or-nothing: nothing half-built is visible, which is recoverable
-
-    order_id = order_dirs[0]
-    store = Store(store_root)
-    try:
-        store.reconcile(order_id)
-    except Exception as exc:  # noqa: BLE001
-        pytest.fail(
-            f"reconcile must finish an order whose create_order was interrupted at "
-            f"{failing_step} (FR-014, FR-012), got {exc!r}"
-        )
-
-    # FR-012 / FR-020: exactly one created event, actor is the caller's, status draft
-    events = store.read_events(order_id)
-    assert len(events) == 1, (
-        f"after recovery exactly one event is expected (FR-012), got {events!r}"
-    )
-    assert events[0]["type"] == "created"
-    assert events[0]["actor"] == "operator", "created event actor must be the caller's"
-    assert events[0]["to_status"] == "draft"
-
-    # FR-014: the recovered record is complete
-    order = store.read_order(order_id)
-    assert order.get("order_id") == order_id, (
-        "recovered order must carry an order_id equal to its directory name"
-    )
-    assert order.get("last_commit"), "recovered order must carry a last_commit"
+    assert Store(store_root).list_order_ids() == [], "an interrupted create leaves no order"
+    order_id = core.create_order("operator", dict(FIELDS))
+    events = Store(store_root).read_events(order_id)
+    assert [(e["type"], e["actor"], e["to_status"]) for e in events] == [
+        ("created", "operator", "draft")
+    ], "a later create yields exactly one created event"
 
 
 def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed_clock):
@@ -345,7 +312,7 @@ def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed
         )
 
     def order_dirs():
-        return sorted(p.name for p in store_root.iterdir())
+        return Store(store_root).list_order_ids()
 
     assert call(build(lambda: taken).create_order, "model", dict(FIELDS)) == (
         f"ord_{taken}"
@@ -355,7 +322,7 @@ def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed
     order_id = call(build(lambda: next(draws)).create_order, "operator", dict(FIELDS))
     assert order_id == "ord_0000000000000002", "a collided id must be redrawn"
     assert order_dirs() == ["ord_0000000000000001", "ord_0000000000000002"], (
-        "exactly two order directories, no .tmp-* leftover, no orphan"
+        "exactly two orders, no orphan"
     )
     store = Store(store_root)
     assert store.read_order(order_id)["order_id"] == order_id
@@ -424,44 +391,6 @@ def test_draft_refuses_non_string_nested_keys(core_factory, store_root, name):
 
 
 # --- Recovery of a draft update whose event was never appended (FR-012) -----------------------
-
-def test_update_draft_recovers_missing_event_first(core_factory, store_root, monkeypatch):
-    core = core_factory()
-    order_id = create(core, "model")  # version 1, event 1 (created, actor model)
-    store = Store(store_root)
-
-    # An operator update commits (version 2) but its event append never happens.
-    with monkeypatch.context() as patch:
-        def boom(*args, **kwargs):
-            raise _Interrupted("append_event")
-
-        patch.setattr(Store, "append_event", boom)
-        with pytest.raises(_Interrupted):
-            core.update_draft("operator", order_id, {"intent": "operator change"})
-    assert store.read_order(order_id)["draft"]["intent"] == "operator change", (
-        "precondition: the interrupted update was committed"
-    )
-    assert [e["version"] for e in store.read_events(order_id)] == [1], (
-        "precondition: the interrupted update's event is missing"
-    )
-
-    call(core.update_draft, "model", order_id, {"brief": "later brief"})
-
-    # FR-012: one event per commit, so versions stay contiguous and the recovered event keeps
-    # the operator who made the update, not the later caller
-    events = store.read_events(order_id)
-    assert [e["version"] for e in events] == [1, 2, 3], (
-        f"event versions must be contiguous after recovery, got "
-        f"{[e['version'] for e in events]!r} (FR-012)"
-    )
-    assert [e["seq"] for e in events] == [1, 2, 3]
-    assert [e["type"] for e in events] == ["created", "draft_updated", "draft_updated"]
-    assert [e["actor"] for e in events] == ["model", "operator", "model"], (
-        "the recovered event must keep the original actor (FR-012)"
-    )
-    assert events[1].get("recovered") is True, "the rebuilt event is flagged recovered"
-    draft = store.read_order(order_id)["draft"]
-    assert (draft["intent"], draft["brief"]) == ("operator change", "later brief")
 
 
 # --- Mixed integer and string keys must be refused, not crash (FR-001) ------------------------

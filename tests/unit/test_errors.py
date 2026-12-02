@@ -9,6 +9,8 @@ EXPECTED_CODES = {
     "ORDER_NOT_FOUND", "ORDER_CANCELLED", "NOT_SEALED", "ALREADY_DISPATCHED", "HASH_MISMATCH",
     "APPROVAL_REQUIRED", "INVALID_TRANSITION", "INVALID_FILTER", "INVALID_ACTOR",
     "UNSAFE_STORE_PATH", "LAUNCH_NOT_FOUND", "LAUNCH_OUTCOME_UNKNOWN",
+    "STORE_IMMUTABLE", "STORE_BUSY", "STORE_SCHEMA_UNSUPPORTED", "STORE_CORRUPT",
+    "STORE_WRITE_FAILED",
 }
 
 
@@ -24,9 +26,11 @@ def test_reason_codes_exact_and_error_is_structured():
     assert factory_error is not None, "software_factory.errors must define FactoryError (FR-015)"
 
     # SC-004: every refusal returns its named reason code, so each named code must exist.
-    # (Later features may add codes, so this is a subset check, not set equality.)
+    # 002 FR-014: the enumeration is exactly 001's plus the five store codes.
     names = {m.name for m in reason_code}
-    assert EXPECTED_CODES <= names, f"ReasonCode is missing: {sorted(EXPECTED_CODES - names)}"
+    assert names == EXPECTED_CODES, (
+        f"ReasonCode differs: missing {sorted(EXPECTED_CODES - names)}, extra {sorted(names - EXPECTED_CODES)}"
+    )
     for name in EXPECTED_CODES:
         assert name in str(reason_code[name].value), f"{name} must be returned as its named code"
 
