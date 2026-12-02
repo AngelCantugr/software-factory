@@ -1,0 +1,72 @@
+"""Shared fixtures. The session hook fails the run if any test was skipped."""
+
+import itertools
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+
+class FixedClock:
+    """Callable returning a fixed timezone-aware UTC datetime; tests may advance it."""
+
+    def __init__(self, start: datetime) -> None:
+        self.now = start
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **kwargs: float) -> datetime:
+        self.now += timedelta(**kwargs)
+        return self.now
+
+
+class FixedIds:
+    """Callable returning 16 lowercase hex characters, in a predictable sequence."""
+
+    def __init__(self) -> None:
+        self._counter = itertools.count(1)
+
+    def __call__(self) -> str:
+        return f"{next(self._counter):016x}"
+
+
+@pytest.fixture
+def store_root(tmp_path):
+    """A fresh store root path that does not yet exist, so the store creates it 0700."""
+    return tmp_path / "store"
+
+
+@pytest.fixture
+def fixed_clock():
+    return FixedClock(datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc))
+
+
+@pytest.fixture
+def fixed_ids():
+    return FixedIds()
+
+
+class StubRunner:
+    """Trivial Runner: launch returns a fixed handle, lookup finds nothing."""
+
+    HANDLE = "stub-handle"
+
+    def launch(self, order_id: str, launch_description: dict) -> str:
+        return self.HANDLE
+
+    def lookup(self, order_id: str) -> str | None:
+        return None
+
+
+@pytest.fixture
+def stub_runner():
+    return StubRunner()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter is None:
+        return
+    skipped = reporter.stats.get("skipped", [])
+    if skipped and session.exitstatus == 0:
+        session.exitstatus = 1

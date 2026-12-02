@@ -1,0 +1,9 @@
+{
+  "spec-kit-dev": {
+    "hooks": {
+      "dependency_checks": {
+        "command": "uv run pytest -q"
+      }
+    }
+  }
+}

@@ -26,7 +26,7 @@ behavior in the layer that owns it and record it as a bug in that layer's PR des
 Scaffolding, reason codes, the lifecycle and actor tables, the lifecycle doc check and the
 entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table), SC-006.
 
-- [ ] T001 [SKIP-TDD: project scaffolding and test configuration, no product behavior] Create
+- [x] T001 [SKIP-TDD: project scaffolding and test configuration, no product behavior] Create
       pyproject.toml (requires-python >=3.12, [tool.uv] package=false, pytest pythonpath ["src",
       "."], dev group with pytest, no [project.scripts]), run `uv lock`, add .gitignore
       (__pycache__, .venv, .pytest_cache), src/software_factory/__init__.py,
@@ -38,7 +38,7 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
 
 ### Reason codes
 
-- [ ] T002 [RED] Write failing test: FactoryError carries a reason code from the one enumeration
+- [x] T002 [RED] Write failing test: FactoryError carries a reason code from the one enumeration
       (MISSING_FIELD, INVALID_FIELD, UNKNOWN_RUNNER, SECRET_IN_BRIEF, ORDER_SEALED, ORDER_NOT_FOUND,
       ORDER_CANCELLED, NOT_SEALED, ALREADY_DISPATCHED, HASH_MISMATCH, APPROVAL_REQUIRED,
       INVALID_TRANSITION, INVALID_FILTER, INVALID_ACTOR, UNSAFE_STORE_PATH, LAUNCH_NOT_FOUND,
@@ -46,60 +46,65 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
       such as launch_description.model) and `location` (path and line such as brief:3), and accepts
       no other free-text argument —
       tests/unit/test_errors.py::test_reason_codes_exact_and_error_is_structured (SC-004, FR-015)
-- [ ] T003 [GREEN] Implement: FactoryError with code, field and location, and the ReasonCode
+- [x] T003 [GREEN] Implement: FactoryError with code, field and location, and the ReasonCode
       enumeration — src/software_factory/errors.py (SC-004, FR-015) (pairs: T002)
 
 ### Lifecycle table
 
-- [ ] T004 [RED] Write failing test: every allowed (from, to) pair in the FR-011 table is accepted
+- [x] T004 [RED] Write failing test: every allowed (from, to) pair in the FR-011 table is accepted
       by `transition()` and returns the new status —
       tests/unit/test_lifecycle_transitions.py::test_allowed_pairs_accepted (FR-011)
-- [ ] T005 [GREEN] Implement: the transition table as data and `transition()` for allowed pairs —
+- [x] T005 [GREEN] Implement: the transition table as data and `transition()` for allowed pairs —
       src/software_factory/lifecycle.py (FR-011) (pairs: T004)
-- [ ] T006 [RED] Write failing test: pairs outside the table (draft->running, draft->cancelled,
+- [x] T006 [RED] Write failing test: pairs outside the table (draft->running, draft->cancelled,
       launching->cancelled, failed->landed, cancelled->landed) raise INVALID_TRANSITION —
       tests/unit/test_lifecycle_transitions.py::test_disallowed_pairs_refused (FR-011)
-- [ ] T007 [GREEN] Implement: refuse every pair not in the table with INVALID_TRANSITION —
+- [x] T007 [GREEN] Implement: refuse every pair not in the table with INVALID_TRANSITION —
       src/software_factory/lifecycle.py (FR-011) (pairs: T006)
 
 ### Actor rules
 
-- [ ] T008 [RED] Write failing test: the closed actor set is model, operator, core; the
+- [x] T008 [RED] Write failing test: the closed actor set is model, operator, core; the
       operation-to-allowed-actor table matches data-model.md; a missing or other actor raises
       INVALID_ACTOR — tests/unit/test_actors.py::test_actor_table_and_invalid_actor (FR-020)
-- [ ] T009 [GREEN] Implement: the actor set, the operation-to-actor table and `check_actor()` —
+- [x] T009 [GREEN] Implement: the actor set, the operation-to-actor table and `check_actor()` —
       src/software_factory/lifecycle.py (FR-020) (pairs: T008)
+- [x] T162 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_actors.py::test_non_string_actor_refused: check_actor refuses a non-string or unhashable actor (an int, a list, a dict) with INVALID_ACTOR rather than raising TypeError (FR-020) (from: T009)
 
 ### Lifecycle documentation
 
-- [ ] T010 [RED] Write failing test: the Markdown rendered from the transition table equals the
+- [x] T010 [RED] Write failing test: the Markdown rendered from the transition table equals the
       block between the generated markers in docs/lifecycle.md —
       tests/contract/test_lifecycle_doc.py::test_doc_matches_table (SC-006)
-- [ ] T011 [GREEN] Implement: `render_markdown()` and docs/lifecycle.md with generated-block markers
+- [x] T011 [GREEN] Implement: `render_markdown()` and docs/lifecycle.md with generated-block markers
       — src/software_factory/lifecycle.py, docs/lifecycle.md (SC-006) (pairs: T010)
 
 ### Entry-point guard
 
-- [ ] T012 [RED] Write failing test: `find_entry_points()` reports [project.scripts],
+- [x] T012 [RED] Write failing test: `find_entry_points()` reports [project.scripts],
       [project.gui-scripts] and [project.entry-points] found in a synthetic pyproject.toml —
       tests/unit/test_entry_points.py::test_detects_config_entry_points (FR-018)
-- [ ] T013 [GREEN] Implement: config entry-point detection — src/software_factory/entry_points.py
+- [x] T013 [GREEN] Implement: config entry-point detection — src/software_factory/entry_points.py
       (FR-018) (pairs: T012)
-- [ ] T014 [RED] Write failing test: `find_entry_points()` reports a __main__.py in a synthetic
+- [x] T014 [RED] Write failing test: `find_entry_points()` reports a __main__.py in a synthetic
       package tree — tests/unit/test_entry_points.py::test_detects_main_module (FR-018)
-- [ ] T015 [GREEN] Implement: __main__.py detection — src/software_factory/entry_points.py (FR-018)
+- [x] T015 [GREEN] Implement: __main__.py detection — src/software_factory/entry_points.py (FR-018)
       (pairs: T014)
-- [ ] T016 [RED] Write failing test: `find_entry_points()` reports an import of a server or MCP
+- [x] T016 [RED] Write failing test: `find_entry_points()` reports an import of a server or MCP
       module found by parsing imports with `ast`, and does not flag its own list of module names
       held as strings — tests/unit/test_entry_points.py::test_detects_server_imports_not_own_strings
       (FR-018)
-- [ ] T017 [GREEN] Implement: AST-based import detection — src/software_factory/entry_points.py
+- [x] T017 [GREEN] Implement: AST-based import detection — src/software_factory/entry_points.py
       (FR-018) (pairs: T016)
-- [ ] T018 [RED] Write failing test: scanning the repository root ignores .venv, .git and tests/
+- [x] T018 [RED] Write failing test: scanning the repository root ignores .venv, .git and tests/
       fixtures and reports a clean repo —
       tests/contract/test_no_entry_points.py::test_repo_has_no_entry_points (FR-018)
-- [ ] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
+- [x] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
       src/software_factory/entry_points.py (FR-018) (pairs: T018)
+- [x] T163 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_unparseable_python_file_is_skipped: find_entry_points() skips a .py file with a syntax error or undecodable bytes and still reports entry points in the other files (FR-018) (from: T019)
+- [x] T164 [RED] Write failing test: find_entry_points() reports a from-import that names a server submodule (from http import server, from xmlrpc import server) — tests/unit/test_entry_points.py::test_detects_server_submodule_from_import (FR-018) (from: T017)
+- [x] T165 [GREEN] Implement: check the qualified module.name of each alias in a from-import against the server modules — src/software_factory/entry_points.py (FR-018) (from: T017) (pairs: T164)
+- [x] T166 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_relative_from_import_is_ignored: a relative from-import (from .mcp import x, from . import server) inside the scanned project is not reported as a server import (FR-018) (from: T165)
 
 ## PR 2: Store and events
 
@@ -111,201 +116,219 @@ at the chosen point (research R10).
 
 ### Path safety and creation
 
-- [ ] T020 [RED] Write failing test: order ids not matching ^ord_[0-9a-f]{16}$ (including ../x and
+- [x] T020 [RED] Write failing test: order ids not matching ^ord_[0-9a-f]{16}$ (including ../x and
       absolute paths) raise ORDER_NOT_FOUND before any file is touched —
       tests/unit/test_store.py::test_invalid_order_id_is_not_found (FR-014)
-- [ ] T021 [GREEN] Implement: order id validation — src/software_factory/store.py (FR-014)
+- [x] T021 [GREEN] Implement: order id validation — src/software_factory/store.py (FR-014)
       (pairs: T020)
-- [ ] T022 [RED] Write failing test: a generated id is ord_ plus 16 lowercase hex characters from
+- [x] T022 [RED] Write failing test: a generated id is ord_ plus 16 lowercase hex characters from
       the injected id source — tests/unit/test_store.py::test_generated_id_format (FR-001)
-- [ ] T023 [GREEN] Implement: id generation through the injectable source —
+- [x] T023 [GREEN] Implement: id generation through the injectable source —
       src/software_factory/store.py (FR-001) (pairs: T022)
-- [ ] T024 [RED] Write failing test: a symlinked store root raises UNSAFE_STORE_PATH, and a new root
+- [x] T024 [RED] Write failing test: a symlinked store root raises UNSAFE_STORE_PATH, and a new root
       is created with mode 0700 —
       tests/unit/test_store.py::test_symlinked_root_refused_and_root_mode (FR-014)
-- [ ] T025 [GREEN] Implement: open the root with O_DIRECTORY|O_NOFOLLOW and create it 0700 —
+- [x] T025 [GREEN] Implement: open the root with O_DIRECTORY|O_NOFOLLOW and create it 0700 —
       src/software_factory/store.py (FR-014) (pairs: T024)
-- [ ] T026 [RED] Write failing test: an order is built in a .tmp-<random> directory and renamed into
+- [x] T026 [RED] Write failing test: an order is built in a .tmp-<random> directory and renamed into
       place, and an id collision retries with a new id instead of merging —
       tests/unit/test_store.py::test_create_renames_into_place_and_collision_retries (FR-014)
-- [ ] T027 [GREEN] Implement: temp-directory build, exclusive rename and collision retry —
+- [x] T027 [GREEN] Implement: temp-directory build, exclusive rename and collision retry —
       src/software_factory/store.py (FR-014) (pairs: T026)
-- [ ] T028 [RED] Write failing test: enumeration skips .tmp-* directories, directories without
+- [x] T028 [RED] Write failing test: enumeration skips .tmp-* directories, directories without
       order.json, symlinks and invalid ids —
       tests/unit/test_store.py::test_enumeration_skips_unsafe_entries (FR-013, FR-014)
-- [ ] T029 [GREEN] Implement: safe enumeration of order ids — src/software_factory/store.py (FR-013,
+- [x] T029 [GREEN] Implement: safe enumeration of order ids — src/software_factory/store.py (FR-013,
       FR-014) (pairs: T028)
-- [ ] T030 [RED] Write failing test: files are created mode 0600 and a symlinked order directory or
+- [x] T030 [RED] Write failing test: files are created mode 0600 and a symlinked order directory or
       file raises UNSAFE_STORE_PATH —
       tests/unit/test_store.py::test_files_owner_only_and_symlinks_refused (FR-014)
-- [ ] T031 [GREEN] Implement: directory-descriptor file opens with O_NOFOLLOW and 0600 modes —
+- [x] T031 [GREEN] Implement: directory-descriptor file opens with O_NOFOLLOW and 0600 modes —
       src/software_factory/store.py (FR-014) (pairs: T030)
 
 ### Events
 
-- [ ] T032 [RED] Write failing test: `store.append_event()` writes one fsynced JSON line per event,
+- [x] T032 [RED] Write failing test: `store.append_event()` writes one fsynced JSON line per event,
       with seq increasing from 1 and the order.json version recorded —
       tests/unit/test_store.py::test_append_event_assigns_sequential_seq (FR-012)
-- [ ] T033 [GREEN] Implement: append-only events.jsonl with sequential seq —
+- [x] T033 [GREEN] Implement: append-only events.jsonl with sequential seq —
       src/software_factory/store.py (FR-012) (pairs: T032)
-- [ ] T034 [RED] Write failing test: readers ignore a final line with no terminating newline —
+- [x] T034 [RED] Write failing test: readers ignore a final line with no terminating newline —
       tests/unit/test_store.py::test_torn_last_line_ignored_by_readers (FR-012)
-- [ ] T035 [GREEN] Implement: reader that drops an unterminated last line —
+- [x] T035 [GREEN] Implement: reader that drops an unterminated last line —
       src/software_factory/store.py (FR-012) (pairs: T034)
-- [ ] T036 [RED] Write failing test: the next append truncates a torn last line before writing —
+- [x] T036 [RED] Write failing test: the next append truncates a torn last line before writing —
       tests/unit/test_store.py::test_append_truncates_torn_line (FR-012)
-- [ ] T037 [GREEN] Implement: torn-line truncation on append — src/software_factory/store.py
+- [x] T037 [GREEN] Implement: torn-line truncation on append — src/software_factory/store.py
       (FR-012) (pairs: T036)
 
 ### Lock and commit
 
-- [ ] T038 [RED] Write failing test: 100 threads appending to one order's events concurrently get
+- [x] T038 [RED] Write failing test: 100 threads appending to one order's events concurrently get
       distinct, gap-free seq numbers, because append runs under a per-order flock that opens a fresh
       descriptor on order.lock per acquisition —
       tests/integration/test_store_atomicity.py::test_concurrent_appends_distinct_seq (FR-008,
       FR-012, FR-014)
-- [ ] T039 [GREEN] Implement: per-order `store.lock()` context manager with a fresh descriptor per
+- [x] T039 [GREEN] Implement: per-order `store.lock()` context manager with a fresh descriptor per
       acquisition, and seq assignment inside it — src/software_factory/store.py (FR-008, FR-012,
       FR-014) (pairs: T038)
-- [ ] T040 [RED] Write failing test: a spawn child that exits inside `store.commit()` before
+- [x] T040 [RED] Write failing test: a spawn child that exits inside `store.commit()` before
       os.replace leaves order.json with its old content —
       tests/integration/test_store_atomicity.py::test_crash_before_replace_keeps_old_state (FR-014,
       SC-005)
-- [ ] T041 [GREEN] Implement: `store.commit()` atomic replace: temp file in the same directory,
+- [x] T041 [GREEN] Implement: `store.commit()` atomic replace: temp file in the same directory,
       fsync, replace via directory descriptors, directory fsync — src/software_factory/store.py
       (FR-014, SC-005) (pairs: T040)
-- [ ] T042 [RED] Write failing test: `store.commit(order_id, record, last_commit)` writes version+1
+- [x] T042 [RED] Write failing test: `store.commit(order_id, record, last_commit)` writes version+1
       and the given last_commit {type, actor, reason, from_status, to_status} in the same replace,
       and a spawn child that exits right after os.replace leaves that new content; later layers seed
       test states through this same call —
       tests/integration/test_store_atomicity.py::test_commit_writes_version_and_last_commit (FR-012,
       FR-014, SC-005)
-- [ ] T043 [GREEN] Implement: version increment and last_commit inside the commit replace —
+- [x] T043 [GREEN] Implement: version increment and last_commit inside the commit replace —
       src/software_factory/store.py (FR-012, FR-014, SC-005) (pairs: T042)
+- [x] T167 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/integration/test_store_atomicity.py::test_nested_lock_and_commit_contract: in one thread, lock() held while calling append_event and commit on the same order does not deadlock, while a second thread trying lock() on that order blocks until the first releases; commit returns the written record (version and last_commit); and commit on a missing order raises ORDER_NOT_FOUND (FR-014) (from: T039)
 
 ### Reconcile
 
-- [ ] T044 [RED] Write failing test: `store.reconcile()` appends exactly one missing event rebuilt
+- [x] T044 [RED] Write failing test: `store.reconcile()` appends exactly one missing event rebuilt
       from order.json.last_commit with its original type, actor and reason and recovered=true, and a
       recovered dispatched event takes request_hash and approval_source from order.json.approval —
       tests/unit/test_store.py::test_reconcile_rebuilds_missing_event_from_last_commit (FR-012,
       SC-005)
-- [ ] T045 [GREEN] Implement: reconcile from last_commit and approval —
+- [x] T045 [GREEN] Implement: reconcile from last_commit and approval —
       src/software_factory/store.py (FR-012, SC-005) (pairs: T044)
-- [ ] T046 [RED] Write failing test: reconcile appends nothing when the last event's version equals
+- [x] T046 [RED] Write failing test: reconcile appends nothing when the last event's version equals
       order.json.version, and the store's read functions never write —
       tests/unit/test_store.py::test_reconcile_noop_and_reads_never_write (FR-012)
-- [ ] T047 [GREEN] Implement: version comparison and write-free read functions —
+- [x] T047 [GREEN] Implement: version comparison and write-free read functions —
       src/software_factory/store.py (FR-012) (pairs: T046)
+- [x] T168 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_store.py::test_reconcile_timestamp_and_missing_fields: with a Store built on the fixed_clock fixture, a recovered event takes at from the record updated_at when present and from the injected clock otherwise; reconcile on an order whose record lacks last_commit, or a dispatched last_commit with no approval, raises MISSING_FIELD and appends nothing (FR-012) (from: T045)
+- [x] T169 [RED] Write failing test: a store root reached through a symlinked ancestor (<link>/nested) or given as a symlink with a trailing slash (<link>/) raises UNSAFE_STORE_PATH and creates nothing in the symlink target — tests/unit/test_store.py::test_symlinked_root_ancestor_refused (FR-014) (from: T025)
+- [x] T170 [GREEN] Implement: open the store root component by component through directory descriptors with O_NOFOLLOW, creating missing parents the same way — src/software_factory/store.py (FR-014) (from: T025) (pairs: T169)
+- [x] T171 [RED] Write failing test: the first append_event on an order fsyncs the order directory after creating events.jsonl, so the new file name is durable — tests/unit/test_store.py::test_first_append_fsyncs_order_directory (FR-012, FR-014) (from: T033)
+- [x] T172 [GREEN] Implement: fsync the order directory when append_event creates events.jsonl — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T171)
+- [x] T173 [RED] Write failing test: creating a missing store root (or missing ancestors) fsyncs each parent directory after creating its child, so the new root entry survives a host crash — tests/unit/test_store.py::test_created_root_components_fsync_parent (FR-012, FR-014) (from: T025)
+- [x] T174 [GREEN] Implement: fsync the parent directory descriptor after each directory _open_root creates — src/software_factory/store.py (FR-012, FR-014) (from: T025) (pairs: T173)
+- [x] T178 [RED] Write failing test: a read_events that overlaps the first append after a crash left a torn final line never returns a partial or merged event: with the reader paused after its first read of the torn file, the append repairs the tail and writes the event, and the reader then returns either the events before the repair or the complete log, never a fragment spliced with the new bytes — tests/integration/test_store_atomicity.py::test_read_events_never_sees_spliced_torn_tail (FR-012, FR-014) (from: T033)
+- [x] T179 [GREEN] Implement: the appender holds an exclusive flock on the events file while it repairs a torn tail and appends, and read_events takes a shared flock on the descriptor it already opened, which still creates and modifies nothing — src/software_factory/store.py (FR-012, FR-014) (from: T033) (pairs: T178)
 
 ## PR 3: Create and seal
 
 Canonical hashing, the secret scan, the Runner interface, OrderCore construction, draft operations
 and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 
-- [ ] T048 [SKIP-TDD: interface declaration only, no behavior] Declare the Runner protocol (launch,
+- [x] T048 [SKIP-TDD: interface declaration only, no behavior] Declare the Runner protocol (launch,
       lookup) in runner.py and add a trivial stub Runner fixture to tests/conftest.py beside the
       fixtures from the scaffolding task — src/software_factory/runner.py, tests/conftest.py
       (research R6)
 
 ### Hashing
 
-- [ ] T049 [RED] Write failing test: the hash is SHA-256 over exactly json.dumps(fields,
+- [x] T049 [RED] Write failing test: the hash is SHA-256 over exactly json.dumps(fields,
       sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False) encoded as UTF-8,
       stored as sha256:<hex>, and changing any single sealed field (one parametrized case per field,
       including launch_description.model) changes it —
       tests/unit/test_hashing.py::test_canonical_encoding_and_every_field_covered (FR-003, SC-003)
-- [ ] T050 [GREEN] Implement: canonical encoding and request hash over every sealed field —
+- [x] T050 [GREEN] Implement: canonical encoding and request hash over every sealed field —
       src/software_factory/hashing.py (FR-003, SC-003) (pairs: T049)
-- [ ] T051 [RED] Write failing test: a float, NaN or non-string key anywhere in a sealed field
+- [x] T051 [RED] Write failing test: a float, NaN or non-string key anywhere in a sealed field
       raises INVALID_FIELD with err.field naming the path, and true and 1 hash differently —
       tests/unit/test_hashing.py::test_non_canonical_values_refused (FR-003, FR-002)
-- [ ] T052 [GREEN] Implement: sealed-value type check — src/software_factory/hashing.py (FR-003,
+- [x] T052 [GREEN] Implement: sealed-value type check — src/software_factory/hashing.py (FR-003,
       FR-002) (pairs: T051)
 
 ### Secret scan
 
-- [ ] T053 [RED] Write failing test: each FR-016 pattern (private key header, ghp_/github_pat_
+- [x] T053 [RED] Write failing test: each FR-016 pattern (private key header, ghp_/github_pat_
       token, sk- key, AKIA key id) is caught and its not-caught example passes —
       tests/unit/test_secret_scan.py::test_patterns_caught_and_not_caught (FR-016)
-- [ ] T054 [GREEN] Implement: the fixed pattern table and line scanner —
+- [x] T054 [GREEN] Implement: the fixed pattern table and line scanner —
       src/software_factory/secrets_scan.py (FR-016) (pairs: T053)
-- [ ] T055 [RED] Write failing test: err.location names path and line (brief:3, memories[2]:5,
+- [x] T055 [RED] Write failing test: err.location names path and line (brief:3, memories[2]:5,
       launch_description.args.env.TOKEN:1, deliverable_predicate.verify[0].cmd:1, repo:1) and every
       string leaf is walked — tests/unit/test_secret_scan.py::test_locations_and_leaf_walk (FR-016)
-- [ ] T056 [GREEN] Implement: string-leaf walk with path naming —
+- [x] T056 [GREEN] Implement: string-leaf walk with path naming —
       src/software_factory/secrets_scan.py (FR-016) (pairs: T055)
-- [ ] T057 [RED] Write failing test: the raised error and its string contain the location and
+- [x] T057 [RED] Write failing test: the raised error and its string contain the location and
       pattern name but never the matched value —
       tests/unit/test_secret_scan.py::test_error_never_contains_value (FR-016, FR-015)
-- [ ] T058 [GREEN] Implement: value-free SECRET_IN_BRIEF error —
+- [x] T058 [GREEN] Implement: value-free SECRET_IN_BRIEF error —
       src/software_factory/secrets_scan.py (FR-016, FR-015) (pairs: T057)
 
 ### Create and draft
 
-- [ ] T059 [RED] Write failing test: OrderCore(store_root, runners, clock=, ids=) `create_order`
+- [x] T059 [RED] Write failing test: OrderCore(store_root, runners, clock=, ids=) `create_order`
       returns an ord_ id, status draft, with one created event whose actor is the caller's —
       tests/unit/test_create.py::test_create_order_draft_and_created_event (FR-001, FR-012, FR-020)
-- [ ] T060 [GREEN] Implement: OrderCore construction and create_order — src/software_factory/core.py
+- [x] T060 [GREEN] Implement: OrderCore construction and create_order — src/software_factory/core.py
       (FR-001, FR-012, FR-020) (pairs: T059)
-- [ ] T061 [RED] Write failing test: create_order and update_draft refuse a field name outside
+- [x] T061 [RED] Write failing test: create_order and update_draft refuse a field name outside
       FR-001 (including approval) with INVALID_FIELD and write nothing —
       tests/unit/test_create.py::test_unknown_draft_field_refused (FR-001, FR-009)
-- [ ] T062 [GREEN] Implement: FR-001 field allow-list — src/software_factory/core.py (FR-001,
+- [x] T062 [GREEN] Implement: FR-001 field allow-list — src/software_factory/core.py (FR-001,
       FR-009) (pairs: T061)
-- [ ] T063 [RED] Write failing test: create_order and update_draft refuse a missing actor or actor
+- [x] T063 [RED] Write failing test: create_order and update_draft refuse a missing actor or actor
       core with INVALID_ACTOR — tests/unit/test_create.py::test_draft_operations_check_actor
       (FR-020)
-- [ ] T064 [GREEN] Implement: actor check on draft operations — src/software_factory/core.py
+- [x] T064 [GREEN] Implement: actor check on draft operations — src/software_factory/core.py
       (FR-020) (pairs: T063)
-- [ ] T065 [RED] Write failing test: update_draft changes a draft's fields, and on any non-draft
+- [x] T065 [RED] Write failing test: update_draft changes a draft's fields, and on any non-draft
       order is refused with ORDER_SEALED with the stored order unchanged —
       tests/unit/test_create.py::test_update_draft_and_sealed_refused (FR-004)
-- [ ] T066 [GREEN] Implement: update_draft with the sealed-field refusal —
+- [x] T066 [GREEN] Implement: update_draft with the sealed-field refusal —
       src/software_factory/core.py (FR-004) (pairs: T065)
+- [x] T175 [RED] Write failing test: if create_order is interrupted after the order directory is created but before its created event is appended (Store.commit or Store.append_event raising), the stored order can be completed by Store.reconcile, which yields exactly one created event (actor and draft status intact) and an order that carries its order_id and last_commit — tests/unit/test_create.py::test_create_order_interrupted_is_recoverable (FR-012, FR-014) (from: T060)
+- [x] T176 [GREEN] Implement: create_order writes its order_id and last_commit into the record it creates, so every interruption leaves an order that reconcile can finish — src/software_factory/core.py (FR-012, FR-014) (from: T060) (pairs: T175)
+- [x] T177 [SKIP-TDD: test-only regression guard for the collision redraw and attempt cap that T176 added; the behavior already exists, so there is no RED step] Add test: create_order redraws when its first id collides with an existing order (the returned id is the next one, the stored order_id equals its directory name, no .tmp or orphan directory remains), and raises UNSAFE_STORE_PATH once an id source that always collides has been drawn from 8 times — tests/unit/test_create.py::test_create_order_id_collision_redraw_and_cap (FR-012) (from: T060)
 
 ### Seal
 
-- [ ] T067 [RED] Write failing test: sealing a complete draft that has empty memories ([]) and empty
+- [x] T067 [RED] Write failing test: sealing a complete draft that has empty memories ([]) and empty
       conventions ("") sets status sealed, target branch factory/<order-id>, a request hash over
       every sealed field, writes request.json and appends one sealed event whose actor is the
       caller's — tests/unit/test_seal.py::test_seal_complete_draft (FR-003, FR-020, US1)
-- [ ] T068 [GREEN] Implement: seal_order success path — src/software_factory/core.py (FR-003,
+- [x] T068 [GREEN] Implement: seal_order success path — src/software_factory/core.py (FR-003,
       FR-020, US1) (pairs: T067)
-- [ ] T069 [RED] Write failing test: seal_order with a missing actor or actor core raises
+- [x] T069 [RED] Write failing test: seal_order with a missing actor or actor core raises
       INVALID_ACTOR and writes nothing — tests/unit/test_seal.py::test_seal_checks_actor (FR-020)
-- [ ] T070 [GREEN] Implement: actor check first in seal_order — src/software_factory/core.py
+- [x] T070 [GREEN] Implement: actor check first in seal_order — src/software_factory/core.py
       (FR-020) (pairs: T069)
-- [ ] T071 [RED] Write failing test: a draft missing exactly one required field raises MISSING_FIELD
+### Seal field checks
+
+- [x] T071 [RED] Write failing test: a draft missing exactly one required field raises MISSING_FIELD
       with err.field naming it, one parametrized case per field (intent, brief, repo, base_sha,
       runner_id, launch_description, launch_description.model, deliverable_predicate), status stays
       draft, no event — tests/unit/test_seal.py::test_missing_field_refused (FR-002)
-- [ ] T072 [GREEN] Implement: required-field check in the specified order —
+- [x] T072 [GREEN] Implement: required-field check in the specified order —
       src/software_factory/core.py (FR-002) (pairs: T071)
-- [ ] T073 [RED] Write failing test: a base SHA that is not exactly 40 hexadecimal characters raises
+- [x] T073 [RED] Write failing test: a base SHA that is not exactly 40 hexadecimal characters raises
       INVALID_FIELD with err.field base_sha — tests/unit/test_seal.py::test_bad_base_sha_refused
       (FR-002)
-- [ ] T074 [GREEN] Implement: base SHA format check — src/software_factory/core.py (FR-002)
+- [x] T074 [GREEN] Implement: base SHA format check — src/software_factory/core.py (FR-002)
       (pairs: T073)
-- [ ] T075 [RED] Write failing test: a runner_id not in the runners mapping raises UNKNOWN_RUNNER —
+- [x] T075 [RED] Write failing test: a runner_id not in the runners mapping raises UNKNOWN_RUNNER —
       tests/unit/test_seal.py::test_unknown_runner_refused (FR-002)
-- [ ] T076 [GREEN] Implement: runner registry check — src/software_factory/core.py (FR-002)
+- [x] T076 [GREEN] Implement: runner registry check — src/software_factory/core.py (FR-002)
       (pairs: T075)
-- [ ] T077 [RED] Write failing test: a secret in any scanned field (brief, intent, repo,
+- [x] T077 [RED] Write failing test: a secret in any scanned field (brief, intent, repo,
       conventions, a memory, launch_description, a verify command) raises SECRET_IN_BRIEF —
       tests/unit/test_seal.py::test_secret_in_any_scanned_field_refused (FR-016)
-- [ ] T078 [GREEN] Implement: run the scan across every scanned field at seal —
+- [x] T078 [GREEN] Implement: run the scan across every scanned field at seal —
       src/software_factory/core.py (FR-016) (pairs: T077)
-- [ ] T079 [RED] Write failing test: when several field conditions apply the first in MISSING_FIELD,
+- [x] T079 [RED] Write failing test: when several field conditions apply the first in MISSING_FIELD,
       INVALID_FIELD, UNKNOWN_RUNNER, SECRET_IN_BRIEF order wins (a bad SHA plus a secret gives
       INVALID_FIELD) — tests/unit/test_seal.py::test_seal_check_order (FR-002)
-- [ ] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
+- [x] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
       (pairs: T079)
-- [ ] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
+- [x] T180 [SKIP-TDD: test-only regression guard for the check_sealed_values call and the non-string runner_id refusal that T072-T076 added; the behavior already exists, so there is no RED step] Add test: seal_order refuses a draft whose sealed values hold a float, NaN or non-string key with INVALID_FIELD naming the path (for example launch_description.args.temperature), and a non-string runner_id with UNKNOWN_RUNNER, leaving the store unchanged — tests/unit/test_seal.py::test_seal_refuses_unsealable_values_and_non_string_runner (FR-002) (from: T074)
+### Seal state and crash safety
+
+- [x] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
       and changes nothing, even when its fields would also fail MISSING_FIELD, because the state
       check runs before field checks —
       tests/unit/test_seal.py::test_seal_non_draft_refused_before_field_checks (FR-011, FR-002)
-- [ ] T082 [GREEN] Implement: seal state check ahead of field checks — src/software_factory/core.py
+- [x] T082 [GREEN] Implement: seal state check ahead of field checks — src/software_factory/core.py
       (FR-011, FR-002) (pairs: T081)
 - [ ] T083 [RED] Write failing test: a crash after request.json is written but before order.json
       commits leaves a draft that a retried seal completes, overwriting the leftover request.json —
@@ -314,6 +337,7 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
 - [ ] T084 [GREEN] Implement: seal writes request.json by atomic replace, then commits order.json;
       request.json is authoritative only when status is not draft — src/software_factory/core.py
       (FR-014, SC-005) (pairs: T083)
+- [x] T181 [SKIP-TDD: test-only regression guard for seal crash safety: the seal already writes request.json by atomic replace and then commits order.json, so the RED test written for the abandoned pair passed against the existing code; the test is kept as a guard] Add test: a crash after request.json is written but before order.json commits leaves a draft that a retried seal completes, overwriting the leftover request.json — tests/integration/test_seal_crash.py::test_crash_between_request_and_order_files (FR-014, SC-005) (from: T083)
 
 ## PR 4: Dispatch and resolve
 

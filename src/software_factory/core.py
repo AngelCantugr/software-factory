@@ -1,0 +1,236 @@
+"""The order core: draft creation and update (FR-001, FR-004, FR-009, FR-012, FR-020)."""
+
+import json
+import os
+import secrets
+import threading
+from datetime import UTC, datetime
+
+from software_factory.errors import FactoryError, ReasonCode
+from software_factory.hashing import check_sealed_values, request_hash
+from software_factory.lifecycle import check_actor, transition
+from software_factory.secrets_scan import scan_secrets
+from software_factory.store import Store
+
+# The FR-001 draft field names; anything else (an approval, a hash, a status) is INVALID_FIELD.
+DRAFT_FIELDS = frozenset(
+    {
+        "intent",
+        "brief",
+        "repo",
+        "base_sha",
+        "runner_id",
+        "launch_description",
+        "deliverable_predicate",
+        "memories",
+        "conventions",
+    }
+)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _check_fields(fields) -> None:
+    if not isinstance(fields, dict):
+        raise FactoryError(ReasonCode.INVALID_FIELD)
+    for name in fields:
+        if name not in DRAFT_FIELDS:
+            raise FactoryError(ReasonCode.INVALID_FIELD, field=str(name))
+
+
+# Required at seal, in the data-model "Seal check order"; `launch_description.model` follows its parent.
+_REQUIRED_AT_SEAL = (
+    "intent",
+    "brief",
+    "repo",
+    "base_sha",
+    "runner_id",
+    "launch_description",
+    "launch_description.model",
+    "deliverable_predicate",
+)
+_SCANNED_FIELDS = ("intent", "brief", "repo", "conventions", "memories", "launch_description")
+_HEX = frozenset("0123456789abcdefABCDEF")
+
+
+def _is_empty(value) -> bool:
+    return value is None or (isinstance(value, str | dict | list) and len(value) == 0)
+
+
+def _check_required(draft: dict) -> None:
+    for name in _REQUIRED_AT_SEAL:
+        if name == "launch_description.model":
+            launch = draft.get("launch_description")
+            value = launch.get("model") if isinstance(launch, dict) else None
+        else:
+            value = draft.get(name)
+        if _is_empty(value):
+            raise FactoryError(ReasonCode.MISSING_FIELD, field=name)
+
+
+def _check_valid(draft: dict) -> None:
+    base_sha = draft["base_sha"]
+    if not (isinstance(base_sha, str) and len(base_sha) == 40 and _HEX.issuperset(base_sha)):
+        raise FactoryError(ReasonCode.INVALID_FIELD, field="base_sha")
+    check_sealed_values(draft)
+
+
+def _scan_draft(draft: dict) -> None:
+    scanned = {name: draft[name] for name in _SCANNED_FIELDS if name in draft}
+    predicate = draft["deliverable_predicate"]
+    if isinstance(predicate, dict) and "verify" in predicate:
+        scanned["deliverable_predicate"] = {"verify": predicate["verify"]}
+    scan_secrets(scanned)
+
+
+_MAX_ID_ATTEMPTS = 8
+
+
+class _IdCollision(Exception):
+    """The store wanted a second id for one create: the offered one is already taken."""
+
+
+class OrderCore:
+    def __init__(self, store_root, runners, *, clock=None, ids=None, launch_grace=60):
+        self._clock = clock if clock is not None else _utc_now
+        self._runners = runners
+        self._launch_grace = launch_grace
+        self._ids = ids if ids is not None else (lambda: secrets.token_hex(8))
+        self._offered = threading.local()
+        self._offered.ids = []
+        self._store = Store(store_root, ids=self._offered_id, clock=self._clock)
+
+    def _offered_id(self):
+        pending = getattr(self._offered, "ids", [])
+        if not pending:
+            raise _IdCollision
+        return pending.pop()
+
+    def create_order(self, actor, fields):
+        check_actor("create_order", actor)
+        _check_fields(fields)
+        now = self._clock().isoformat()
+        last_commit = {
+            "type": "created",
+            "actor": actor,
+            "reason": None,
+            "from_status": None,
+            "to_status": "draft",
+        }
+        # Draw the id here so the very first write already carries `order_id` and `last_commit`
+        # (version 0; the commit below makes it version 1 and the one `created` event follows):
+        # a crash right after it leaves an order Store.reconcile can finish (research R3/R4).
+        # The store is handed exactly that id; if it collides with an existing order the store
+        # asks for another, which aborts this attempt so the record is rebuilt with a fresh id.
+        for _ in range(_MAX_ID_ATTEMPTS):
+            raw_id = self._ids()
+            self._offered.ids = [raw_id]
+            try:
+                order_id = self._store.create_order(
+                    {
+                        "order_id": f"ord_{raw_id}",
+                        "status": "draft",
+                        "repo": fields.get("repo"),
+                        "version": 0,
+                        "created_at": now,
+                        "updated_at": now,
+                        "draft": dict(fields),
+                        "approval": None,
+                        "launch_attempt": None,
+                        "response": None,
+                        "reason": None,
+                        "last_commit": last_commit,
+                    }
+                )
+                break
+            except _IdCollision:
+                continue
+            finally:
+                self._offered.ids = []
+        else:
+            raise FactoryError(ReasonCode.UNSAFE_STORE_PATH)
+        record = self._store.read_order(order_id)
+        written = self._store.commit(order_id, record, last_commit)
+        self._store.append_event(
+            order_id, {**last_commit, "version": written["version"], "at": now}
+        )
+        return order_id
+
+    def update_draft(self, actor, order_id, fields):
+        check_actor("update_draft", actor)
+        with self._store.lock(order_id):
+            order = self._store.read_order(order_id)
+            if order["status"] != "draft":
+                raise FactoryError(ReasonCode.ORDER_SEALED)
+            _check_fields(fields)
+            now = self._clock().isoformat()
+            last_commit = {
+                "type": "draft_updated",
+                "actor": actor,
+                "reason": None,
+                "from_status": "draft",
+                "to_status": "draft",
+            }
+            record = {
+                **order,
+                "draft": {**order["draft"], **fields},
+                "updated_at": now,
+            }
+            if "repo" in fields:
+                record["repo"] = fields["repo"]
+            written = self._store.commit(order_id, record, last_commit)
+            self._store.append_event(
+                order_id, {**last_commit, "version": written["version"], "at": now}
+            )
+
+    def seal_order(self, actor, order_id):
+        check_actor("seal_order", actor)
+        with self._store.lock(order_id):
+            order = self._store.read_order(order_id)
+            transition(order["status"], "sealed")
+            draft = order["draft"]
+            _check_required(draft)
+            _check_valid(draft)
+            if not isinstance(draft["runner_id"], str) or draft["runner_id"] not in self._runners:
+                raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
+            _scan_draft(draft)
+            now = self._clock().isoformat()
+            request = {
+                **order["draft"],
+                "order_id": order_id,
+                "target_branch": f"factory/{order_id}",
+            }
+            request["request_hash"] = request_hash(request)
+            self._write_request(order_id, request)
+            last_commit = {
+                "type": "sealed",
+                "actor": actor,
+                "reason": None,
+                "from_status": "draft",
+                "to_status": "sealed",
+            }
+            record = {**order, "status": "sealed", "draft": None, "updated_at": now}
+            written = self._store.commit(order_id, record, last_commit)
+            self._store.append_event(
+                order_id, {**last_commit, "version": written["version"], "at": now}
+            )
+            return request["request_hash"]
+
+    def _write_request(self, order_id, request):
+        """Write request.json by atomic replace, through the order directory descriptor."""
+        store = self._store
+        data = json.dumps(request, sort_keys=True).encode()
+        tmp_name = f".tmp-{secrets.token_hex(8)}"
+        with store._order_dir(order_id) as dir_fd:
+            try:
+                store._write_new_file(dir_fd, tmp_name, data)
+                os.replace(tmp_name, "request.json", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            except BaseException:
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                except OSError:
+                    pass
+                raise
+            os.fsync(dir_fd)
