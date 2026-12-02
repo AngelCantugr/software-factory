@@ -453,3 +453,56 @@ def test_marker_liveness_pid_and_token(store_root, runner, fixed_clock, fixed_id
     finally:
         child.kill()
         child.wait(timeout=TIMEOUT)
+
+
+def proc_start(pid):
+    """Process start time in clock ticks: field 22 of /proc/<pid>/stat (Linux)."""
+    with open(f"/proc/{pid}/stat") as fh:
+        stat = fh.read()
+    return int(stat[stat.rindex(")") + 2 :].split()[19])
+
+
+def test_reused_pid_marker_is_not_alive(store_root, runner, fixed_clock, fixed_ids):
+    if not os.path.exists("/proc/self/stat"):
+        pytest.skip("process start identity is read from /proc (Linux)")
+    core = OrderCore(store_root, {"stub": runner}, clock=fixed_clock, ids=fixed_ids, launch_grace=0)
+    store = Store(store_root)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    try:
+        start = proc_start(child.pid)
+        runner.lookup_returns("handle-reused-pid")
+
+        # (a) the recorded start time is not this process's: the pid was reused, so the marker
+        # is dead and resolve uses lookup instead of staying inconclusive
+        reused_id = seed_launching(
+            core,
+            store,
+            {"pid": child.pid, "process_token": "tok-reused", "started_at": NOW, "pid_start": start - 1},
+        )
+        fixed_clock.advance(hours=1)
+
+        result = core.resolve("core", reused_id)
+
+        assert result == "running", (
+            f"a live pid whose start time differs from the marker's is a reused pid, not the "
+            f"launcher: resolve must use lookup and return 'running', got {result!r} (FR-021)"
+        )
+        assert runner.lookup_count(reused_id) == 1, "lookup runs once for the reused-pid marker"
+
+        # (b) the recorded start time matches the live process: still alive, inconclusive
+        same_id = seed_launching(
+            core,
+            store,
+            {"pid": child.pid, "process_token": "tok-same", "started_at": NOW, "pid_start": start},
+        )
+        fixed_clock.advance(hours=1)
+
+        result = core.resolve("core", same_id)
+
+        assert result == "launching", (
+            f"a live pid with a matching start time is the launcher: inconclusive, got {result!r}"
+        )
+        assert runner.lookup_count(same_id) == 0, "no lookup while the launcher is alive (FR-021)"
+    finally:
+        child.kill()
+        child.wait(timeout=TIMEOUT)
