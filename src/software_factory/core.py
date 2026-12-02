@@ -135,3 +135,6 @@ class OrderCore:
             self._store.append_event(
                 order_id, {**last_commit, "version": written["version"], "at": now}
             )
+
+    def seal_order(self, actor, order_id):
+        return None  # scaffold only; real behavior is implemented by the GREEN task
