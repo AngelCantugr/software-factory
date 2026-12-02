@@ -38,6 +38,8 @@ def _check_fields(fields) -> None:
     for name in fields:
         if name not in DRAFT_FIELDS:
             raise FactoryError(ReasonCode.INVALID_FIELD, field=str(name))
+    for name, value in fields.items():
+        _check_keys(value, name)
 
 
 # Required at seal, in the data-model "Seal check order"; `launch_description.model` follows its parent.
@@ -70,7 +72,43 @@ def _check_required(draft: dict) -> None:
             raise FactoryError(ReasonCode.MISSING_FIELD, field=name)
 
 
+# Required fields whose data-model type is not checked elsewhere (base_sha and runner_id are).
+_TYPED_AT_SEAL = (
+    ("intent", str),
+    ("brief", str),
+    ("repo", str),
+    ("launch_description.model", str),
+    ("deliverable_predicate", dict),
+)
+
+
+def _check_types(draft: dict) -> None:
+    for name, expected in _TYPED_AT_SEAL:
+        if name == "launch_description.model":
+            launch = draft["launch_description"]
+            if not isinstance(launch, dict):
+                continue  # a non-object launch_description keeps its existing handling
+            value = launch["model"]
+        else:
+            value = draft[name]
+        if not isinstance(value, expected):
+            raise FactoryError(ReasonCode.INVALID_FIELD, field=name)
+
+
+def _check_keys(value, path: str = "") -> None:
+    """Refuse a non-string key anywhere inside a draft value (JSON would silently stringify it)."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise FactoryError(ReasonCode.INVALID_FIELD, field=path or None)
+            _check_keys(item, f"{path}.{key}" if path else key)
+    elif isinstance(value, list | tuple):
+        for index, item in enumerate(value):
+            _check_keys(item, f"{path}[{index}]")
+
+
 def _check_valid(draft: dict) -> None:
+    _check_types(draft)
     base_sha = draft["base_sha"]
     if not (isinstance(base_sha, str) and len(base_sha) == 40 and _HEX.issuperset(base_sha)):
         raise FactoryError(ReasonCode.INVALID_FIELD, field="base_sha")
@@ -83,6 +121,16 @@ def _scan_draft(draft: dict) -> None:
     if isinstance(predicate, dict) and "verify" in predicate:
         scanned["deliverable_predicate"] = {"verify": predicate["verify"]}
     scan_secrets(scanned)
+
+
+def _pid_start(pid: int) -> int | None:
+    """Start time of `pid` in clock ticks (/proc/<pid>/stat field 22); None where unavailable."""
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            stat = fh.read()
+        return int(stat[stat.rindex(")") + 2 :].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 _MAX_ID_ATTEMPTS = 8
@@ -172,6 +220,11 @@ class OrderCore:
             if order["status"] != "draft":
                 raise FactoryError(ReasonCode.ORDER_SEALED)
             _check_fields(fields)
+            if order.get("last_commit") is not None:
+                # Recover a committed-but-unlogged event first, so versions stay contiguous;
+                # only once this update will proceed, so a refusal writes nothing.
+                self._store.reconcile(order_id)
+                order = self._store.read_order(order_id)
             now = self._clock().isoformat()
             last_commit = {
                 "type": "draft_updated",
@@ -372,8 +425,11 @@ class OrderCore:
         except ProcessLookupError:
             return False
         except OSError:
-            return True  # exists but is not ours to signal
-        return True
+            pass  # exists but is not ours to signal
+        recorded = marker.get("pid_start")
+        current = _pid_start(pid)
+        # A live pid that started at another time is a reused pid, not the launcher.
+        return recorded is None or current is None or recorded == current
 
     def _record_inconclusive(self, order_id, order):
         """Append the one event-only `resolution_inconclusive` event; order.json is not touched."""
@@ -433,6 +489,7 @@ class OrderCore:
                 "pid": os.getpid(),
                 "process_token": token,
                 "started_at": now,
+                "pid_start": _pid_start(os.getpid()),
             },
             "updated_at": now,
         }

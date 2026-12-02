@@ -146,12 +146,18 @@ def test_in_flight_marker_lifecycle(core, store, runner):
     during = seen["order"]
     assert during["status"] == "launching", "the runner is called while the order is launching"
     marker = during["launch_attempt"]
-    assert isinstance(marker, dict) and set(marker) == {"pid", "process_token", "started_at"}, (
-        f"the launching commit writes launch_attempt {{pid, process_token, started_at}}, got {marker!r}"
-    )
+    assert isinstance(marker, dict) and set(marker) == {
+        "pid",
+        "process_token",
+        "started_at",
+        "pid_start",
+    }, f"the launching commit writes launch_attempt {{pid, process_token, started_at, pid_start}}, got {marker!r}"
     assert marker["pid"] == os.getpid(), "the marker names the dispatching process"
     assert isinstance(marker["process_token"], str) and marker["process_token"]
     assert marker["started_at"] == NOW
+    with open("/proc/self/stat") as stat:
+        own_start = int(stat.read().rsplit(")", 1)[1].split()[19])
+    assert marker["pid_start"] == own_start, "the marker records the dispatching process start time"
     assert during["response"] is None, "no handle is stored before launch returns"
     after = store.read_order(order_id)
     assert after["launch_attempt"] is None, "storing the handle clears the marker (FR-010, FR-021)"

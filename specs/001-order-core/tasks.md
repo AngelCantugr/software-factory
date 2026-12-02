@@ -634,14 +634,14 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
       SC-to-test mapping held in the test module (SC-001 to SC-006, each to its test node ids) where
       every listed node id exists in the collected suite — tests/contract/test_sc_coverage.py
       (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
-- [ ] T196 [RED] Write failing test: sealing an order whose required fields have the wrong type (a boolean intent, a number brief, a list repo, a boolean model, a boolean deliverable predicate) is refused with INVALID_FIELD naming that field and the order stays draft — tests/unit/test_seal.py::test_seal_rejects_wrong_typed_required_fields (FR-002) (from: T068)
-- [ ] T197 [GREEN] Implement: field-specific type checks for the required fields before sealing — src/software_factory/core.py (FR-002) (from: T068) (pairs: T196)
-- [ ] T198 [RED] Write failing test: create_order and update_draft refuse a non-string key anywhere inside a draft field with INVALID_FIELD before anything is written, so the key is never turned into text and sealed — tests/unit/test_create.py::test_draft_refuses_non_string_nested_keys (FR-001) (from: T061)
-- [ ] T199 [GREEN] Implement: nested key check on draft input in create_order and update_draft — src/software_factory/core.py (FR-001) (from: T062) (pairs: T198)
-- [ ] T200 [RED] Write failing test: when a draft update was committed but its event was never appended, the next update_draft recovers that event first, so event versions stay contiguous and the original actor is kept — tests/unit/test_create.py::test_update_draft_recovers_missing_event_first (FR-012) (from: T065)
-- [ ] T201 [GREEN] Implement: reconcile under the order lock before another draft commit — src/software_factory/core.py (FR-012) (from: T066) (pairs: T200)
-- [ ] T202 [RED] Write failing test: a launch marker whose pid is alive but whose recorded process start time differs from that process is treated as a dead launch by resolve, so a reused pid is not mistaken for the launcher — tests/integration/test_resolve.py::test_reused_pid_marker_is_not_alive (FR-021) (from: T127)
-- [ ] T203 [GREEN] Implement: record the launching process start time in the marker and compare it when checking the process — src/software_factory/core.py (FR-021) (from: T128) (pairs: T202)
+- [x] T196 [RED] Write failing test: sealing an order whose required fields have the wrong type (a boolean intent, a number brief, a list repo, a boolean model, a boolean deliverable predicate) is refused with INVALID_FIELD naming that field and the order stays draft — tests/unit/test_seal.py::test_seal_rejects_wrong_typed_required_fields (FR-002) (from: T068)
+- [x] T197 [GREEN] Implement: field-specific type checks for the required fields before sealing — src/software_factory/core.py (FR-002) (from: T068) (pairs: T196)
+- [x] T198 [RED] Write failing test: create_order and update_draft refuse a non-string key anywhere inside a draft field with INVALID_FIELD before anything is written, so the key is never turned into text and sealed — tests/unit/test_create.py::test_draft_refuses_non_string_nested_keys (FR-001) (from: T061)
+- [x] T199 [GREEN] Implement: nested key check on draft input in create_order and update_draft — src/software_factory/core.py (FR-001) (from: T062) (pairs: T198)
+- [x] T200 [RED] Write failing test: when a draft update was committed but its event was never appended, the next update_draft recovers that event first, so event versions stay contiguous and the original actor is kept — tests/unit/test_create.py::test_update_draft_recovers_missing_event_first (FR-012) (from: T065)
+- [x] T201 [GREEN] Implement: reconcile under the order lock before another draft commit — src/software_factory/core.py (FR-012) (from: T066) (pairs: T200)
+- [x] T202 [RED] Write failing test: a launch marker whose pid is alive but whose recorded process start time differs from that process is treated as a dead launch by resolve, so a reused pid is not mistaken for the launcher — tests/integration/test_resolve.py::test_reused_pid_marker_is_not_alive (FR-021) (from: T127)
+- [x] T203 [GREEN] Implement: record the launching process start time in the marker and compare it when checking the process — src/software_factory/core.py (FR-021) (from: T128) (pairs: T202)
 - [ ] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
       test (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
       check: `uv run pytest -q`
