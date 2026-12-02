@@ -441,3 +441,81 @@ def test_reads_are_read_only(core, store_root):
         assert [e["type"] for e in store.read_events(order_id)] == events_before[order_id], (
             "a read must not append a recovered event"
         )
+
+
+class _Interrupted(Exception):
+    """Stands in for a crash between a commit and its event append."""
+
+
+def _commit_without_event(monkeypatch, fn, *args):
+    """Run a mutating core call whose commit lands but whose event append never happens."""
+
+    def boom(*a, **kw):
+        raise _Interrupted("append_event")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Store, "append_event", boom)
+        with pytest.raises(_Interrupted):
+            fn(*args)
+
+
+def _store_tree(root):
+    return {
+        str(p.relative_to(root)): (p.read_bytes() if p.is_file() else None)
+        for p in sorted(root.rglob("*"))
+    }
+
+
+def test_refused_cancel_appends_no_recovered_event(core, store_root, monkeypatch):
+    # FR-017: cancelling any state other than sealed/running is refused with INVALID_TRANSITION,
+    # and a refusal appends no event (core-api.md) - not even a recovered one for an unlogged commit.
+    store = Store(store_root)
+    order_id = make_draft(core)
+    _commit_without_event(
+        monkeypatch, core.update_draft, "operator", order_id, {"intent": "operator change"}
+    )
+    assert store.read_order(order_id)["draft"]["intent"] == "operator change", (
+        "precondition: the interrupted update was committed"
+    )
+    assert [e["type"] for e in store.read_events(order_id)] == ["created"], (
+        "precondition: the interrupted update's event is missing"
+    )
+    tree_before = _store_tree(store_root)
+
+    assert refusal_code(core.cancel_order, "operator", order_id) == str(
+        ReasonCode.INVALID_TRANSITION
+    ), "cancelling a draft must be refused with INVALID_TRANSITION (FR-017)"
+
+    events = store.read_events(order_id)
+    assert [e["type"] for e in events] == ["created"], (
+        f"a refused cancel must append no event, including the recovered draft_updated one; "
+        f"got {[e['type'] for e in events]!r} (FR-017)"
+    )
+    assert [e["seq"] for e in events] == [1]
+    assert [e["version"] for e in events] == [1]
+    assert _store_tree(store_root) == tree_before, (
+        "a refused cancel must leave the store byte-identical (FR-017)"
+    )
+
+
+def test_cancel_sealed_with_unlogged_commit_still_recovers_event(core, store_root, monkeypatch):
+    # FR-017 + FR-012: the opposite direction - a valid cancel still reconciles first, so the
+    # sealed commit whose event was never appended is recovered, then the cancel is logged.
+    store = Store(store_root)
+    order_id = make_draft(core)
+    _commit_without_event(monkeypatch, core.seal_order, "operator", order_id)
+    assert store.read_order(order_id)["status"] == "sealed", "precondition: seal was committed"
+    assert [e["type"] for e in store.read_events(order_id)] == ["created"], (
+        "precondition: the seal's event is missing"
+    )
+
+    assert core.cancel_order("operator", order_id) == "cancelled"
+
+    events = store.read_events(order_id)
+    assert [e["type"] for e in events] == ["created", "sealed", "cancelled"], (
+        f"the missing sealed event must be recovered before the cancel is logged, "
+        f"got {[e['type'] for e in events]!r} (FR-017, FR-012)"
+    )
+    assert [e["version"] for e in events] == [1, 2, 3]
+    assert [e["seq"] for e in events] == [1, 2, 3]
+    assert store.read_order(order_id)["status"] == "cancelled"
