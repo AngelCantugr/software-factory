@@ -19,6 +19,7 @@ import pytest
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
 from software_factory.store import Store
+from tests.support.seed import seed_commit
 from tests.fakes.runner import FakeRunner
 
 FIELDS = {
@@ -291,7 +292,8 @@ def dead_pid():
 def test_dead_but_young_marker_waits_out_grace(core, store, runner, fixed_clock):
     order_id, sealed_hash = make_sealed(core)
     record = store.read_order(order_id)
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         {
             **record,
@@ -307,7 +309,6 @@ def test_dead_but_young_marker_waits_out_grace(core, store, runner, fixed_clock)
             "to_status": "launching",
         },
     )
-    store.reconcile(order_id)  # the seeded commit carries its event, as a completed commit does
     runner.lookup_returns("handle-after-grace")
 
     assert core.resolve("core", order_id) == "launching", (
@@ -337,7 +338,8 @@ def seed_launching(core, store, marker):
     """A launching order whose in-flight marker is `marker`, seeded with ``Store.commit``."""
     order_id, sealed_hash = make_sealed(core)
     record = store.read_order(order_id)
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         {
             **record,
@@ -353,7 +355,6 @@ def seed_launching(core, store, marker):
             "to_status": "launching",
         },
     )
-    store.reconcile(order_id)  # the seeded commit carries its event, as a completed commit does
     return order_id
 
 

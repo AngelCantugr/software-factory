@@ -12,6 +12,7 @@ import pytest
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
 from software_factory.store import Store
+from tests.support.seed import seed_commit
 from tests.fakes.runner import FakeRunner
 
 FIELDS = {
@@ -63,7 +64,8 @@ def make_sealed(core):
 def seed(store, order_id, status):
     record = store.read_order(order_id)
     record["status"] = status
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         record,
         {
@@ -74,7 +76,6 @@ def seed(store, order_id, status):
             "to_status": status,
         },
     )
-    store.reconcile(order_id)  # seeded state carries its event, as a completed commit does
 
 
 def refusal(core, *args):

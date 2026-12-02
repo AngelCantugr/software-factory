@@ -10,6 +10,7 @@ import pytest
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.store import Store
+from tests.support.seed import seed_commit
 
 BASE = {
     "intent": "Add a health endpoint",
@@ -345,7 +346,8 @@ def test_cancel_other_states_and_actor_refused(core, store_root, status):
     store = Store(store_root)
     record = store.read_order(order_id)
     record["status"] = status
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         record,
         {
@@ -356,7 +358,6 @@ def test_cancel_other_states_and_actor_refused(core, store_root, status):
             "to_status": status,
         },
     )
-    store.reconcile(order_id)
     count = len(core.get_events("core", order_id))
     assert count == 3
     assert refusal_code(core.cancel_order, "operator", order_id) == "INVALID_TRANSITION"

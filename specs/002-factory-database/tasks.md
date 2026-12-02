@@ -81,7 +81,7 @@ as shims inside the file store until PR 5. Owns FR-009, SC-006 and the retry par
 
 ### Seeding helper on the new operations
 
-- [ ] T015 [SKIP-TDD: test support helper, call-shape edits only (FR-014 class b/c)] Create the
+- [x] T015 [SKIP-TDD: test support helper, call-shape edits only (FR-014 class b/c)] Create the
       shared seeding helper `seed_order(store, record, event)` over the new `create_order(record,
       event)` and `commit(..., expected_version)` operations, so PR 2 to PR 5 change only this
       helper and switch every test that seeds with `store.commit(..., last_commit)` plus

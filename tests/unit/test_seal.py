@@ -9,6 +9,7 @@ from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.hashing import request_hash
 from software_factory.store import Store
+from tests.support.seed import seed_commit, seed_order
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -332,26 +333,27 @@ def _seal_outcome(core, actor, order_id):
 
 def _non_draft_order(store_root, status, draft):
     store = Store(store_root, ids=lambda: "00000000000000bb")
-    order_id = store.create_order(
+    order_id = seed_order(
+        store,
         {
             "order_id": "ord_00000000000000bb",
             "status": "draft",
             "repo": FIELDS["repo"],
-            "version": 1,
             "draft": dict(FIELDS),
             "approval": None,
-        }
+        },
+        {"type": "created", "actor": "model", "from_status": None, "to_status": "draft"},
     )
     record = store.read_order(order_id)
     record["status"] = status
     record["draft"] = draft
-    store.commit(
+    seed_commit(
+        store,
         order_id,
         record,
         {"type": "sealed", "actor": "model", "reason": None,
          "from_status": "draft", "to_status": status},
     )
-    store.reconcile(order_id)  # seeded state carries its event, as a completed commit does
     return order_id
 
 
