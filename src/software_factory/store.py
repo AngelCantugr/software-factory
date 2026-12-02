@@ -186,6 +186,7 @@ class Store:
         files = {
             ORDER_FILE: json.dumps(written, sort_keys=True).encode(),
             EVENTS_FILE: json.dumps(stored_event, sort_keys=True).encode() + b"\n",
+            LOCK_FILE: b"",
         }
         self._publish_dir(order_id, files)
         return order_id

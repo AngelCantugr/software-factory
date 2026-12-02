@@ -93,35 +93,35 @@ as shims inside the file store until PR 5. Owns FR-009, SC-006 and the retry par
 
 ### The core uses public operations only
 
-- [ ] T016 [RED] Write failing test: create_order, update_draft and seal_order touch no
+- [x] T016 [RED] Write failing test: create_order, update_draft and seal_order touch no
       store-private name, no lock and no reconcile —
       tests/contract/test_store_seam.py::test_create_update_seal_use_public_store_operations
       (FR-009, SC-006)
-- [ ] T017 [GREEN] Implement: create_order, update_draft and seal_order touch no store-private
+- [x] T017 [GREEN] Implement: create_order, update_draft and seal_order touch no store-private
       name, no lock and no reconcile — src/software_factory/core.py (FR-009, SC-006) (pairs: T016)
-- [ ] T018 [RED] Write failing test: dispatch touches no store-private name, no lock and no
+- [x] T018 [RED] Write failing test: dispatch touches no store-private name, no lock and no
       reconcile, and its phases pass expected_version —
       tests/contract/test_store_seam.py::test_dispatch_uses_public_store_operations (FR-009,
       SC-006)
-- [ ] T019 [GREEN] Implement: dispatch touches no store-private name, no lock and no reconcile,
+- [x] T019 [GREEN] Implement: dispatch touches no store-private name, no lock and no reconcile,
       and its phases pass expected_version — src/software_factory/core.py (FR-009, SC-006) (pairs: T018)
-- [ ] T020 [RED] Write failing test: resolve, cancel_order, get_order, get_events, list_orders and
+- [x] T020 [RED] Write failing test: resolve, cancel_order, get_order, get_events, list_orders and
       the marker, audit and handle helpers touch no store-private name, no lock and no reconcile;
       marker clearing goes through clear_marker —
       tests/contract/test_store_seam.py::test_remaining_operations_use_public_store_operations
       (FR-009, SC-006)
-- [ ] T021 [GREEN] Implement: resolve, cancel_order, get_order, get_events, list_orders and the
+- [x] T021 [GREEN] Implement: resolve, cancel_order, get_order, get_events, list_orders and the
       marker, audit and handle helpers touch no store-private name, no lock and no reconcile;
       marker clearing goes through clear_marker — src/software_factory/core.py (FR-009, SC-006)
       (pairs: T020)
-- [ ] T022 [RED] Write failing test: a StoreConflict makes the core re-read and re-check once and
+- [x] T022 [RED] Write failing test: a StoreConflict makes the core re-read and re-check once and
       counts the retry in a counter tests can read; five conflicts re-raise StoreConflict
       (STORE_BUSY arrives in PR 2 and is mapped in PR 4) —
       tests/unit/test_core_retry.py::test_conflict_retries_and_counts (FR-007)
-- [ ] T023 [GREEN] Implement: a StoreConflict makes the core re-read and re-check once and counts
+- [x] T023 [GREEN] Implement: a StoreConflict makes the core re-read and re-check once and counts
       the retry in a counter tests can read; five conflicts re-raise StoreConflict (STORE_BUSY
       arrives in PR 2 and is mapped in PR 4) — src/software_factory/core.py (FR-007) (pairs: T022)
-- [ ] T024 [VERIFY: check] the 001 suite, including the 100-way dispatch race without the
+- [x] T024 [VERIFY: check] the 001 suite, including the 100-way dispatch race without the
       per-order lock, passes with no skips (FR-014, SC-006)
       check: `uv run pytest -q`
 

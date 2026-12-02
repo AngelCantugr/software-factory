@@ -208,7 +208,7 @@ def test_resolve_wrong_state_and_actor(core, store, runner):
     assert store.read_order(launching_id)["status"] == "launching"
     assert runner.lookup_count(launching_id) == 0, "a refused actor never reaches lookup"
 
-    # reconcile runs right after taking the lock, on the success path and on the refusal path
+    # the store recovers a missing event before the order's next write; a refusal writes nothing
     version = seed_unlogged_commit(store, launching_id)
     runner.lookup_returns("handle-after-reconcile")
     core.resolve("core", launching_id)
@@ -226,10 +226,11 @@ def test_resolve_wrong_state_and_actor(core, store, runner):
         core.resolve("core", sealed_id)
     assert err.value.code == "INVALID_TRANSITION"
     new = store.read_events(sealed_id)[len(before):]
-    assert types(new) == ["draft_updated"] and new[0]["recovered"] is True, (
-        f"a refused resolve still reconciles first (FR-012), got {new!r}"
+    assert new == [], (
+        "a refused resolve writes nothing; the missing event waits for the next write "
+        f"(FR-012, FR-014 class a: recovery moved into the store), got {new!r}"
     )
-    assert new[0]["version"] == version
+    assert version == store.read_order(sealed_id)["version"]
 
 
 def test_live_marker_makes_resolve_inconclusive(core, store, runner, fixed_clock):

@@ -306,14 +306,14 @@ def test_mutating_operations_reconcile_first(core, store, runner):
     )
     assert_recovered(events[1], version)
 
-    # seal_order refused (already sealed): the recovered event is still appended, nothing else.
-    version = seed_unlogged_commit(store, draft_id)
+    # seal_order refused (already sealed): a refusal writes nothing, the recovery waits for the
+    # order's next write (FR-014 class a: recovery moved into the store's write operations).
+    seed_unlogged_commit(store, draft_id)
     with pytest.raises(FactoryError) as refused:
         core.seal_order("operator", draft_id)
     assert refused.value.code == "INVALID_TRANSITION"
     events = store.read_events(draft_id)
-    assert types(events) == ["created", "draft_updated", "sealed", "draft_updated"]
-    assert_recovered(events[3], version)
+    assert types(events) == ["created", "draft_updated", "sealed"]
 
     # dispatch refused (approval for another hash): recovered event, then dispatch_refused.
     refused_id, sealed_hash = make_sealed(core)
