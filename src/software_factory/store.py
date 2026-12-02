@@ -18,6 +18,7 @@ from software_factory.errors import FactoryError, ReasonCode
 _ID_RE = re.compile(r"ord_[0-9a-f]{16}")
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 ORDER_FILE = "order.json"
+EVENTS_FILE = "events.jsonl"
 _MAX_CREATE_ATTEMPTS = 100
 
 
@@ -212,8 +213,50 @@ class Store:
                 os.close(dir_fd)
         return sorted(result)
 
+    @staticmethod
+    def _read_all(fd: int) -> bytes:
+        chunks = []
+        while chunk := os.read(fd, 1 << 20):
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    @staticmethod
+    def _complete_events(raw: bytes) -> tuple[list[dict], int]:
+        """Parse newline-terminated lines; return them and the length of the complete prefix."""
+        end = raw.rfind(b"\n") + 1
+        events = [json.loads(line) for line in raw[:end].split(b"\n") if line]
+        return events, end
+
     def append_event(self, order_id, event):
-        raise NotImplementedError
+        with self._order_dir(order_id) as dir_fd:
+            fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDWR | os.O_CREAT | os.O_APPEND)
+            try:
+                os.fchmod(fd, 0o600)  # independent of umask
+                events, end = self._complete_events(self._read_all_from_start(fd))
+                size = os.fstat(fd).st_size
+                if end < size:
+                    os.ftruncate(fd, end)  # drop a torn final line: the only allowed repair
+                seq = events[-1]["seq"] + 1 if events else 1
+                stored = {**event, "order_id": order_id, "seq": seq}
+                view = memoryview(json.dumps(stored, sort_keys=True).encode() + b"\n")
+                while view:
+                    view = view[os.write(fd, view) :]
+                os.fsync(fd)
+                return stored
+            finally:
+                os.close(fd)
+
+    def _read_all_from_start(self, fd: int) -> bytes:
+        os.lseek(fd, 0, os.SEEK_SET)
+        return self._read_all(fd)
 
     def read_events(self, order_id):
-        raise NotImplementedError
+        with self._order_dir(order_id) as dir_fd:
+            try:
+                fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDONLY)
+            except FileNotFoundError:
+                return []
+            try:
+                return self._complete_events(self._read_all(fd))[0]
+            finally:
+                os.close(fd)

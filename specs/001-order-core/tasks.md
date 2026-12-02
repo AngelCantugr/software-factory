@@ -148,18 +148,18 @@ at the chosen point (research R10).
 
 ### Events
 
-- [ ] T032 [RED] Write failing test: `store.append_event()` writes one fsynced JSON line per event,
+- [x] T032 [RED] Write failing test: `store.append_event()` writes one fsynced JSON line per event,
       with seq increasing from 1 and the order.json version recorded —
       tests/unit/test_store.py::test_append_event_assigns_sequential_seq (FR-012)
-- [ ] T033 [GREEN] Implement: append-only events.jsonl with sequential seq —
+- [x] T033 [GREEN] Implement: append-only events.jsonl with sequential seq —
       src/software_factory/store.py (FR-012) (pairs: T032)
-- [ ] T034 [RED] Write failing test: readers ignore a final line with no terminating newline —
+- [x] T034 [RED] Write failing test: readers ignore a final line with no terminating newline —
       tests/unit/test_store.py::test_torn_last_line_ignored_by_readers (FR-012)
-- [ ] T035 [GREEN] Implement: reader that drops an unterminated last line —
+- [x] T035 [GREEN] Implement: reader that drops an unterminated last line —
       src/software_factory/store.py (FR-012) (pairs: T034)
-- [ ] T036 [RED] Write failing test: the next append truncates a torn last line before writing —
+- [x] T036 [RED] Write failing test: the next append truncates a torn last line before writing —
       tests/unit/test_store.py::test_append_truncates_torn_line (FR-012)
-- [ ] T037 [GREEN] Implement: torn-line truncation on append — src/software_factory/store.py
+- [x] T037 [GREEN] Implement: torn-line truncation on append — src/software_factory/store.py
       (FR-012) (pairs: T036)
 
 ### Lock and commit
