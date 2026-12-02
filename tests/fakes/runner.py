@@ -15,6 +15,8 @@ class FakeRunner:
         self._raise_on_launch: Exception | None = None
         self._gate: threading.Event | None = None
         self._exit_code: int | None = None
+        self._lookup_handle = None
+        self._raise_on_lookup: Exception | None = None
 
     def launch(self, order_id, launch_description):
         self._record(order_id, "launch")
@@ -28,7 +30,9 @@ class FakeRunner:
 
     def lookup(self, order_id):
         self._record(order_id, "lookup")
-        return None
+        if self._raise_on_lookup is not None:
+            raise self._raise_on_lookup
+        return self._lookup_handle
 
     def launch_count(self, order_id) -> int:
         return self._count(order_id, "launch")
@@ -38,6 +42,12 @@ class FakeRunner:
 
     def raise_on_launch(self, exc) -> None:
         self._raise_on_launch = exc
+
+    def lookup_returns(self, handle) -> None:
+        self._lookup_handle = handle
+
+    def raise_on_lookup(self, exc) -> None:
+        self._raise_on_lookup = exc
 
     def block_launch(self) -> None:
         self._gate = threading.Event()

@@ -256,6 +256,9 @@ class OrderCore:
             raise FactoryError(ReasonCode.LAUNCH_OUTCOME_UNKNOWN)
         return status
 
+    def resolve(self, actor, order_id):
+        return None
+
     def _commit_launching(self, order_id, order, sealed_hash, actor):
         """Commit sealed -> launching: approval recorded, attempt consumed, marker set."""
         now = self._clock().isoformat()
