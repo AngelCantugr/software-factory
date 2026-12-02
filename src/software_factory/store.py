@@ -73,23 +73,39 @@ class Store:
 
     @staticmethod
     def _open_root(path: str) -> int:
+        """Open (creating as needed) the store root, walking it one component at a time.
+
+        Every component is opened with O_NOFOLLOW relative to its parent fd, so a symlink at any
+        level is ``UNSAFE_STORE_PATH`` and nothing is created behind one. Empty components
+        (trailing or doubled slashes) and ``.`` are dropped. ``..`` needs no special case: it is
+        opened relative to an already-verified real directory fd and is never itself a symlink.
+        """
+        parts = [part for part in path.split("/") if part not in ("", ".")]
+        fd = os.open("/" if path.startswith("/") else ".", _DIR_FLAGS)
+        created = False
         try:
-            os.mkdir(path, 0o700)
-            created = True
-        except FileExistsError:
-            created = False
-        except FileNotFoundError:
-            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-            os.mkdir(path, 0o700)
-            created = True
-        try:
-            fd = os.open(path, _DIR_FLAGS)
-        except OSError as exc:
-            if _is_symlink_error(exc):
-                raise _unsafe() from exc
+            for name in parts:
+                created = False
+                try:
+                    child = os.open(name, _DIR_FLAGS, dir_fd=fd)
+                except FileNotFoundError:
+                    try:
+                        os.mkdir(name, 0o700, dir_fd=fd)
+                        created = True
+                    except FileExistsError:
+                        pass  # lost a creation race; the NOFOLLOW open below still vets it
+                    child = os.open(name, _DIR_FLAGS, dir_fd=fd)
+                except OSError as exc:
+                    if _is_symlink_error(exc):
+                        raise _unsafe() from exc
+                    raise
+                os.close(fd)
+                fd = child
+            if created:
+                os.fchmod(fd, 0o700)  # independent of umask
+        except BaseException:
+            os.close(fd)
             raise
-        if created:
-            os.fchmod(fd, 0o700)  # independent of umask
         return fd
 
     @staticmethod
@@ -304,7 +320,12 @@ class Store:
 
     def append_event(self, order_id, event):
         with self.lock(order_id), self._order_dir(order_id) as dir_fd:
-            fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDWR | os.O_CREAT | os.O_APPEND)
+            try:
+                fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDWR | os.O_APPEND)
+                created = False
+            except FileNotFoundError:
+                fd = self._open_in(dir_fd, EVENTS_FILE, os.O_RDWR | os.O_CREAT | os.O_APPEND)
+                created = True
             try:
                 os.fchmod(fd, 0o600)  # independent of umask
                 events, end = self._complete_events(self._read_all_from_start(fd))
@@ -317,6 +338,8 @@ class Store:
                 while view:
                     view = view[os.write(fd, view) :]
                 os.fsync(fd)
+                if created:
+                    os.fsync(dir_fd)  # make the new directory entry durable
                 return stored
             finally:
                 os.close(fd)
