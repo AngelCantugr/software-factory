@@ -605,7 +605,7 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
       FR-020)
 - [x] T156 [GREEN] Implement: cancel state and actor checks — src/software_factory/core.py (FR-017,
       FR-011, FR-020) (pairs: T155)
-- [ ] T195 [SKIP-TDD: test-only regression guard for a mutation gap reported on cancel, no new behavior] Write a test-only regression guard: cancel_order on an unknown order id raises ORDER_NOT_FOUND and appends no event — tests/unit/test_order_book.py::test_cancel_unknown_order_refused (FR-017) (from: T154)
+- [x] T195 [SKIP-TDD: test-only regression guard for a mutation gap reported on cancel, no new behavior] Write a test-only regression guard: cancel_order on an unknown order id raises ORDER_NOT_FOUND and appends no event — tests/unit/test_order_book.py::test_cancel_unknown_order_refused (FR-017) (from: T154)
 
 ### Regression guards and verification
 

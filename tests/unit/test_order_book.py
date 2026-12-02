@@ -373,3 +373,18 @@ def test_cancel_other_states_and_actor_refused(core, store_root, status):
     # Plan-sourced (core-api.md line 20 and the cancel_order check order; research.md line 146):
     # the actor is checked before the state, so a bad actor on a draft is INVALID_ACTOR.
     assert refusal_code(core.cancel_order, "core", draft_id) == "INVALID_ACTOR"
+
+
+def test_cancel_unknown_order_refused(core, store_root):
+    # FR-017: cancelling an id that names no order is ORDER_NOT_FOUND and writes nothing.
+    make_sealed(core)  # a populated store, so a stray write would show up in the snapshot
+    before = store_tree(store_root)
+    assert refusal_code(core.cancel_order, "model", UNKNOWN_ID) == "ORDER_NOT_FOUND"
+    assert store_tree(store_root) == before, "a refused cancel appends no event and writes no file"
+    assert not (store_root / UNKNOWN_ID).exists(), "a refused cancel creates no order directory"
+    # An id whose directory exists but holds no order.json is just as unknown, and taking the
+    # order lock must not leave an order.lock file behind in it.
+    (store_root / "ord_00000000000000aa").mkdir()
+    before = store_tree(store_root)
+    assert refusal_code(core.cancel_order, "model", "ord_00000000000000aa") == "ORDER_NOT_FOUND"
+    assert store_tree(store_root) == before, "a refused cancel writes no lock or event file"
