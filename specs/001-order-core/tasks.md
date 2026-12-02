@@ -634,6 +634,6 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
       SC-to-test mapping held in the test module (SC-001 to SC-006, each to its test node ids) where
       every listed node id exists in the collected suite — tests/contract/test_sc_coverage.py
       (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
-- [ ] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
+- [x] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
       test (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
       check: `uv run pytest -q`
