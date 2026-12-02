@@ -393,108 +393,108 @@ PR 2. Owns FR-012, FR-013 and the store part of SC-007.
 
 ### Counting
 
-- [ ] T103 [RED] Write failing test: count_created counts orders created in the half-open UTC
+- [x] T103 [RED] Write failing test: count_created counts orders created in the half-open UTC
       range [start, end) and includes an order created exactly at start —
       tests/unit/test_store_questions.py::test_count_created_includes_start (FR-012)
-- [ ] T104 [GREEN] Implement: count_created counts orders created in the half-open UTC range
+- [x] T104 [GREEN] Implement: count_created counts orders created in the half-open UTC range
       [start, end) and includes an order created exactly at start —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T103)
-- [ ] T105 [RED] Write failing test: count_created excludes an order created exactly at end —
+- [x] T105 [RED] Write failing test: count_created excludes an order created exactly at end —
       tests/unit/test_store_questions.py::test_count_created_excludes_end (FR-012)
-- [ ] T106 [GREEN] Implement: count_created excludes an order created exactly at end —
+- [x] T106 [GREEN] Implement: count_created excludes an order created exactly at end —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T105)
-- [ ] T107 [RED] Write failing test: count_created normalises an explicit non-UTC offset to UTC —
+- [x] T107 [RED] Write failing test: count_created normalises an explicit non-UTC offset to UTC —
       tests/unit/test_store_questions.py::test_count_created_normalises_offset (FR-012)
-- [ ] T108 [GREEN] Implement: count_created normalises an explicit non-UTC offset to UTC —
+- [x] T108 [GREEN] Implement: count_created normalises an explicit non-UTC offset to UTC —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T107)
-- [ ] T109 [RED] Write failing test: count_created filtered by one repo counts only that repo's
+- [x] T109 [RED] Write failing test: count_created filtered by one repo counts only that repo's
       orders, and a repo with no orders counts 0 —
       tests/unit/test_store_questions.py::test_count_created_by_repo (FR-012)
-- [ ] T110 [GREEN] Implement: count_created filtered by one repo counts only that repo's orders,
+- [x] T110 [GREEN] Implement: count_created filtered by one repo counts only that repo's orders,
       and a repo with no orders counts 0 — src/software_factory/sqlite_store.py (FR-012) (pairs: T109)
-- [ ] T111 [RED] Write failing test: count_created on an empty store or an empty range returns 0 —
+- [x] T111 [RED] Write failing test: count_created on an empty store or an empty range returns 0 —
       tests/unit/test_store_questions.py::test_count_created_empty_cases (FR-012)
-- [ ] T112 [GREEN] Implement: count_created on an empty store or an empty range returns 0 —
+- [x] T112 [GREEN] Implement: count_created on an empty store or an empty range returns 0 —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T111)
-- [ ] T113 [RED] Write failing test: count_created refuses an end before the start with
+- [x] T113 [RED] Write failing test: count_created refuses an end before the start with
       INVALID_FILTER — tests/unit/test_store_questions.py::test_count_created_end_before_start
       (FR-012)
-- [ ] T114 [GREEN] Implement: count_created refuses an end before the start with INVALID_FILTER —
+- [x] T114 [GREEN] Implement: count_created refuses an end before the start with INVALID_FILTER —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T113)
-- [ ] T115 [RED] Write failing test: count_created refuses a bound that is not ISO 8601 with an
+- [x] T115 [RED] Write failing test: count_created refuses a bound that is not ISO 8601 with an
       explicit offset with INVALID_FILTER —
       tests/unit/test_store_questions.py::test_count_created_non_iso_bound (FR-012)
-- [ ] T116 [GREEN] Implement: count_created refuses a bound that is not ISO 8601 with an explicit
+- [x] T116 [GREEN] Implement: count_created refuses a bound that is not ISO 8601 with an explicit
       offset with INVALID_FILTER — src/software_factory/sqlite_store.py (FR-012) (pairs: T115)
-- [ ] T117 [RED] Write failing test: count_created refuses an empty-string repo with
+- [x] T117 [RED] Write failing test: count_created refuses an empty-string repo with
       INVALID_FILTER — tests/unit/test_store_questions.py::test_count_created_empty_repo (FR-012)
-- [ ] T118 [GREEN] Implement: count_created refuses an empty-string repo with INVALID_FILTER —
+- [x] T118 [GREEN] Implement: count_created refuses an empty-string repo with INVALID_FILTER —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T117)
-- [ ] T119 [RED] Write failing test: count_by_status lists every lifecycle state with 0 where none
+- [x] T119 [RED] Write failing test: count_by_status lists every lifecycle state with 0 where none
       exist, the counts sum to the number of orders, and an empty store is all zeros —
       tests/unit/test_store_questions.py::test_count_by_status_all_states (FR-012)
-- [ ] T120 [GREEN] Implement: count_by_status lists every lifecycle state with 0 where none exist,
+- [x] T120 [GREEN] Implement: count_by_status lists every lifecycle state with 0 where none exist,
       the counts sum to the number of orders, and an empty store is all zeros —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T119)
 
 ### Audit questions
 
-- [ ] T121 [RED] Write failing test: unapproved_dispatches returns [] when every dispatched order
+- [x] T121 [RED] Write failing test: unapproved_dispatches returns [] when every dispatched order
       has one approval whose hash equals the sealed hash and the event's hash —
       tests/unit/test_store_questions.py::test_unapproved_dispatches_clean_store (FR-012)
-- [ ] T122 [GREEN] Implement: unapproved_dispatches returns [] when every dispatched order has one
+- [x] T122 [GREEN] Implement: unapproved_dispatches returns [] when every dispatched order has one
       approval whose hash equals the sealed hash and the event's hash —
       src/software_factory/sqlite_store.py (FR-012) (pairs: T121)
-- [ ] T123 [RED] Write failing test: unapproved_dispatches names an order whose dispatched event
+- [x] T123 [RED] Write failing test: unapproved_dispatches names an order whose dispatched event
       has no approval, an approval with a different hash, or an event hash that differs from the
       sealed hash, one case per plant —
       tests/unit/test_store_questions.py::test_unapproved_dispatches_each_plant (FR-012, SC-007)
-- [ ] T124 [GREEN] Implement: unapproved_dispatches names an order whose dispatched event has no
+- [x] T124 [GREEN] Implement: unapproved_dispatches names an order whose dispatched event has no
       approval, an approval with a different hash, or an event hash that differs from the sealed
       hash, one case per plant — src/software_factory/sqlite_store.py (FR-012, SC-007) (pairs: T123)
-- [ ] T125 [RED] Write failing test: unapproved_dispatches does not raise on a tampered non-object
+- [x] T125 [RED] Write failing test: unapproved_dispatches does not raise on a tampered non-object
       request body —
       tests/unit/test_store_questions.py::test_unapproved_dispatches_tolerates_tampered_body
       (FR-012)
-- [ ] T126 [GREEN] Implement: unapproved_dispatches does not raise on a tampered non-object
+- [x] T126 [GREEN] Implement: unapproved_dispatches does not raise on a tampered non-object
       request body — src/software_factory/sqlite_store.py (FR-012) (pairs: T125)
-- [ ] T127 [RED] Write failing test: repeated_dispatches names an order with two dispatched events
+- [x] T127 [RED] Write failing test: repeated_dispatches names an order with two dispatched events
       and returns [] otherwise and on an empty store —
       tests/unit/test_store_questions.py::test_repeated_dispatches (FR-012, SC-007)
-- [ ] T128 [GREEN] Implement: repeated_dispatches names an order with two dispatched events and
+- [x] T128 [GREEN] Implement: repeated_dispatches names an order with two dispatched events and
       returns [] otherwise and on an empty store — src/software_factory/sqlite_store.py (FR-012,
       SC-007) (pairs: T127)
 
 ### Export
 
-- [ ] T129 [RED] Write failing test: export_events writes one JSON object per line for one order,
+- [x] T129 [RED] Write failing test: export_events writes one JSON object per line for one order,
       in seq order, with exactly the read_events fields and no recovered key —
       tests/unit/test_store_questions.py::test_export_one_order_matches_read_events (FR-013,
       SC-007)
-- [ ] T130 [GREEN] Implement: export_events writes one JSON object per line for one order, in seq
+- [x] T130 [GREEN] Implement: export_events writes one JSON object per line for one order, in seq
       order, with exactly the read_events fields and no recovered key —
       src/software_factory/sqlite_store.py (FR-013, SC-007) (pairs: T129)
-- [ ] T131 [RED] Write failing test: export_events for all orders writes lines in (order id, seq)
+- [x] T131 [RED] Write failing test: export_events for all orders writes lines in (order id, seq)
       order, and an empty store writes 0 lines without error —
       tests/unit/test_store_questions.py::test_export_all_and_empty_store (FR-013)
-- [ ] T132 [GREEN] Implement: export_events for all orders writes lines in (order id, seq) order,
+- [x] T132 [GREEN] Implement: export_events for all orders writes lines in (order id, seq) order,
       and an empty store writes 0 lines without error — src/software_factory/sqlite_store.py
       (FR-013) (pairs: T131)
-- [ ] T133 [RED] Write failing test: export_events for an unknown order id is refused with
+- [x] T133 [RED] Write failing test: export_events for an unknown order id is refused with
       ORDER_NOT_FOUND and writes nothing to the stream —
       tests/unit/test_store_questions.py::test_export_unknown_order_refused (FR-013)
-- [ ] T134 [GREEN] Implement: export_events for an unknown order id is refused with
+- [x] T134 [GREEN] Implement: export_events for an unknown order id is refused with
       ORDER_NOT_FOUND and writes nothing to the stream — src/software_factory/sqlite_store.py
       (FR-013) (pairs: T133)
-- [ ] T135 [RED] Write failing test: on a seeded store of 30 orders across 2 repos and 3 statuses
+- [x] T135 [RED] Write failing test: on a seeded store of 30 orders across 2 repos and 3 statuses
       the counts, the three unapproved-dispatch plants and the double dispatch return the known
       answers, and each exported history equals read_events —
       tests/integration/test_store_seeded_questions.py::test_seeded_store_known_answers (SC-007)
-- [ ] T136 [GREEN] Implement: on a seeded store of 30 orders across 2 repos and 3 statuses the
+- [x] T136 [GREEN] Implement: on a seeded store of 30 orders across 2 repos and 3 statuses the
       counts, the three unapproved-dispatch plants and the double dispatch return the known
       answers, and each exported history equals read_events — src/software_factory/sqlite_store.py
       (SC-007) (pairs: T135)
-- [ ] T137 [VERIFY: check] the suite passes with no skips (FR-012, FR-013, SC-007)
+- [x] T137 [VERIFY: check] the suite passes with no skips (FR-012, FR-013, SC-007)
       check: `uv run pytest -q`
 
 ## PR 4: Switch-over

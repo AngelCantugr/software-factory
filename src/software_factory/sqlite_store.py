@@ -821,3 +821,89 @@ class SqliteStore:
             if self._load_version(conn, order_id) != expected_version:
                 raise StoreConflict
             conn.execute("UPDATE attempts SET marker = NULL WHERE order_id = ?", (order_id,))
+
+    # -- questions (FR-012) ----------------------------------------------------------------
+
+    @staticmethod
+    def _bound(value) -> int:
+        """An ISO 8601 bound with an explicit UTC offset, as UTC microseconds."""
+        if not isinstance(value, str):
+            raise FactoryError(ReasonCode.INVALID_FILTER)
+        try:
+            moment = datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise FactoryError(ReasonCode.INVALID_FILTER) from exc
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            raise FactoryError(ReasonCode.INVALID_FILTER)
+        return _micros(moment)
+
+    def count_created(self, start, end, repo=None):
+        """Orders created in the half-open UTC range ``[start, end)``, optionally for one repo."""
+        low, high = self._bound(start), self._bound(end)
+        if high < low or (repo is not None and (not isinstance(repo, str) or repo == "")):
+            raise FactoryError(ReasonCode.INVALID_FILTER)
+        sql = "SELECT count(*) FROM orders WHERE created_ts >= ? AND created_ts < ?"
+        params = [low, high]
+        if repo is not None:
+            sql += " AND repo = ?"
+            params.append(repo)
+        with self._read() as conn:
+            return conn.execute(sql, params).fetchone()[0]
+
+    def count_by_status(self):
+        """Orders per lifecycle state, every state listed."""
+        counts = dict.fromkeys(TRANSITIONS, 0)
+        with self._read() as conn:
+            for status, total in conn.execute("SELECT status, count(*) FROM orders GROUP BY status"):
+                counts[status] = total
+        return counts
+
+    def unapproved_dispatches(self):
+        """Order ids with a ``dispatched`` event that lacks a matching approval.
+
+        Matching means exactly one approval whose hash equals both the sealed request's hash and
+        the event's hash. A request body that is not a JSON object matches nothing and never raises.
+        """
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT e.order_id FROM events e
+                WHERE e.type = 'dispatched' AND NOT (
+                    (SELECT count(*) FROM approvals a WHERE a.order_id = e.order_id) = 1
+                    AND EXISTS (
+                        SELECT 1 FROM approvals a JOIN requests r ON r.order_id = a.order_id
+                        WHERE a.order_id = e.order_id
+                          AND a.request_hash = e.request_hash
+                          AND a.request_hash = CASE
+                              WHEN json_valid(r.body) AND json_type(r.body) = 'object'
+                              THEN json_extract(r.body, '$.request_hash') END
+                    )
+                )
+                ORDER BY e.order_id
+                """
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def repeated_dispatches(self):
+        """Order ids with more than one ``dispatched`` event."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT order_id FROM events WHERE type = 'dispatched'"
+                " GROUP BY order_id HAVING count(*) > 1 ORDER BY order_id"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def export_events(self, stream, order_id=None):
+        """Write one order's events, or all orders', as JSON lines in (order id, seq) order."""
+        with self._read() as conn:
+            if order_id is not None:
+                self._check_id(order_id)
+                self._load_version(conn, order_id)
+                where, params = " WHERE order_id = ?", (order_id,)
+            else:
+                where, params = "", ()
+            rows = conn.execute(
+                f"SELECT {self._EVENT_COLUMNS} FROM events{where} ORDER BY order_id, seq", params
+            ).fetchall()
+        for row in rows:
+            stream.write(json.dumps(self._event_dict(row)) + "\n")
