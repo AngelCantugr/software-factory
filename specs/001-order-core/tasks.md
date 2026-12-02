@@ -26,7 +26,7 @@ behavior in the layer that owns it and record it as a bug in that layer's PR des
 Scaffolding, reason codes, the lifecycle and actor tables, the lifecycle doc check and the
 entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table), SC-006.
 
-- [ ] T001 [SKIP-TDD: project scaffolding and test configuration, no product behavior] Create
+- [x] T001 [SKIP-TDD: project scaffolding and test configuration, no product behavior] Create
       pyproject.toml (requires-python >=3.12, [tool.uv] package=false, pytest pythonpath ["src",
       "."], dev group with pytest, no [project.scripts]), run `uv lock`, add .gitignore
       (__pycache__, .venv, .pytest_cache), src/software_factory/__init__.py,

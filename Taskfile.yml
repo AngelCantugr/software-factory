@@ -12,3 +12,8 @@ tasks:
       - echo "Installing spec-kit {{.SPECKIT_VERSION}}"
       - uv tool install specify-cli --from "git+https://github.com/github/spec-kit.git@{{.SPECKIT_VERSION}}" --force
       - specify --version
+
+  test:
+    desc: "Run the test suite; any skipped test fails the run."
+    cmds:
+      - uv run pytest -q
