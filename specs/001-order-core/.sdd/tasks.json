@@ -1625,6 +1625,33 @@
       "expected_files": [
         "src/software_factory/core.py"
       ]
+    },
+    "T204": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
+      ]
+    },
+    "T205": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
+    "T206": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_create.py"
+      ]
     }
   }
 }
