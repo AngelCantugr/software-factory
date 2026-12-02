@@ -321,7 +321,7 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
       INVALID_FIELD) — tests/unit/test_seal.py::test_seal_check_order (FR-002)
 - [x] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
       (pairs: T079)
-- [ ] T180 [SKIP-TDD: test-only regression guard for the check_sealed_values call and the non-string runner_id refusal that T072-T076 added; the behavior already exists, so there is no RED step] Add test: seal_order refuses a draft whose sealed values hold a float, NaN or non-string key with INVALID_FIELD naming the path (for example launch_description.args.temperature), and a non-string runner_id with UNKNOWN_RUNNER, leaving the store unchanged — tests/unit/test_seal.py::test_seal_refuses_unsealable_values_and_non_string_runner (FR-002) (from: T074)
+- [x] T180 [SKIP-TDD: test-only regression guard for the check_sealed_values call and the non-string runner_id refusal that T072-T076 added; the behavior already exists, so there is no RED step] Add test: seal_order refuses a draft whose sealed values hold a float, NaN or non-string key with INVALID_FIELD naming the path (for example launch_description.args.temperature), and a non-string runner_id with UNKNOWN_RUNNER, leaving the store unchanged — tests/unit/test_seal.py::test_seal_refuses_unsealable_values_and_non_string_runner (FR-002) (from: T074)
 ### Seal state and crash safety
 
 - [ ] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION

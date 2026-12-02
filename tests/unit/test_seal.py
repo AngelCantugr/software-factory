@@ -271,3 +271,38 @@ def test_seal_check_order(core_factory, store_root):
         order_id = _draft(core, **overrides)
         err = _refused(core, store_root, order_id, code, field)
         assert s not in str(err) and s not in repr(err)
+
+
+def _unsealable_cases():
+    vp = FIELDS["deliverable_predicate"]
+    return {
+        "float_in_launch_args": (
+            {"launch_description": {"model": "model-x", "args": {"temperature": 0.5}}},
+            ReasonCode.INVALID_FIELD,
+            "launch_description.args.temperature",
+        ),
+        "float_min_commits": (
+            {"deliverable_predicate": {**vp, "min_commits_past_base": 1.5}},
+            ReasonCode.INVALID_FIELD,
+            "deliverable_predicate.min_commits_past_base",
+        ),
+        # A non-string dict key cannot reach seal through the public API: the store's JSON
+        # write turns {1: "x"} into {"1": "x"} before seal reads it, so it is not testable here.
+        "runner_id_int": ({"runner_id": 5}, ReasonCode.UNKNOWN_RUNNER, "runner_id"),
+        "runner_id_unhashable_list": ({"runner_id": [1]}, ReasonCode.UNKNOWN_RUNNER, "runner_id"),
+    }
+
+
+@pytest.mark.parametrize("name", list(_unsealable_cases()))
+def test_seal_refuses_unsealable_values_and_non_string_runner(core_factory, store_root, name):
+    overrides, code, field = _unsealable_cases()[name]
+    core = core_factory()
+    order_id = _draft(core, **overrides)
+
+    # FR-002: floats / non-string keys are INVALID_FIELD naming the path; a non-string
+    # runner_id is UNKNOWN_RUNNER (never a crash); every refusal writes nothing
+    err = _refused(core, store_root, order_id, code, field)
+    assert err.code is code, f"case {name}: expected {code}, got {err.code}"
+    assert Store(store_root).read_order(order_id)["status"] == "draft", (
+        f"case {name}: a refused seal must leave the order draft"
+    )
