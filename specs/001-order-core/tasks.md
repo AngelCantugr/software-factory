@@ -538,20 +538,22 @@ from PR 2. Owns FR-005 to FR-010, FR-015, FR-019, FR-021, SC-001, SC-002 and SC-
       tests/integration/test_runner_text.py::test_lookup_exception_text_never_stored (FR-015)
 - [ ] T139 [GREEN] Implement: same handling for lookup — src/software_factory/core.py (FR-015)
       (pairs: T138)
+- [ ] T191 [SKIP-TDD: test-only regression guard for behavior that already holds, kept after the paired test passed on arrival] Write a test-only regression guard: a launch exception carrying a marker string leaves that string absent from every file in the store, from the raised error message, arguments and representation, and from its cause and context — tests/integration/test_runner_text.py::test_launch_exception_text_never_stored (FR-015) (from: T136)
+- [ ] T192 [SKIP-TDD: test-only regression guard for behavior that already holds, kept after the paired test passed on arrival] Write a test-only regression guard: a lookup exception carrying a marker string leaves resolve inconclusive with that string absent from the return value, every event, the order file and the whole store, and from any raised error and its cause and context — tests/integration/test_runner_text.py::test_lookup_exception_text_never_stored (FR-015) (from: T138)
 
 ### Regression guards
 
-- [ ] T140 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T140 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/integration/test_crash_points.py::test_crash_before_commit: a spawn child that exits
       before the first order.json replace leaves the order sealed, the attempt unconsumed and no
       launch in the fake's log (crash point 1) — tests/integration/test_crash_points.py (FR-021,
       SC-005)
-- [ ] T141 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T141 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/integration/test_crash_points.py::test_recovered_dispatched_event_passes_join: after a
       child exits between the dispatch commit and its event, the next mutating call's reconcile
       appends a recovered dispatched event that passes the same SC-002 join —
       tests/integration/test_crash_points.py (SC-002, FR-012)
-- [ ] T142 [SKIP-TDD: test-only regression guard, no new behavior] Write
+- [x] T142 [SKIP-TDD: test-only regression guard, no new behavior] Write
       tests/contract/test_approval_surface.py::test_only_dispatch_accepts_approval: enumerating
       OrderCore's public methods finds an approval parameter only on dispatch, so a method added
       later is covered automatically — tests/contract/test_approval_surface.py (FR-009)

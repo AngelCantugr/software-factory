@@ -1508,6 +1508,24 @@
       "expected_files": [
         "tests/integration/test_resolve.py"
       ]
+    },
+    "T191": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_runner_text.py"
+      ]
+    },
+    "T192": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_runner_text.py"
+      ]
     }
   }
 }
