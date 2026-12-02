@@ -642,6 +642,7 @@ Reads, listing, cancel and the refusal sweep. Depends on PRs 1 to 4. Owns FR-013
 - [x] T201 [GREEN] Implement: reconcile under the order lock before another draft commit — src/software_factory/core.py (FR-012) (from: T066) (pairs: T200)
 - [x] T202 [RED] Write failing test: a launch marker whose pid is alive but whose recorded process start time differs from that process is treated as a dead launch by resolve, so a reused pid is not mistaken for the launcher — tests/integration/test_resolve.py::test_reused_pid_marker_is_not_alive (FR-021) (from: T127)
 - [x] T203 [GREEN] Implement: record the launching process start time in the marker and compare it when checking the process — src/software_factory/core.py (FR-021) (from: T128) (pairs: T202)
-- [ ] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
+- [x] T161 [VERIFY: check] the whole suite passes; the conftest hook fails the run on any skipped
       test (SC-001, SC-002, SC-003, SC-004, SC-005, SC-006)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=e3ed43088e5f3a018a51e98bb108b1c0281e0c43 log-sha256=60c8ff0b1e9e1b8db2f6a0caee901bae5dc4d9014979fe83da8603dad5482077 at=2026-12-02T15:42:46Z
