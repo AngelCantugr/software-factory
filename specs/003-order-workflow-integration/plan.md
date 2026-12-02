@@ -31,15 +31,17 @@ local ext4; the runner log in a sibling temporary directory.
 
 **Project Type**: single Python project; this feature touches `tests/` and `Taskfile.yml` only.
 
-**Performance Goals**: whole integration suite, sensitivity run and the child-process tree check
-included, under 120 seconds; estimate about 70 seconds (R9).
+**Performance Goals**: the full command `uv run pytest -q` (existing 514 tests plus every journey,
+the sensitivity run and the tree check) under 120 seconds; honest estimate about 100 seconds with
+the checks run concurrently (R9). Measured at PR 3, not only at PR 5.
 
 **Constraints**: no production code change (FR-013); no network, no extra process beyond spawned
 children (FR-012); every store file under a temporary location; the working tree unchanged after a
 run (FR-011); runner text never in audit output (FR-007, FR-012).
 
-**Scale/Scope**: 6 orders in the book journey, 20 orders and 4 processes in the swarms, 7 crash
-rows, 7 planted defects; about 12 new test files and 4 support modules.
+**Scale/Scope**: 6 orders in the book journey, 20 orders and 4 processes in the swarms (fixed by
+the spec, never shrunk to save time), 7 crash rows, 7 planted defects; about 14 new test files and
+4 support modules.
 
 ## Constitution Check
 
@@ -77,57 +79,70 @@ specs/003-order-workflow-integration/
 
 ```text
 tests/
-├── conftest.py                       # existing; PR 5 adds the defect hook and nested-run marker
-├── fakes/runner.py                   # existing; PR 4 adds a configurable launch return value
+├── conftest.py                       # existing; PR 1 adds the SF_NESTED deselection
+├── fakes/runner.py                   # existing; PR 4 adds launch_returns and a synchronous launch hook
 ├── support/
-│   ├── journey.py                    # PR 1: Journey harness (reopen per step, clock, ids, log)
-│   ├── audit.py                      # PR 1: audit_book, Violation
-│   ├── procs.py                      # PR 1: spawn targets (kill points, swarm, holder, observer)
-│   └── defects.py                    # PR 1 skeleton, PR 5 the seven defects
+│   ├── journey.py                    # PR 1: Journey harness (reopen per step, empty log, assert_no_marker)
+│   ├── audit.py                      # PR 1: audit_book, Violation, assert_clean
+│   ├── defects.py                    # PR 1: apply_from_env (idempotent, raises on unknown); defects land with their journey
+│   └── procs.py                      # grows by layer: PR 2 kill targets, PR 3 swarm/holder/observer
 ├── unit/
-│   └── test_book_audit.py            # PR 1: each audit check flags its planted violation
+│   ├── test_book_audit.py            # PR 1: each audit check flags its planted violation, missing log, no runner text
+│   ├── test_defect_hook.py           # PR 1: no-op unset, refuses unknown letter, idempotent, SF_DEFECT unset outside nested runs
+│   └── test_fake_runner.py           # existing; PR 4 adds launch_returns and hook cases
 ├── journeys/
-│   ├── test_book.py                  # PR 1: FR-001, FR-002, FR-009, real clock and ids
+│   ├── test_book.py                  # PR 1: FR-001, 002, 009, 012 (launch marker); fixed and real clock; two-store compare; INVALID_FILTER, empty repo, refused step unchanged
 │   ├── test_file_inspection.py       # PR 1: FR-006, FR-006a
-│   ├── test_crash_recover.py         # PR 2: FR-003 (seven rows, three lookup outcomes, grace row)
+│   ├── test_crash_recover.py         # PR 2: FR-003 rows, lookup outcomes, grace row, resolve refused when not launching, file modes and event count after each kill, lookup marker
 │   ├── test_swarm_dispatch.py        # PR 3: FR-004
 │   ├── test_swarm_mixed.py           # PR 3: FR-005 with the observer
 │   ├── test_busy_and_lock.py         # PR 3: FR-008a
-│   ├── test_tamper.py                # PR 4: FR-008, UNSAFE_STORE_PATH cases
+│   ├── test_tamper_journey.py        # PR 4: FR-008, UNSAFE_STORE_PATH cases
 │   ├── test_late_handle.py           # PR 4: FR-008b
-│   ├── test_defect_sensitivity.py    # PR 5: FR-010
+│   ├── test_defect_sensitivity.py    # PR 1 harness and parametrization; each layer adds its defects
 │   └── test_tree_unchanged.py        # PR 5: FR-011
 └── contract/
-    └── test_journey_coverage.py      # PR 5: FR-014 coverage map
+    └── test_journey_coverage.py      # PR 1 harness; each layer adds its entries
 Taskfile.yml                          # PR 5: task journeys:time
 ```
 
 **Structure Decision**: one new test directory, `tests/journeys/`, beside `tests/integration/`,
-because journeys are long, spawn many processes and are the unit the defect run and the tree check
-select as a group (`pytest tests/journeys`). Shared helpers go in the existing `tests/support/`,
-which production code never imports. No `src/` file changes.
+because journeys are long, spawn many processes and are what the defect run and the tree check
+select as a group. Shared helpers go in the existing `tests/support/`, which production code never
+imports. No `src/` file changes. **Basename rule**: no directory under `tests/` has an
+`__init__.py` and pytest runs in its default import mode, so two test files with the same
+basename break collection of the whole suite; every new test file here has a basename that does not
+exist elsewhere under `tests/` (the plan's tamper file is `test_tamper_journey.py` for this reason,
+and `tests/contract/test_journey_coverage.py` checks it).
 
 ## PR Stack (gh stack, bottom to top)
 
-Each layer is green on its own and merges without breaking main; later layers only add files, except
-PR 4 (one small edit to `tests/fakes/runner.py`) and PR 5 (edits to `tests/conftest.py` and
-`Taskfile.yml`). A layer holding a journey that finds a real defect waits for its fix (FR-013); the
-layers below still merge.
+PR 1 is the only base. PRs 2, 3 and 4 depend only on PR 1 and not on one another, so any of them
+can wait for a fix without blocking the rest: reorder it to the top of the stack with `gh stack`
+and merge the others. Each layer ends every journey with `assert_clean` (FR-002), or the exact
+expected violation set for the tamper journeys, names the spec requirement in its assertion
+messages (FR-013), and brings its own defects, sensitivity entries and coverage-map entries, so
+the proof that a journey can go red lands with the journey.
 
 | PR | Branch | Contents | Spec |
 |---|---|---|---|
-| 1 | `003-order-workflow-integration-1-harness-book` | Harness, audit and its self-tests, process helpers, defects skeleton, book journey, real clock journey, file inspection | FR-001, 002, 006, 006a, 007, 009 |
-| 2 | `003-order-workflow-integration-2-crash-recover` | Crash and recover rows, three lookup outcomes, within-grace row | FR-003 |
-| 3 | `003-order-workflow-integration-3-swarms-lock` | Dispatch swarm, mixed swarm with observer, STORE_BUSY, kill-while-locked | FR-004, 005, 008a |
-| 4 | `003-order-workflow-integration-4-tamper-late-handle` | Tamper journeys, UNSAFE_STORE_PATH, late-handle journey, runner launch return option | FR-008, 008b, 012 |
-| 5 | `003-order-workflow-integration-5-meta` | Seven defects, sensitivity run, tree check, coverage map, timings task and file, quickstart check | FR-010, 011, 013, 014 |
+| 1 | `003-order-workflow-integration-1-harness-book` | Harness, audit and self-tests, defects hook with defects a, b, d, f, g, sensitivity and coverage-map harness, book journey (incl. O5/O6 launch marker, INVALID_FILTER, empty repo, refused step, two-store compare), real clock journey, file inspection | FR-001, 002, 006, 006a, 007, 009, 012 (launch), 013 |
+| 2 | `003-order-workflow-integration-2-crash-recover` | Kill targets, FR-003 rows, three lookup outcomes with lookup marker, within-grace row, resolve refused when not launching, modes and event count after each kill | FR-003, 012 (lookup), 009 |
+| 3 | `003-order-workflow-integration-3-swarms-lock` | Dispatch swarm with defect c, mixed swarm with observer, STORE_BUSY, kill-while-locked; first timing measurement | FR-004, 005, 008a |
+| 4 | `003-order-workflow-integration-4-tamper-late-handle` | Tamper journeys, UNSAFE_STORE_PATH, late-handle journey with defect e, FakeRunner options with their unit cases | FR-008, 008b |
+| 5 | `003-order-workflow-integration-5-tree-timings` | Tree check, `task journeys:time`, `timings.md`, final budget and coverage review | FR-011, SC-004, SC-005 |
+
+SC to artifact: SC-001 all journey files; SC-002 swarm, crash and book audits; SC-003
+`test_defect_sensitivity.py`; SC-004 and SC-005 `timings.md` (three runs, each with exit status,
+duration and tree result) plus `test_tree_unchanged.py`; SC-006 `test_journey_coverage.py`.
+FR-013 applies to every layer (requirement ids in assertion messages, no skip or xfail).
 
 ## Risks and how the plan handles them
 
 | Risk | Handling |
 |---|---|
-| A journey finds a real defect (the spec expects this might happen) | FR-013: it fails with the requirement named, its layer waits, an issue is opened; no skip, no xfail. |
-| 120-second budget | R9: keep journeys small, run the sensitivity run with `-x` per variant, record 3 timings in `timings.md` before PR 5 merges. If over budget, shrink round counts, not coverage. |
-| Read-only observer on a WAL file | R6: connect `mode=ro` only after the store has created `-shm`; the observer starts after the store opens. |
-| Planted event fails a table constraint | R8: the event insert is checked against the real schema in PR 4; any constraint found is recorded in research, not worked around by editing production code. |
-| Defect hooks leak into normal runs | R3: defects apply only when `SF_DEFECT` is set; a test asserts the variable is unset in a normal session. |
+| A journey finds a real defect | FR-013: it fails naming the requirement, its layer waits and is moved to the top of the stack, the others merge; an issue is opened. No skip, no xfail. |
+| 120-second budget | R9: variants run only against the file that catches them, the sensitivity variants and the tree check run concurrently (three at a time), and the first measurement is at PR 3. The fallback is never smaller swarms (spec FR-004 and FR-005 fix them); if the measured total is over, the plan goes back to the spec as an amendment to SC-004, decided by Angel. |
+| Observer loses WAL protection | R6: the parent keeps one store connection open for the observer's lifetime; the observer asserts `journal_mode = wal` and reports its snapshot count, which must be at least 1. |
+| Killed victim looks alive | R2: the parent joins the victim and checks exit code 77 before any survivor starts. |
+| Defect hooks leak into normal runs | R3: the hook refuses unknown letters, is idempotent, and `tests/unit/test_defect_hook.py` asserts `SF_DEFECT` is unset unless `SF_NESTED` is set, so it passes in nested sensitivity runs and cannot make a defect look caught. |

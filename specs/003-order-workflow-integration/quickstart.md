@@ -12,7 +12,8 @@ Everything goes through `pytest`; there is no entry point.
 ```bash
 uv run pytest -q                    # whole suite, journeys included, no skips
 uv run pytest tests/journeys -q     # journeys only
-task journeys:time                  # three timed runs appended to specs/003-order-workflow-integration/timings.md
+task journeys:time                  # one invocation runs the suite three times, appending each run's
+                                    # exit status, duration and tree result to timings.md
 ```
 
 ## What each journey group proves
@@ -25,7 +26,7 @@ task journeys:time                  # three timed runs appended to specs/003-ord
 | 20 orders x 4 processes, one launch each | FR-004 | `tests/journeys/test_swarm_dispatch.py` |
 | Mixed swarm, racing cancel, observer | FR-005 | `tests/journeys/test_swarm_mixed.py` |
 | STORE_BUSY, kill while locked | FR-008a | `tests/journeys/test_busy_and_lock.py` |
-| Out-of-band tampering, unsafe store paths | FR-008 | `tests/journeys/test_tamper.py` |
+| Out-of-band tampering, unsafe store paths | FR-008 | `tests/journeys/test_tamper_journey.py` |
 | Late handle | FR-008b | `tests/journeys/test_late_handle.py` |
 | Seven planted defects each turn a journey red | FR-010 | `tests/journeys/test_defect_sensitivity.py` |
 | Working tree unchanged | FR-011 | `tests/journeys/test_tree_unchanged.py` |
@@ -34,5 +35,5 @@ task journeys:time                  # three timed runs appended to specs/003-ord
 
 ## Manual check
 
-Run `task journeys:time` three times in a row on the 4-core environment and commit the resulting
-`timings.md` with PR 5; every line must be under 120 seconds (SC-004).
+Run `task journeys:time` once on the 4-core environment and commit the resulting `timings.md`
+with PR 5; each of its three runs must be under 120 seconds and show a clean tree (SC-004, SC-005).
