@@ -9,7 +9,8 @@ import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
+from tests.support import raw_db
 from tests.support.seed import seed_commit
 
 BASE = {
@@ -237,39 +238,19 @@ def test_reads_check_actor(core, bad_actor):
 
 
 def store_tree(store_root):
-    """Every file under the store root, by relative path, with its exact bytes."""
-    return {
-        str(p.relative_to(store_root)): p.read_bytes()
-        for p in sorted(store_root.rglob("*"))
-        if p.is_file()
-    }
+    """Every row of every table (the store's whole content)."""
+    return raw_db.snapshot(store_root)
 
 
 def test_get_events_unknown_id_and_reads_never_write(core, store_root):
     # FR-012, FR-013: an unknown id is ORDER_NOT_FOUND, not an empty event list.
     assert refusal_code(core.get_events, "model", UNKNOWN_ID) == "ORDER_NOT_FOUND"
-    # An id whose directory exists but holds no order.json is just as unknown (no empty list).
-    (store_root / "ord_00000000000000aa").mkdir()
-    assert refusal_code(core.get_events, "model", "ord_00000000000000aa") == "ORDER_NOT_FOUND"
-
-    # FR-012, FR-013: reads never reconcile; an unlogged commit stays unlogged and nothing is written.
+    # FR-012, FR-013: reads write nothing.
     order_id, _ = make_sealed(core)
     store = Store(store_root)
-    record = store.read_order(order_id)
-    record["status"] = "cancelled"
-    store.commit(
-        order_id,
-        record,
-        {
-            "type": "cancelled",
-            "actor": "core",
-            "reason": None,
-            "from_status": "sealed",
-            "to_status": "cancelled",
-        },
-    )  # order.json is now ahead of its last event; deliberately no reconcile
+    core.cancel_order("operator", order_id)
     events_before = [e["type"] for e in store.read_events(order_id)]
-    assert events_before == ["created", "sealed"]
+    assert events_before == ["created", "sealed", "cancelled"]
 
     for call, args in (
         (core.get_order, ("model", order_id)),
@@ -381,52 +362,24 @@ def test_cancel_unknown_order_refused(core, store_root):
     make_sealed(core)  # a populated store, so a stray write would show up in the snapshot
     before = store_tree(store_root)
     assert refusal_code(core.cancel_order, "model", UNKNOWN_ID) == "ORDER_NOT_FOUND"
-    assert store_tree(store_root) == before, "a refused cancel appends no event and writes no file"
-    assert not (store_root / UNKNOWN_ID).exists(), "a refused cancel creates no order directory"
-    # An id whose directory exists but holds no order.json is just as unknown, and taking the
-    # order lock must not leave an order.lock file behind in it.
-    (store_root / "ord_00000000000000aa").mkdir()
-    before = store_tree(store_root)
-    assert refusal_code(core.cancel_order, "model", "ord_00000000000000aa") == "ORDER_NOT_FOUND"
-    assert store_tree(store_root) == before, "a refused cancel writes no lock or event file"
+    assert store_tree(store_root) == before, "a refused cancel appends no event and writes nothing"
 
 
 def test_reads_are_read_only(core, store_root):
-    # FR-012, FR-014: get_order, get_events and list_orders write nothing, even while a mutating
-    # operation's reconcile would have work to do (order.json ahead of its last event).
+    # FR-012, FR-014: get_order, get_events and list_orders write nothing.
     store = Store(store_root)
     ahead_ids = []
-    for repo, status in (("example/a", "cancelled"), ("example/b", "failed")):
+    for repo in ("example/a", "example/b"):
         order_id, _ = make_sealed(core, repo=repo)
-        record = store.read_order(order_id)
-        record["status"] = status
-        store.commit(
-            order_id,
-            record,
-            {
-                "type": status,
-                "actor": "core",
-                "reason": None,
-                "from_status": "sealed",
-                "to_status": status,
-            },
-        )  # committed but never logged, and deliberately not reconciled
+        core.cancel_order("operator", order_id)
         ahead_ids.append(order_id)
     draft_id = make_draft(core, repo="example/c")
-    (store_root / "ord_00000000000000aa").mkdir()  # a directory holding no order
 
     def state():
-        entries = {
-            str(p.relative_to(store_root)): (
-                p.read_bytes() if p.is_file() else None,
-                p.stat().st_mtime_ns,
-            )
-            for p in sorted(store_root.rglob("*"))
-        }
-        return entries
+        return raw_db.snapshot(store_root)
 
     events_before = {i: [e["type"] for e in store.read_events(i)] for i in ahead_ids}
-    assert all(types == ["created", "sealed"] for types in events_before.values())
+    assert all(types == ["created", "sealed", "cancelled"] for types in events_before.values())
     before = state()
 
     for actor in ("model", "operator", "core"):
@@ -437,51 +390,19 @@ def test_reads_are_read_only(core, store_root):
         core.list_orders(actor, repo="example/a", status="sealed")
         core.list_orders(actor, status="cancelled")
 
-    assert state() == before, "reads must not create, change, or touch any file or directory"
+    assert state() == before, "reads must not change any stored row"
     for order_id in ahead_ids:
         assert [e["type"] for e in store.read_events(order_id)] == events_before[order_id], (
             "a read must not append a recovered event"
         )
 
 
-class _Interrupted(Exception):
-    """Stands in for a crash between a commit and its event append."""
-
-
-def _commit_without_event(monkeypatch, fn, *args):
-    """Run a mutating core call whose commit lands but whose event append never happens."""
-
-    def boom(*a, **kw):
-        raise _Interrupted("append_event")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(Store, "append_event", boom)
-        with pytest.raises(_Interrupted):
-            fn(*args)
-
-
-def _store_tree(root):
-    return {
-        str(p.relative_to(root)): (p.read_bytes() if p.is_file() else None)
-        for p in sorted(root.rglob("*"))
-    }
-
-
-def test_refused_cancel_appends_no_recovered_event(core, store_root, monkeypatch):
+def test_refused_cancel_appends_no_event(core, store_root):
     # FR-017: cancelling any state other than sealed/running is refused with INVALID_TRANSITION,
-    # and a refusal appends no event (core-api.md) - not even a recovered one for an unlogged commit.
+    # and a refusal appends no event (core-api.md).
     store = Store(store_root)
     order_id = make_draft(core)
-    _commit_without_event(
-        monkeypatch, core.update_draft, "operator", order_id, {"intent": "operator change"}
-    )
-    assert store.read_order(order_id)["draft"]["intent"] == "operator change", (
-        "precondition: the interrupted update was committed"
-    )
-    assert [e["type"] for e in store.read_events(order_id)] == ["created"], (
-        "precondition: the interrupted update's event is missing"
-    )
-    tree_before = _store_tree(store_root)
+    tree_before = store_tree(store_root)
 
     assert refusal_code(core.cancel_order, "operator", order_id) == str(
         ReasonCode.INVALID_TRANSITION
@@ -489,34 +410,8 @@ def test_refused_cancel_appends_no_recovered_event(core, store_root, monkeypatch
 
     events = store.read_events(order_id)
     assert [e["type"] for e in events] == ["created"], (
-        f"a refused cancel must append no event, including the recovered draft_updated one; "
-        f"got {[e['type'] for e in events]!r} (FR-017)"
+        f"a refused cancel must append no event; got {[e['type'] for e in events]!r} (FR-017)"
     )
-    assert [e["seq"] for e in events] == [1]
-    assert [e["version"] for e in events] == [1]
-    assert _store_tree(store_root) == tree_before, (
-        "a refused cancel must leave the store byte-identical (FR-017)"
+    assert store_tree(store_root) == tree_before, (
+        "a refused cancel must leave the store unchanged (FR-017)"
     )
-
-
-def test_cancel_sealed_with_unlogged_commit_still_recovers_event(core, store_root, monkeypatch):
-    # FR-017 + FR-012: the opposite direction - a valid cancel still reconciles first, so the
-    # sealed commit whose event was never appended is recovered, then the cancel is logged.
-    store = Store(store_root)
-    order_id = make_draft(core)
-    _commit_without_event(monkeypatch, core.seal_order, "operator", order_id)
-    assert store.read_order(order_id)["status"] == "sealed", "precondition: seal was committed"
-    assert [e["type"] for e in store.read_events(order_id)] == ["created"], (
-        "precondition: the seal's event is missing"
-    )
-
-    assert core.cancel_order("operator", order_id) == "cancelled"
-
-    events = store.read_events(order_id)
-    assert [e["type"] for e in events] == ["created", "sealed", "cancelled"], (
-        f"the missing sealed event must be recovered before the cancel is logged, "
-        f"got {[e['type'] for e in events]!r} (FR-017, FR-012)"
-    )
-    assert [e["version"] for e in events] == [1, 2, 3]
-    assert [e["seq"] for e in events] == [1, 2, 3]
-    assert store.read_order(order_id)["status"] == "cancelled"

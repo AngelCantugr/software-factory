@@ -3,13 +3,14 @@
 import os
 import secrets
 import threading
+import time
 from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
 from software_factory.hashing import check_sealed_values, request_hash
 from software_factory.lifecycle import TRANSITIONS, check_actor, transition
 from software_factory.secrets_scan import scan_secrets
-from software_factory.store import Store
+from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 
 # The FR-001 draft field names; anything else (an approval, a hash, a status) is INVALID_FIELD.
 DRAFT_FIELDS = frozenset(
@@ -159,25 +160,34 @@ def _event(type_, actor, from_status, to_status, at, *, reason=None, **extra):
 
 
 class OrderCore:
-    def __init__(self, store_root, runners, *, clock=None, ids=None, launch_grace=60):
+    def __init__(
+        self, store_root, runners, *, clock=None, ids=None, launch_grace=60, store_options=None
+    ):
         self._clock = clock if clock is not None else _utc_now
         self._runners = runners
         self._launch_grace = launch_grace
         self._ids = ids if ids is not None else (lambda: secrets.token_hex(8))
-        self._store = Store(store_root, clock=self._clock)
+        options = dict(store_options or {})
+        self._wait_seconds = options.get("wait_seconds", DEFAULT_WAIT_SECONDS)
+        self._store = SqliteStore(store_root, clock=self._clock, **options)
         self._retry_lock = threading.Lock()
         self.conflict_retries = 0  # StoreConflicts retried so far; tests read it
 
     def _retrying(self, operation):
-        """Run ``operation`` again, from its first read, each time the order moved under it."""
+        """Run ``operation`` again, from its first read, each time the order moved under it.
+
+        Gives up with STORE_BUSY after five conflicts or once ``wait_seconds`` has passed; nothing
+        has been written by the attempts that lost (FR-007).
+        """
+        deadline = time.monotonic() + self._wait_seconds
         conflicts = 0
         while True:
             try:
                 return operation()
             except StoreConflict:
                 conflicts += 1
-                if conflicts >= _MAX_CONFLICTS:
-                    raise
+                if conflicts >= _MAX_CONFLICTS or time.monotonic() >= deadline:
+                    raise FactoryError(ReasonCode.STORE_BUSY) from None
                 with self._retry_lock:
                     self.conflict_retries += 1
 
@@ -280,10 +290,19 @@ class OrderCore:
             except Exception:  # noqa: BLE001 - any runner failure is an unknown outcome (R6)
                 # Record only that it happened; the runner's exception is never stored or chained.
                 unknown = True
-            if unknown:
-                status = self._retrying(lambda: self._record_unknown_outcome(order_id))
-            else:
-                status = self._retrying(lambda: self._store_handle(order_id, handle, actor))
+            try:
+                if unknown:
+                    status = self._retrying(lambda: self._record_unknown_outcome(order_id))
+                else:
+                    status = self._retrying(lambda: self._store_handle(order_id, handle, actor))
+            except FactoryError as busy:
+                if busy.code != ReasonCode.STORE_BUSY:
+                    raise
+                # The launch happened but the store stayed busy: the order stays launching and
+                # resolve finds the launch (FR-007, FR-008).
+                unknown = True
+                status = "launching"
+                self._release_marker_best_effort(order_id)
         finally:
             _LIVE_TOKENS.discard(token)
         if unknown:
@@ -526,6 +545,18 @@ class OrderCore:
         record = {**order, "launch_attempt": None, "updated_at": now}
         self._store.commit(order_id, record, event, order["version"])
         return "launching"
+
+    def _release_marker_best_effort(self, order_id):
+        """After a busy second phase, try once more to clear the persisted marker.
+
+        Another process's resolve treats a marker whose pid is alive as a live launch, so a marker
+        left behind by a long-lived dispatcher would block recovery. A store that is still busy
+        leaves it, and resolve recovers once this process exits or the store frees up.
+        """
+        try:
+            self._retrying(lambda: self._clear_marker(order_id, self._store.read_order(order_id)))
+        except FactoryError:
+            pass
 
     def _clear_marker(self, order_id, order):
         """Clear the in-flight marker without a commit: no version bump, so no event is owed."""

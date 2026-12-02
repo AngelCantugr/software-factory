@@ -178,6 +178,11 @@ def _schema() -> list[str]:
     return statements
 
 
+def _dumps_handle(handle):
+    """A runner's handle is opaque (a string, or a mapping); keep it as JSON so it round-trips."""
+    return json.dumps(handle, sort_keys=True)
+
+
 def _loads(text):
     """Decode a stored JSON column; a body that is not JSON means the file was tampered with."""
     if text is None:
@@ -565,21 +570,27 @@ class SqliteStore:
         response = conn.execute(
             "SELECT handle, launched_at FROM responses WHERE order_id = ?", (order_id,)
         ).fetchone()
+        draft = _loads(row[6])
+        repo = row[1]
+        if repo is None and isinstance(draft, dict):
+            repo = draft.get("repo")  # a draft whose repo is not a string (refused at seal)
         return {
             "order_id": row[0],
-            "repo": row[1],
+            "repo": repo,
             "status": row[2],
             "version": row[3],
             "created_at": row[4],
             "updated_at": row[5],
-            "draft": _loads(row[6]),
+            "draft": draft,
             "approval": (
                 {"source": approval[0], "request_hash": approval[1], "at": approval[2]}
                 if approval
                 else None
             ),
             "launch_attempt": _loads(attempt[0]) if attempt else None,
-            "response": {"handle": response[0], "launched_at": response[1]} if response else None,
+            "response": (
+                {"handle": _loads(response[0]), "launched_at": response[1]} if response else None
+            ),
             "reason": row[7],
         }
 
@@ -697,7 +708,7 @@ class SqliteStore:
                 " updated_at, draft, reason) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)",
                 (
                     order_id,
-                    record.get("repo"),
+                    self._repo_column(record),
                     record["status"],
                     created_at,
                     _micros(created),
@@ -708,6 +719,12 @@ class SqliteStore:
             )
             self._insert_event(conn, order_id, 1, event)
         return order_id
+
+    @staticmethod
+    def _repo_column(record):
+        """A string repo is a column; a draft's non-string repo lives only in its draft JSON."""
+        repo = record.get("repo")
+        return repo if isinstance(repo, str) else None
 
     @staticmethod
     def _json_or_none(value):
@@ -730,7 +747,7 @@ class SqliteStore:
                 "UPDATE orders SET repo = ?, status = ?, version = ?, updated_at = ?, draft = ?,"
                 " reason = ? WHERE order_id = ? AND version = ?",
                 (
-                    record.get("repo"),
+                    self._repo_column(record),
                     record["status"],
                     version,
                     record.get("updated_at") or stored["updated_at"],
@@ -802,14 +819,14 @@ class SqliteStore:
             if current is None:
                 conn.execute(
                     "INSERT INTO responses (order_id, handle, launched_at) VALUES (?, ?, ?)",
-                    (order_id, response["handle"], response["launched_at"]),
+                    (order_id, _dumps_handle(response["handle"]), response["launched_at"]),
                 )
             elif current != response:
                 if event["type"] != "late_handle":
                     raise FactoryError(ReasonCode.STORE_IMMUTABLE)
                 conn.execute(
                     "UPDATE responses SET handle = ?, launched_at = ? WHERE order_id = ?",
-                    (response["handle"], response["launched_at"], order_id),
+                    (_dumps_handle(response["handle"]), response["launched_at"], order_id),
                 )
 
     def append_event(self, order_id, event, expected_version=None):

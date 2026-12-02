@@ -96,3 +96,39 @@ def try_replace(conn, table, **values):
     columns = ", ".join(values)
     marks = ", ".join("?" for _ in values)
     conn.execute(f"INSERT OR REPLACE INTO {table} ({columns}) VALUES ({marks})", tuple(values.values()))
+
+
+TABLES = ("orders", "requests", "approvals", "attempts", "responses", "events")
+
+
+def snapshot(store_root):
+    """Every row of every table, as {table: rows}; {} before the store exists (SC-004 compares these)."""
+    if not (store_root / "factory.db").exists():
+        return {}
+    with raw(store_root) as conn:
+        return {t: conn.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in TABLES}
+
+
+def order_rows(store_root, order_id):
+    """The order's own rows across the tables, for a before/after equality check."""
+    with raw(store_root) as conn:
+        return {
+            t: conn.execute(f"SELECT * FROM {t} WHERE order_id=? ORDER BY 1, 2", (order_id,)).fetchall()
+            for t in TABLES
+            if t != "requests"
+        }
+
+
+def request_body(store_root, order_id):
+    """The stored request text (what request.json held), or None."""
+    with raw(store_root) as conn:
+        row = conn.execute("SELECT body FROM requests WHERE order_id=?", (order_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def database_text(store_root):
+    """Every stored value joined into one string, to prove a piece of text was never stored."""
+    with raw(store_root) as conn:
+        return "".join(
+            "".join(str(v) for row in conn.execute(f"SELECT * FROM {t}") for v in row) for t in TABLES
+        )

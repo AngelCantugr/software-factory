@@ -5,14 +5,14 @@ computed by the core. Sealed orders come from the public create/update/seal path
 cancelled states are seeded with ``Store.commit`` (PR 4 intro).
 """
 
-import json
 
 import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
+from tests.support import raw_db
 from tests.support.seed import seed_commit
 
 FIELDS = {
@@ -87,16 +87,16 @@ def refusal(core, *args):
 
 
 def file_bytes(store_root, order_id, name):
-    path = store_root / order_id / name
-    return path.read_bytes() if path.exists() else None
+    """The order's stored state: its sealed request body, or every other row it owns."""
+    if name == "request.json":
+        return raw_db.request_body(store_root, order_id)
+    rows = raw_db.order_rows(store_root, order_id)
+    return repr({t: r for t, r in rows.items() if t != "events"})
 
 
 def tree(store_root):
-    return {
-        str(p.relative_to(store_root)): p.read_bytes()
-        for p in sorted(store_root.rglob("*"))
-        if p.is_file()
-    }
+    """Every row of every table (the whole store's content)."""
+    return raw_db.snapshot(store_root)
 
 
 def only_new_event(store, order_id, before):
@@ -256,7 +256,7 @@ def test_unregistered_runner_refused_before_commit(
     ],
 )
 def test_each_bad_approval_signal_refused(core, store, store_root, runner, approval):
-    order_id, sealed_hash = make_sealed(core)
+    order_id, _sealed_hash = make_sealed(core)
     order_before = file_bytes(store_root, order_id, "order.json")
     events_before = store.read_events(order_id)
 
@@ -318,16 +318,13 @@ def test_refused_dispatch_event_and_unchanged_state(
     assert file_bytes(store_root, order_id, "order.json") == order_before, (
         "a refusal must leave order.json byte-identical (SC-004)"
     )
-    assert json.loads(order_before)["status"] == status
+    assert store.read_order(order_id)["status"] == status
     assert runner.launch_count(order_id) == 0
 
 
 def tamper_request(store_root, order_id):
     """Change request.json after sealing, so its recomputed hash no longer matches request_hash."""
-    path = store_root / order_id / "request.json"
-    request = json.loads(path.read_bytes())
-    request["intent"] = "A different intent"
-    path.write_bytes(json.dumps(request, sort_keys=True).encode())
+    raw_db.edit_sealed_request(store_root, order_id, lambda r: {**r, "intent": "A different intent"})
 
 
 @pytest.mark.parametrize(
@@ -380,18 +377,19 @@ def test_refusal_precedence_actor_before_unknown_id(core, store_root, runner):
 
 
 def _request_with(store_root, order_id, mutate):
-    path = store_root / order_id / "request.json"
-    request = json.loads(path.read_bytes())
-    mutate(request)
-    path.write_bytes(json.dumps(request, sort_keys=True).encode())
+    def change(request):
+        mutate(request)
+        return request
+
+    raw_db.edit_sealed_request(store_root, order_id, change)
 
 
 def _corrupt_unreadable(store_root, order_id):
-    (store_root / order_id / "request.json").write_bytes(b"\xff\xfe\x00{not json")
+    raw_db.set_request_body(store_root, order_id, "\ufffd\x00{not json")
 
 
 def _corrupt_list(store_root, order_id):
-    (store_root / order_id / "request.json").write_bytes(b"[1, 2, 3]")
+    raw_db.set_request_body(store_root, order_id, "[1, 2, 3]")
 
 
 def _corrupt_nan(store_root, order_id):
@@ -439,7 +437,7 @@ def test_corrupt_stored_request_refused_and_audited(
 
 
 def test_refusal_event_records_version_and_time(core, store, store_root, runner, fixed_clock):
-    order_id, sealed_hash = make_sealed(core)
+    order_id, _sealed_hash = make_sealed(core)
     version = store.read_order(order_id)["version"]
     assert version == 2, "test setup: create (1) then seal (2) leaves a sealed order at version 2"
     events_before = store.read_events(order_id)
