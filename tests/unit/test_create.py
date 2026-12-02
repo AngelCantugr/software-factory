@@ -8,7 +8,8 @@ import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
+from tests.support.raw_db import snapshot as raw_snapshot
 from tests.support.seed import seed_commit, seed_order
 
 FIELDS = {
@@ -74,14 +75,8 @@ def refusal(fn, *args, expect: ReasonCode | None = None) -> FactoryError:
 
 
 def snapshot(root):
-    """Every file under the store root, as {relative path: bytes}."""
-    if not root.exists():
-        return {}
-    return {
-        str(p.relative_to(root)): p.read_bytes()
-        for p in sorted(root.rglob("*"))
-        if p.is_file()
-    } | {str(p.relative_to(root)) + "/": b"" for p in root.rglob("*") if p.is_dir()}
+    """Every row of every table (what the file tree used to be)."""
+    return raw_snapshot(root)
 
 
 def test_create_order_draft_and_created_event(core_factory, store_root):
@@ -287,7 +282,7 @@ class _Interrupted(Exception):
     """A simulated crash that is not a FactoryError."""
 
 
-@pytest.mark.parametrize("failing_step", ["_publish_dir"])
+@pytest.mark.parametrize("failing_step", ["_insert_event"])
 def test_create_order_interrupted_is_recoverable(
     core_factory, store_root, monkeypatch, failing_step
 ):
@@ -348,7 +343,7 @@ def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed
         )
 
     def order_dirs():
-        return sorted(p.name for p in store_root.iterdir())
+        return Store(store_root).list_order_ids()
 
     assert call(build(lambda: taken).create_order, "model", dict(FIELDS)) == (
         f"ord_{taken}"
@@ -358,7 +353,7 @@ def test_create_order_id_collision_redraw_and_cap(store_root, stub_runner, fixed
     order_id = call(build(lambda: next(draws)).create_order, "operator", dict(FIELDS))
     assert order_id == "ord_0000000000000002", "a collided id must be redrawn"
     assert order_dirs() == ["ord_0000000000000001", "ord_0000000000000002"], (
-        "exactly two order directories, no .tmp-* leftover, no orphan"
+        "exactly two orders, no orphan"
     )
     store = Store(store_root)
     assert store.read_order(order_id)["order_id"] == order_id
@@ -427,44 +422,6 @@ def test_draft_refuses_non_string_nested_keys(core_factory, store_root, name):
 
 
 # --- Recovery of a draft update whose event was never appended (FR-012) -----------------------
-
-def test_update_draft_recovers_missing_event_first(core_factory, store_root, monkeypatch):
-    core = core_factory()
-    order_id = create(core, "model")  # version 1, event 1 (created, actor model)
-    store = Store(store_root)
-
-    # An operator update commits (version 2) but its event append never happens.
-    with monkeypatch.context() as patch:
-        def boom(*args, **kwargs):
-            raise _Interrupted("append_event")
-
-        patch.setattr(Store, "append_event", boom)
-        with pytest.raises(_Interrupted):
-            core.update_draft("operator", order_id, {"intent": "operator change"})
-    assert store.read_order(order_id)["draft"]["intent"] == "operator change", (
-        "precondition: the interrupted update was committed"
-    )
-    assert [e["version"] for e in store.read_events(order_id)] == [1], (
-        "precondition: the interrupted update's event is missing"
-    )
-
-    call(core.update_draft, "model", order_id, {"brief": "later brief"})
-
-    # FR-012: one event per commit, so versions stay contiguous and the recovered event keeps
-    # the operator who made the update, not the later caller
-    events = store.read_events(order_id)
-    assert [e["version"] for e in events] == [1, 2, 3], (
-        f"event versions must be contiguous after recovery, got "
-        f"{[e['version'] for e in events]!r} (FR-012)"
-    )
-    assert [e["seq"] for e in events] == [1, 2, 3]
-    assert [e["type"] for e in events] == ["created", "draft_updated", "draft_updated"]
-    assert [e["actor"] for e in events] == ["model", "operator", "model"], (
-        "the recovered event must keep the original actor (FR-012)"
-    )
-    assert events[1].get("recovered") is True, "the rebuilt event is flagged recovered"
-    draft = store.read_order(order_id)["draft"]
-    assert (draft["intent"], draft["brief"]) == ("operator change", "later brief")
 
 
 # --- Mixed integer and string keys must be refused, not crash (FR-001) ------------------------

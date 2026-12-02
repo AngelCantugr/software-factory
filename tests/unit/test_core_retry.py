@@ -3,7 +3,7 @@
 import pytest
 
 from software_factory.core import OrderCore
-from software_factory.errors import StoreConflict
+from software_factory.errors import FactoryError, ReasonCode, StoreConflict
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -59,12 +59,41 @@ def test_conflict_retries_and_counts(store_root, fixed_clock, fixed_ids):
     assert core.conflict_retries == 5, "four more conflicts are retried and counted"
 
 
-def test_five_conflicts_reraise_store_conflict(store_root, fixed_clock, fixed_ids):
+def test_five_conflicts_refuse_store_busy(store_root, fixed_clock, fixed_ids):
     core, order_id = _core(store_root, fixed_clock, fixed_ids, conflicts=5)
     before = core._store.read_order(order_id)
 
-    with pytest.raises(StoreConflict):
+    with pytest.raises(FactoryError) as caught:
         core.update_draft("model", order_id, {"intent": "never lands"})
 
-    assert core.conflict_retries == 4, "four retries, then the fifth conflict is raised"
+    assert caught.value.code == ReasonCode.STORE_BUSY, "the fifth conflict refuses STORE_BUSY"
+    assert core.conflict_retries == 4, "four retries, then the fifth conflict is refused"
     assert core._store.read_order(order_id) == before, "nothing was written"
+
+
+def test_retry_exhaustion_is_store_busy(store_root, fixed_clock, fixed_ids):
+    """A conflict that arrives after the wait_seconds deadline is not retried (FR-007)."""
+    import time
+
+    core = OrderCore(
+        store_root, {}, clock=fixed_clock, ids=fixed_ids, store_options={"wait_seconds": 0.05}
+    )
+    order_id = core.create_order("model", dict(FIELDS))
+    slow = ConflictingStore(core._store, conflicts=99)
+    real_commit = slow.commit
+
+    def commit_after_deadline(*args, **kwargs):
+        time.sleep(0.1)
+        return real_commit(*args, **kwargs)
+
+    slow.commit = commit_after_deadline
+    core._store = slow
+    before = core._store.read_order(order_id)
+
+    with pytest.raises(FactoryError) as caught:
+        core.update_draft("model", order_id, {"intent": "never lands"})
+
+    assert caught.value.code == ReasonCode.STORE_BUSY
+    assert core.conflict_retries == 0, "past the deadline the first conflict is not retried"
+    assert core._store.read_order(order_id) == before, "nothing was written"
+    assert len(core._store.read_events(order_id)) == 1, "no event was written"

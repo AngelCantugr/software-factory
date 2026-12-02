@@ -505,75 +505,75 @@ through-the-core parts of SC-001, SC-002, SC-004, SC-005 and SC-007.
 
 ### Core on the new store
 
-- [ ] T138 [RED] Write failing test: OrderCore builds a SqliteStore at <root>/factory.db, forwards
+- [x] T138 [RED] Write failing test: OrderCore builds a SqliteStore at <root>/factory.db, forwards
       store_options (wait_seconds, fault), creates no ord_ directory, and uses commit(request=) so
       seal is one step — tests/unit/test_core_store.py::test_core_runs_on_sqlite_store (FR-001,
       FR-002, FR-003)
-- [ ] T139 [GREEN] Implement: OrderCore builds a SqliteStore at <root>/factory.db, forwards
+- [x] T139 [GREEN] Implement: OrderCore builds a SqliteStore at <root>/factory.db, forwards
       store_options (wait_seconds, fault), creates no ord_ directory, and uses commit(request=) so
       seal is one step — src/software_factory/core.py (FR-001, FR-002, FR-003) (pairs: T138)
-- [ ] T140 [RED] Write failing test: two racing seals leave one sealed order and the loser gets
+- [x] T140 [RED] Write failing test: two racing seals leave one sealed order and the loser gets
       INVALID_TRANSITION, not STORE_IMMUTABLE —
       tests/integration/test_seal_race.py::test_racing_seals_loser_gets_invalid_transition
       (FR-002, FR-014)
-- [ ] T141 [GREEN] Implement: two racing seals leave one sealed order and the loser gets
+- [x] T141 [GREEN] Implement: two racing seals leave one sealed order and the loser gets
       INVALID_TRANSITION, not STORE_IMMUTABLE — src/software_factory/core.py (FR-002, FR-014)
       (pairs: T140)
-- [ ] T142 [RED] Write failing test: a retry helper that exhausts its five re-reads under the
+- [x] T142 [RED] Write failing test: a retry helper that exhausts its five re-reads under the
       wait_seconds deadline refuses with STORE_BUSY and writes nothing —
       tests/unit/test_core_retry.py::test_retry_exhaustion_is_store_busy (FR-007)
-- [ ] T143 [GREEN] Implement: a retry helper that exhausts its five re-reads under the
+- [x] T143 [GREEN] Implement: a retry helper that exhausts its five re-reads under the
       wait_seconds deadline refuses with STORE_BUSY and writes nothing —
       src/software_factory/core.py (FR-007) (pairs: T142)
-- [ ] T144 [RED] Write failing test: when dispatch's second phase cannot store the handle because
+- [x] T144 [RED] Write failing test: when dispatch's second phase cannot store the handle because
       the store is busy, the caller gets LAUNCH_OUTCOME_UNKNOWN, the order stays launching and
       resolve finds the launch —
       tests/integration/test_dispatch_launch.py::test_phase_two_busy_reports_unknown_and_resolve_recovers
       (FR-007, FR-008, FR-014)
-- [ ] T145 [GREEN] Implement: when dispatch's second phase cannot store the handle because the
+- [x] T145 [GREEN] Implement: when dispatch's second phase cannot store the handle because the
       store is busy, the caller gets LAUNCH_OUTCOME_UNKNOWN, the order stays launching and resolve
       finds the launch — src/software_factory/core.py (FR-007, FR-008, FR-014) (pairs: T144)
 
 ### Adapt the 001 suite (FR-014)
 
-- [ ] T146 [SKIP-TDD: adapts existing tests per FR-014, assertions untouched] Rewrite the crash
+- [x] T146 [SKIP-TDD: adapts existing tests per FR-014, assertions untouched] Rewrite the crash
       helpers to pass the store_options fault hook to OrderCore in the spawn child instead of
       patching os.replace, and move test_crash_points.py and test_seal_crash.py to those helpers —
       tests/integration/_crash_helpers.py, tests/integration/test_crash_points.py,
       tests/integration/test_seal_crash.py (FR-014, SC-001)
-- [ ] T147 [SKIP-TDD: deletes tests of the removed recovery mechanism, FR-014 class a] Delete
+- [x] T147 [SKIP-TDD: deletes tests of the removed recovery mechanism, FR-014 class a] Delete
       test_recovered_dispatched_event_passes_join and test_crash_between_request_and_order_files;
       the SC-002 launch-log join they carried is replaced by the join assertion in the SC-002
       guard below — tests/integration/test_crash_points.py, tests/integration/test_seal_crash.py
       (FR-014, SC-002)
-- [ ] T148 [SKIP-TDD: adapts existing tests per FR-014, assertions untouched] Make test_tamper.py
+- [x] T148 [SKIP-TDD: adapts existing tests per FR-014, assertions untouched] Make test_tamper.py
       alter a sealed request through the raw-database helper instead of editing request.json, and
       run the concurrency, refusal-sweep and resolve tests against the new store without changing
       an assertion — tests/integration/test_tamper.py,
       tests/integration/test_dispatch_concurrency.py, tests/integration/test_refusal_sweep.py,
       tests/integration/test_resolve.py (FR-014, SC-004)
-- [ ] T149 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add the
+- [x] T149 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add the
       through-the-core SC-001 guard: kill at every write point of every operation, clear_marker,
       an event-only append and initialisation, then check the SC-001 invariants —
       tests/integration/test_core_crash_points.py (SC-001)
-- [ ] T150 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add the
+- [x] T150 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add the
       through-the-core SC-002 guard: 100 racing dispatches over 20 orders and 2 processes with a
       raised wait_seconds give one launch each, one approval each and 0 STORE_BUSY, and the launch
       log joins the dispatched events by hash (this is the replacement for the deleted
       recovered-event join test, and the SC coverage map points to it) —
       tests/integration/test_core_concurrency.py (SC-002)
-- [ ] T151 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add one tamper
+- [x] T151 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add one tamper
       test per sealed field: an out-of-band edit refuses dispatch with HASH_MISMATCH, nothing is
       launched and one dispatch_refused event is appended — tests/integration/test_tamper.py
       (FR-005, SC-004)
-- [ ] T152 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add the core
+- [x] T152 [SKIP-TDD: test-only regression guard on behavior the switch-over built] Add the core
       part of SC-007: get_events for every seeded order equals the store's exported history —
       tests/integration/test_store_seeded_questions.py (SC-007)
-- [ ] T153 [SKIP-TDD: updates the coverage map the contract test reads] Namespace the SC_TESTS
+- [x] T153 [SKIP-TDD: updates the coverage map the contract test reads] Namespace the SC_TESTS
       keys as 001/SC-n and 002/SC-n, map every 001 criterion to a surviving or replacement test,
       add 002's SC-001 to SC-008, and assert every key resolves to a passing test —
       tests/contract/test_sc_coverage.py (FR-014, SC-005)
-- [ ] T154 [VERIFY: check] the whole suite passes with no skips and the no-entry-points contract
+- [x] T154 [VERIFY: check] the whole suite passes with no skips and the no-entry-points contract
       test is green (FR-014, FR-016, SC-005)
       check: `uv run pytest -q`
 

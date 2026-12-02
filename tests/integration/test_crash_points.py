@@ -14,7 +14,7 @@ import os
 import pytest
 
 from software_factory.core import OrderCore
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
 
 CRASH_EXIT_CODE = 77
@@ -128,25 +128,21 @@ def test_dead_marker_resolved_by_lookup(
     )
 
 
-def dispatch_crash_before_commit(store_root, log_path, order_id, request_hash):
-    """Spawn-child target: die at the first order.json replace of dispatch (crash point 1)."""
+def _die_at(point):
+    """A store fault hook that ends the process at the named commit point (research R10)."""
 
-    def replace_never_reached(*args, **kwargs):
-        os._exit(CRASH_EXIT_CODE)
+    def fault(name):
+        if name == point:
+            os._exit(CRASH_EXIT_CODE)
 
-    os.replace = replace_never_reached  # the patch lives in the child only (research R10)
-    core = OrderCore(store_root, {"stub": FakeRunner(log_path)})
-    core.dispatch("operator", order_id, {"request_hash": request_hash})
+    return fault
 
 
-def dispatch_crash_before_event(store_root, log_path, order_id, request_hash):
-    """Spawn-child target: die after the dispatch commit, before its dispatched event."""
-    core = OrderCore(store_root, {"stub": FakeRunner(log_path)})
-
-    def append_never_reached(*args, **kwargs):
-        os._exit(CRASH_EXIT_CODE)
-
-    core._store.append_event = append_never_reached
+def dispatch_crash_at(store_root, log_path, order_id, request_hash, point):
+    """Spawn-child target: die at a store fault point of dispatch's first commit."""
+    core = OrderCore(
+        store_root, {"stub": FakeRunner(log_path)}, store_options={"fault": _die_at(point)}
+    )
     core.dispatch("operator", order_id, {"request_hash": request_hash})
 
 
@@ -172,7 +168,7 @@ def test_crash_before_commit(tmp_path, store_root, fixed_ids):
     sealed_hash = setup.seal_order("operator", order_id)
 
     proc = run_child(
-        dispatch_crash_before_commit, (str(store_root), str(log_path), order_id, sealed_hash)
+        dispatch_crash_at, (str(store_root), str(log_path), order_id, sealed_hash, "commit:before")
     )
     assert proc.exitcode == CRASH_EXIT_CODE, (
         f"child must reach crash point 1 and exit {CRASH_EXIT_CODE}; got {proc.exitcode}"
@@ -191,7 +187,7 @@ def test_crash_before_commit(tmp_path, store_root, fixed_ids):
     assert log_methods(log_path, order_id) == ["launch"], "exactly one launch after the retry"
 
 
-def test_recovered_dispatched_event_passes_join(tmp_path, store_root, fixed_ids):
+def test_dispatched_event_lands_with_the_commit_and_passes_join(tmp_path, store_root, fixed_ids):
     log_path = tmp_path / "crash-event-runner-calls.jsonl"
     parent_runner = FakeRunner(log_path)
     setup = OrderCore(store_root, {"stub": parent_runner}, ids=fixed_ids)
@@ -199,30 +195,29 @@ def test_recovered_dispatched_event_passes_join(tmp_path, store_root, fixed_ids)
     sealed_hash = setup.seal_order("operator", order_id)
 
     proc = run_child(
-        dispatch_crash_before_event, (str(store_root), str(log_path), order_id, sealed_hash)
+        dispatch_crash_at, (str(store_root), str(log_path), order_id, sealed_hash, "commit:after")
     )
     assert proc.exitcode == CRASH_EXIT_CODE, (
-        f"child must exit {CRASH_EXIT_CODE} between commit and event; got {proc.exitcode}"
+        f"child must exit {CRASH_EXIT_CODE} just after the dispatch commit; got {proc.exitcode}"
     )
 
     store = Store(store_root)
     order = store.read_order(order_id)
     assert order["status"] == "launching" and order["approval"]["request_hash"] == sealed_hash
-    assert [e for e in store.read_events(order_id) if e["type"] == "dispatched"] == [], (
-        "precondition: the commit landed but its dispatched event did not"
+    dispatched = [e for e in store.read_events(order_id) if e["type"] == "dispatched"]
+    assert len(dispatched) == 1, (
+        f"the order and its dispatched event commit together, got {len(dispatched)} events"
+    )
+    assert dispatched[0]["request_hash"] == store.read_request(order_id)["request_hash"], (
+        "dispatched.request_hash equals the sealed request's request_hash (SC-002)"
+    )
+    assert dispatched[0]["approval_source"] == "operator_signal", (
+        "dispatched.approval_source is operator_signal (SC-002)"
     )
 
     parent_runner.lookup_returns("handle-recovered")
     OrderCore(store_root, {"stub": parent_runner}, launch_grace=0).resolve("core", order_id)
 
-    request = json.loads((store_root / order_id / "request.json").read_text())
-    dispatched = [e for e in store.read_events(order_id) if e["type"] == "dispatched"]
-    assert len(dispatched) == 1, f"reconcile appends exactly one dispatched event, got {len(dispatched)}"
-    assert dispatched[0]["recovered"] is True, "the appended event is marked recovered"
-    assert dispatched[0]["request_hash"] == request["request_hash"], (
-        "dispatched.request_hash equals request.json's request_hash (SC-002)"
-    )
-    assert dispatched[0]["approval_source"] == "operator_signal", (
-        "dispatched.approval_source is operator_signal (SC-002)"
-    )
+    after = [e for e in store.read_events(order_id) if e["type"] == "dispatched"]
+    assert len(after) == 1, "resolving appends no second dispatched event"
     assert log_methods(log_path, order_id).count("launch") == 0, "recovery never launches"

@@ -1,14 +1,15 @@
 """Sealing a draft: request.json, target branch, request hash, sealed event, actor check
 (FR-003, FR-020). Expected values are written out from the spec, not computed by the core."""
 
-import json
 
 import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.hashing import request_hash
-from software_factory.store import Store
+from software_factory.sqlite_store import SqliteStore as Store
+from tests.support import raw_db
+from tests.support.raw_db import snapshot as raw_snapshot
 from tests.support.seed import seed_commit, seed_order
 
 FIELDS = {
@@ -43,14 +44,8 @@ def core_factory(store_root, stub_runner, fixed_clock, fixed_ids):
 
 
 def snapshot(root):
-    """Every file and directory under the store root, as {relative path: bytes}."""
-    if not root.exists():
-        return {}
-    return {
-        str(p.relative_to(root)): p.read_bytes()
-        for p in sorted(root.rglob("*"))
-        if p.is_file()
-    } | {str(p.relative_to(root)) + "/": b"" for p in root.rglob("*") if p.is_dir()}
+    """Every row of every table (what the file tree used to be)."""
+    return raw_snapshot(root)
 
 
 def test_seal_complete_draft(core_factory, store_root):
@@ -71,9 +66,7 @@ def test_seal_complete_draft(core_factory, store_root):
     )
 
     # FR-003: request.json holds every sealed field plus target branch and hash
-    request_path = store_root / order_id / "request.json"
-    assert request_path.is_file(), "seal must write request.json in the order directory"
-    request = json.loads(request_path.read_text())
+    request = store.read_request(order_id)
     for name, value in FIELDS.items():
         assert request.get(name) == value, f"request.json must hold sealed field {name}"
     assert request.get("order_id") == order_id
@@ -187,7 +180,7 @@ def test_missing_field_refused(core_factory, store_root, field):
         f"order missing {field} must stay draft (FR-002)"
     )
     assert store.read_events(order_id) == events_before, "refusal must append no event"
-    assert not (store_root / order_id / "request.json").exists(), (
+    assert raw_db.request_body(store_root, order_id) is None, (
         "a refused seal must not write request.json"
     )
     assert err.field == field
@@ -455,7 +448,7 @@ def test_seal_rejects_wrong_typed_required_fields(core_factory, store_root, name
         f"case {name}: a refused seal must leave the order draft (FR-002)"
     )
     assert store.read_events(order_id) == events_before, "refusal must append no event"
-    assert not (store_root / order_id / "request.json").exists(), (
+    assert raw_db.request_body(store_root, order_id) is None, (
         f"case {name}: a refused seal must not write request.json"
     )
 
