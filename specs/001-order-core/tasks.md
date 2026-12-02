@@ -294,6 +294,8 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
       INVALID_ACTOR and writes nothing — tests/unit/test_seal.py::test_seal_checks_actor (FR-020)
 - [ ] T070 [GREEN] Implement: actor check first in seal_order — src/software_factory/core.py
       (FR-020) (pairs: T069)
+### Seal field checks
+
 - [ ] T071 [RED] Write failing test: a draft missing exactly one required field raises MISSING_FIELD
       with err.field naming it, one parametrized case per field (intent, brief, repo, base_sha,
       runner_id, launch_description, launch_description.model, deliverable_predicate), status stays
@@ -319,6 +321,8 @@ and sealing. Depends on PRs 1 and 2. Owns FR-001 to FR-004 and FR-016, SC-003.
       INVALID_FIELD) — tests/unit/test_seal.py::test_seal_check_order (FR-002)
 - [ ] T080 [GREEN] Implement: seal check ordering — src/software_factory/core.py (FR-002)
       (pairs: T079)
+### Seal state and crash safety
+
 - [ ] T081 [RED] Write failing test: sealing an order that is not draft raises INVALID_TRANSITION
       and changes nothing, even when its fields would also fail MISSING_FIELD, because the state
       check runs before field checks —
