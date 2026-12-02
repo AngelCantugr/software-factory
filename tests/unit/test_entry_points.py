@@ -73,3 +73,16 @@ def test_detects_server_imports_not_own_strings(tmp_path):
     assert "srv_from.py" in text, f"'from fastapi import ...' not reported; got: {text!r}"
     assert "srv_sub.py" in text, f"'import uvicorn.config' not reported; got: {text!r}"
     assert "names.py" not in text, f"module names held as strings were flagged: {text!r}"
+
+
+def test_unparseable_python_file_is_skipped(tmp_path):
+    pkg = tmp_path / "src" / "demo"
+    pkg.mkdir(parents=True)
+    # FR-018: a file that cannot be parsed must not abort the scan or hide other findings.
+    (pkg / "broken_syntax.py").write_text("def oops(:\n    import mcp\n")
+    (pkg / "bad_bytes.py").write_bytes(b"import mcp\n\xff\xfe\x80 not utf-8\n")
+    (pkg / "srv_ok.py").write_text("import fastapi\n")
+    text = _find(tmp_path)
+    assert "srv_ok.py" in text, f"positive control not reported; got: {text!r}"
+    assert "broken_syntax.py" not in text, f"syntax-error file was flagged: {text!r}"
+    assert "bad_bytes.py" not in text, f"undecodable file was flagged: {text!r}"

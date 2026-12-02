@@ -101,7 +101,7 @@ entry-point guard. Depends on nothing. Owns FR-011, FR-018, FR-020 (actor table)
       tests/contract/test_no_entry_points.py::test_repo_has_no_entry_points (FR-018)
 - [x] T019 [GREEN] Implement: repo scan that skips vendored and fixture directories —
       src/software_factory/entry_points.py (FR-018) (pairs: T018)
-- [ ] T163 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_unparseable_python_file_is_skipped: find_entry_points() skips a .py file with a syntax error or undecodable bytes and still reports entry points in the other files (FR-018) (from: T019)
+- [x] T163 [SKIP-TDD: test-only regression guard, no new behavior] Write tests/unit/test_entry_points.py::test_unparseable_python_file_is_skipped: find_entry_points() skips a .py file with a syntax error or undecodable bytes and still reports entry points in the other files (FR-018) (from: T019)
 
 ## PR 2: Store and events
 
