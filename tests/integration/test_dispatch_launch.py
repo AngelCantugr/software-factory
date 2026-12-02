@@ -342,6 +342,9 @@ def test_phase_two_busy_reports_unknown_and_resolve_recovers(
     )
     order = store.read_order(order_id)
     assert order["status"] == "launching" and order["response"] is None
+    assert order["launch_attempt"] is None, (
+        "the marker is released so a resolver in another process is not told a launch is live"
+    )
     assert runner.launch_count(order_id) == 1
 
     runner.lookup_returns("handle-found")
