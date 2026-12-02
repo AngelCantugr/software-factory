@@ -43,11 +43,11 @@ assumed.
   `-wal`/`-shm`; reading the header ourselves avoids connecting at all. Because a header read
   could miss data still in the WAL, initialisation (R4) makes the header authoritative from the
   first durable moment, and any later schema bump MUST checkpoint (R12).
-- **`[unverified]`** (header authority): that bytes 60 and 68 of a WAL-mode file are current when read without connecting. Task T-header checks it before any code depends on it.
-- **`[unverified]`** (side-file modes): that SQLite gives `-wal`/`-shm` the main file's mode (it copies it when it
-  creates them). Task T-perm checks the modes on a real run; if wrong, the store `fchmod`s them
-  right after the first connection and a test pins that.
-
+- **Verified by spikes (2026-12-02, SQLite 3.53.1, ext4)**:
+  - *T-header*: bytes 60 and 68 are current when read without connecting after initialisation and after a close. After an ordinary WAL write they stay current for the values init set. A later `user_version` bump made while connections are open stays in the WAL and is not visible in the main file until a checkpoint (the header read showed the old value until `close()`), so R12's rule stands: a schema bump MUST checkpoint.
+  - *T-perm*: with umask 022 and with umask 000, `-wal` and `-shm` came up `0600`, copied from the main file. The store still `chmod`s any broad side file after connecting, by path (a test pins it under umask 0).
+  - *Hot journal*: a killed first transaction can leave the main file with an unwritten header and a non-empty `-journal`. The pre-connect header check is therefore skipped when a non-empty journal exists, and the decision is made after connecting (step 4).
+  - *POSIX locks*: closing any descriptor of a file drops the locks SQLite holds on it in the same process. The store never opens `-wal` or `-shm` (path `chmod` only; a first version that did crashed a racing process with SIGBUS). The one remaining open of `factory.db` is the header read in `__init__`; opening a second store on the same file in a process that has a transaction in flight on another thread can drop that transaction's lock, so stores are opened before work starts (the core opens one at construction).
 ## R4. Initialisation
 
 - **Decision**: a new or zero-length file is initialised in one transaction in rollback-journal
