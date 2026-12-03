@@ -33,6 +33,19 @@ COVERAGE_MAP = {
     "defect d": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[d]",
     "defect f": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[f]",
     "defect g": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[g]",
+    "dispatch killed before commit": "tests/journeys/test_crash_recover.py::test_dispatch_killed_before_commit",
+    "dispatch killed after commit": "tests/journeys/test_crash_recover.py::test_dispatch_killed_after_commit",
+    "dispatch killed after runner call": "tests/journeys/test_crash_recover.py::test_dispatch_killed_after_runner_call",
+    "seal killed before commit": "tests/journeys/test_crash_recover.py::test_seal_killed_before_commit",
+    "seal killed after commit": "tests/journeys/test_crash_recover.py::test_seal_killed_after_commit",
+    "cancel killed before commit": "tests/journeys/test_crash_recover.py::test_cancel_killed_before_commit",
+    "cancel killed after commit": "tests/journeys/test_crash_recover.py::test_cancel_killed_after_commit",
+    "resolve found": "tests/journeys/test_crash_recover.py::test_resolve_found_after_kill",
+    "resolve not found": "tests/journeys/test_crash_recover.py::test_resolve_not_found_after_kill",
+    "resolve lookup error": "tests/journeys/test_crash_recover.py::test_resolve_lookup_error_after_kill",
+    "launch grace": "tests/journeys/test_crash_recover.py::test_resolve_within_grace_is_inconclusive",
+    "not-launching refusal": "tests/journeys/test_crash_recover.py::test_resolve_refused_when_not_launching",
+    "kill modes and event count": "tests/journeys/test_crash_recover.py::test_modes_and_event_count_after_each_kill",
 }
 
 ITEMS = (
@@ -53,6 +66,22 @@ ITEMS = (
     "defect d",
     "defect f",
     "defect g",
+)
+
+ITEMS += (
+    "dispatch killed before commit",
+    "dispatch killed after commit",
+    "dispatch killed after runner call",
+    "seal killed before commit",
+    "seal killed after commit",
+    "cancel killed before commit",
+    "cancel killed after commit",
+    "resolve found",
+    "resolve not found",
+    "resolve lookup error",
+    "launch grace",
+    "not-launching refusal",
+    "kill modes and event count",
 )
 
 
