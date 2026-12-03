@@ -15,7 +15,7 @@ function, ends with exit code 0 when it did its job, and writes its result to ``
   outcome convention as above. A refusal never stops the process.
 * ``hold_lock(root, seconds, ready_path)``: opens ``<root>/factory.db``, ``BEGIN IMMEDIATE``, creates
   ``ready_path``, sleeps ``seconds``, ``ROLLBACK``s and exits 0. Nothing is written to the store.
-* ``observe(root, stop_path, results_path)``: opens ``<root>/factory.db`` read-only, requires
+* ``observe(root, stop_path, results_path, ready_path=None)``: opens ``<root>/factory.db`` read-only, requires
   ``PRAGMA journal_mode`` to be ``wal`` (otherwise the process fails with a non-zero exit code),
   then loops read snapshots (one ``BEGIN`` .. ``ROLLBACK`` reading every order and its events)
   until ``stop_path`` exists, and writes ``{"snapshots": n, "mismatches": [order ids whose status
@@ -333,3 +333,32 @@ def test_outcome_reports_every_lifecycle_status_as_itself():
         assert _outcome(lambda s=status: s) == status, (
             f"FR-004: a call returning the lifecycle status {status!r} must be recorded as that status"
         )
+
+
+def test_observe_signals_ready_and_reports_event_counts_seen(tmp_path):
+    journey = Journey(tmp_path / "ready")
+    journey.seal(dict(FIELDS))
+    stop = tmp_path / "stop"
+    ready = tmp_path / "ready-flag"
+    results = tmp_path / "observed.json"
+    proc = SPAWN.Process(target=observe, args=(journey.root, stop, results, ready))
+    proc.start()
+    try:
+        deadline = time.monotonic() + 30
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready.exists(), "FR-005: the observer must touch ready_path after its first snapshot"
+        journey.seal(dict(FIELDS))  # a write after the first snapshot changes the event count
+        time.sleep(0.3)
+    finally:
+        stop.touch()
+        proc.join(60)
+        if proc.is_alive():
+            proc.kill()
+            proc.join()
+    report = json.loads(results.read_text())
+    assert len(report["event_counts"]) >= 2, (
+        "FR-005: the report must list every distinct total event count a snapshot saw, so a test can "
+        f"prove the observer watched the store change; got {report}"
+    )
+    journey.close()

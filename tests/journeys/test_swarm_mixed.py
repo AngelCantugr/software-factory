@@ -183,6 +183,13 @@ def test_mixed_swarm_and_races(tmp_path):
     assert_clean(j.root, j.log)
 
 
+def _wait_for(path, seconds=30):
+    deadline = time.monotonic() + seconds
+    while not path.exists():
+        assert time.monotonic() < deadline, f"FR-005: {path.name} never appeared"
+        time.sleep(0.02)
+
+
 def test_observer_sees_consistent_snapshots(tmp_path):
     j = Journey(tmp_path)
     j.core()
@@ -194,9 +201,11 @@ def test_observer_sees_consistent_snapshots(tmp_path):
     )
     stop = tmp_path / "stop"
     report_path = tmp_path / "observed.json"
-    watcher = SPAWN.Process(target=observe, args=(j.root, stop, report_path))
+    first_snapshot = tmp_path / "first-snapshot"
+    watcher = SPAWN.Process(target=observe, args=(j.root, stop, report_path, first_snapshot))
     watcher.start()
     try:
+        _wait_for(first_snapshot)  # the observer is reading before any swarm write begins
         procs, _ = _run_mixed(j, tmp_path)
         _join(procs)
     finally:
@@ -212,6 +221,10 @@ def test_observer_sees_consistent_snapshots(tmp_path):
     report = json.loads(report_path.read_text())
     assert report["snapshots"] >= 1, (
         f"FR-005: the observer must take at least 1 snapshot, got {report['snapshots']}"
+    )
+    assert len(report["event_counts"]) >= 2, (
+        "FR-005: the observer must see the store change while the swarm writes (two or more distinct "
+        f"event counts across its snapshots), got {report['event_counts']}"
     )
     assert report["mismatches"] == [], (
         f"FR-005: no order's status may differ from its last event's to-status: {report}"

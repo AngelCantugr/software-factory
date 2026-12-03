@@ -136,8 +136,11 @@ def _snapshot(conn):
     return [order_id for order_id, status in orders if last.get(order_id) != status]
 
 
-def observe(root, stop_path, results_path):
-    """Spawn-child target: read-only snapshots until stop_path appears."""
+def observe(root, stop_path, results_path, ready_path=None):
+    """Spawn-child target: read-only snapshots until stop_path appears.
+
+    ``ready_path`` (optional) is created after the first snapshot; the report lists every distinct
+    total event count a snapshot saw as ``event_counts``."""
     defects.apply_from_env()
     conn = sqlite3.connect(
         f"file:{Path(root) / 'factory.db'}?mode=ro",
@@ -151,15 +154,25 @@ def observe(root, stop_path, results_path):
             raise AssertionError(f"observe requires journal mode wal, found {mode!r}")
         snapshots = 0
         mismatches = set()
+        event_counts = set()
         while True:
             mismatches.update(_snapshot(conn))
+            event_counts.add(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0])
             snapshots += 1
+            if ready_path is not None:
+                Path(ready_path).touch()
             if Path(stop_path).exists():
                 break
             time.sleep(_OBSERVE_PAUSE)
     finally:
         conn.close()
     Path(results_path).write_text(
-        json.dumps({"snapshots": snapshots, "mismatches": sorted(mismatches)}),
+        json.dumps(
+            {
+                "snapshots": snapshots,
+                "mismatches": sorted(mismatches),
+                "event_counts": sorted(event_counts),
+            }
+        ),
         encoding="utf-8",
     )
