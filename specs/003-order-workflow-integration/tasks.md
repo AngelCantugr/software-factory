@@ -301,44 +301,44 @@ Depends on PR 1 only. Owns FR-003 and the lookup half of FR-012.
 
 ### Crash and recover journeys
 
-- [ ] T084 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed before the commit: sealed, no
+- [x] T084 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed before the commit: sealed, no
       approval, 0 launches; survivor dispatches, 1 launch, running —
       tests/journeys/test_crash_recover.py::test_dispatch_killed_before_commit (FR-003, SC-002)
-- [ ] T085 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed after the commit and before the
+- [x] T085 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed after the commit and before the
       runner call: launching with one dispatched event, 0 launches —
       tests/journeys/test_crash_recover.py::test_dispatch_killed_after_commit (FR-003, SC-002)
-- [ ] T086 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed after the runner call and before
+- [x] T086 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed after the runner call and before
       the handle is stored (exit_after_launch): launching, one dispatched event, 1 launch —
       tests/journeys/test_crash_recover.py::test_dispatch_killed_after_runner_call (FR-003, SC-002)
-- [ ] T087 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] seal killed before the commit: draft, no sealed event; survivor seals then dispatches
+- [x] T087 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] seal killed before the commit: draft, no sealed event; survivor seals then dispatches
       — tests/journeys/test_crash_recover.py::test_seal_killed_before_commit (FR-003)
-- [ ] T088 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] seal killed after the commit: sealed with one sealed event; survivor dispatches —
+- [x] T088 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] seal killed after the commit: sealed with one sealed event; survivor dispatches —
       tests/journeys/test_crash_recover.py::test_seal_killed_after_commit (FR-003)
-- [ ] T089 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] cancel killed before the commit: still sealed; survivor cancels —
+- [x] T089 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] cancel killed before the commit: still sealed; survivor cancels —
       tests/journeys/test_crash_recover.py::test_cancel_killed_before_commit (FR-003)
-- [ ] T090 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] cancel killed after the commit: cancelled with one cancelled event; survivor's
+- [x] T090 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] cancel killed after the commit: cancelled with one cancelled event; survivor's
       dispatch gets ORDER_CANCELLED —
       tests/journeys/test_crash_recover.py::test_cancel_killed_after_commit (FR-003)
-- [ ] T091 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock at least 61 s past the marker, lookup finds a handle: running, launches
+- [x] T091 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock at least 61 s past the marker, lookup finds a handle: running, launches
       stay at 0 or 1 — tests/journeys/test_crash_recover.py::test_resolve_found_after_kill (FR-003)
-- [ ] T092 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock past the grace, lookup finds nothing: failed with LAUNCH_NOT_FOUND —
+- [x] T092 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock past the grace, lookup finds nothing: failed with LAUNCH_NOT_FOUND —
       tests/journeys/test_crash_recover.py::test_resolve_not_found_after_kill (FR-003)
-- [ ] T093 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock past the grace, lookup raises a marker error: launching with a
+- [x] T093 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock past the grace, lookup raises a marker error: launching with a
       resolution_inconclusive event, and a later resolve finishes it; marker absent from audit
       output, events and raw database text —
       tests/journeys/test_crash_recover.py::test_resolve_lookup_error_after_kill (FR-003, FR-012)
-- [ ] T094 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock 5 s past the marker: launching, one resolution_inconclusive event and 0
+- [x] T094 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock 5 s past the marker: launching, one resolution_inconclusive event and 0
       lookups — tests/journeys/test_crash_recover.py::test_resolve_within_grace_is_inconclusive
       (FR-003)
-- [ ] T095 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
+- [x] T095 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
       resolve on an order that is not launching is refused with INVALID_TRANSITION and writes
       nothing — tests/journeys/test_crash_recover.py::test_resolve_refused_when_not_launching
       (FR-003)
-- [ ] T096 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] after every kill row, -wal and -shm are 0600 and reopening appended no event; each row
+- [x] T096 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] after every kill row, -wal and -shm are 0600 and reopening appended no event; each row
       ends with assert_clean —
       tests/journeys/test_crash_recover.py::test_modes_and_event_count_after_each_kill (FR-009,
       FR-002, FR-006)
-- [ ] T097 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
+- [x] T097 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       each FR-003 row, the three lookup outcomes, the grace row, the not-launching refusal, kill
       modes and event count — tests/contract/test_journey_coverage.py (FR-014, SC-006)
 - [ ] T098 [VERIFY: check] PR 2 suite is green with no skips (SC-001)
