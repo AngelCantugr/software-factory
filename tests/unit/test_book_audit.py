@@ -401,3 +401,32 @@ def test_order_with_no_events_is_flagged_status_last_event(tmp_path):
         "FR-007: an order's status must equal the to-status of its last event; an order with no "
         "events has none, so it must be flagged status_last_event"
     )
+
+
+def _plant_bad(root, order_id, count):
+    for _ in range(count):
+        raw_db.plant_event(root, order_id, type="launched", from_status="sealed", to_status="sealed")
+
+
+def test_replay_flags_illegal_event_right_after_created(tmp_path):
+    book = make_book(tmp_path)
+    root = book.j.root
+    _delete_events(root, book.refused, where="seq > 1")  # only the created event is left
+    _plant_bad(root, book.refused, 1)  # the second event is illegal; the status stays sealed
+
+    assert _audit(book) == [(book.refused, "replay")], (
+        "FR-007: every event after created must be a lifecycle-table row or an event-only type; "
+        "an illegal second event must be flagged replay"
+    )
+
+
+def test_replay_reports_once_when_first_event_and_later_events_are_bad(tmp_path):
+    book = make_book(tmp_path)
+    root = book.j.root
+    _delete_events(root, book.refused)
+    _plant_bad(root, book.refused, 3)  # first event is not created, and two later events are illegal too
+
+    assert _audit(book) == [(book.refused, "replay")], (
+        "FR-007: an order with a non-created first event and further bad events is one "
+        "(order id, 'replay') violation, not several"
+    )
