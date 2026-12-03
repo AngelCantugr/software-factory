@@ -456,10 +456,10 @@ Depends on PR 1 only. Owns FR-008, 008b and defect e.
 - [ ] T127 [RED] Write failing test: defect e (SqliteStore._event_extra drops the earlier handle
       from a late_handle event) turns the late-handle journey red —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[e] (FR-010, SC-003)
-- [ ] T128 [GREEN] Implement: defect e (SqliteStore._event_extra drops the earlier handle from a
+- [x] T128 [GREEN] Implement: defect e (SqliteStore._event_extra drops the earlier handle from a
       late_handle event) turns the late-handle journey red — tests/support/defects.py (FR-010,
       SC-003) (pairs: T127)
-- [ ] T129 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
+- [x] T129 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       tamper 1 and 2, both UNSAFE_STORE_PATH cases, the late-handle journey and defect e —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
 - [ ] T130 [VERIFY: check] PR 4 suite is green with no skips (SC-001)
