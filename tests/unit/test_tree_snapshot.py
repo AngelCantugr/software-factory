@@ -26,6 +26,10 @@ def test_snapshot_detects_changes_and_ignores_caches(tmp_path):
     _write(tmp_path / ".venv" / "lib" / "site.py", "v1")
     _write(tmp_path / ".pytest_cache" / "v" / "lastfailed", "{}")
     os.utime(tmp_path / "pkg" / "edit.py", ns=(1_000_000_000, 1_000_000_000))
+    _write(tmp_path / "mtime_only.txt", "abcd")
+    _write(tmp_path / "size_only.txt", "ab")
+    for name in ("mtime_only.txt", "size_only.txt"):
+        os.utime(tmp_path / name, ns=(1_000_000_000, 1_000_000_000))
 
     before = snapshot(tmp_path)
 
@@ -33,6 +37,13 @@ def test_snapshot_detects_changes_and_ignores_caches(tmp_path):
     _write(tmp_path / "pkg" / "edit.py", "one two")
     os.utime(tmp_path / "pkg" / "edit.py", ns=(2_000_000_000, 2_000_000_000))
     (tmp_path / "pkg" / "gone.py").unlink()
+    os.utime(
+        tmp_path / "mtime_only.txt", ns=(2_000_000_000, 2_000_000_000)
+    )  # same size, new mtime
+    _write(
+        tmp_path / "size_only.txt", "abc"
+    )  # new size, mtime pinned back to the old value
+    os.utime(tmp_path / "size_only.txt", ns=(1_000_000_000, 1_000_000_000))
     # Cache churn that must be invisible: added, changed and removed.
     _write(tmp_path / "pkg" / "__pycache__" / "new.cpython.pyc", "c2")
     _write(tmp_path / "pkg" / "__pycache__" / "edit.cpython.pyc", "c1-changed-longer")
@@ -46,12 +57,14 @@ def test_snapshot_detects_changes_and_ignores_caches(tmp_path):
 
     assert result == {
         "added": ["pkg/new.py"],
-        "changed": ["pkg/edit.py"],
+        "changed": ["mtime_only.txt", "pkg/edit.py", "size_only.txt"],
         "removed": ["pkg/gone.py"],
     }, (
         "FR-011/SC-005: the tree diff must report exactly the added, changed and removed "
         f"files and ignore __pycache__, .venv and .pytest_cache; got {result!r}"
     )
-    assert diff(after, snapshot(tmp_path)) == {"added": [], "changed": [], "removed": []}, (
-        "SC-005: two snapshots of an untouched tree must show 0 differences"
-    )
+    assert diff(after, snapshot(tmp_path)) == {
+        "added": [],
+        "changed": [],
+        "removed": [],
+    }, "SC-005: two snapshots of an untouched tree must show 0 differences"
