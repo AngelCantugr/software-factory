@@ -436,17 +436,17 @@ Depends on PR 1 only. Owns FR-008, 008b and defect e.
 
 ### Tamper, unsafe paths and late handle
 
-- [ ] T122 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider drops requests_sealed_no_update and edits one request field: dispatch is
+- [x] T122 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider drops requests_sealed_no_update and edits one request field: dispatch is
       refused HASH_MISMATCH and the audit reports no violation —
       tests/journeys/test_tamper_journey.py::test_edited_request_is_refused (FR-008)
-- [ ] T123 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider inserts a dispatched event with the next free seq and no approval row: the
+- [x] T123 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider inserts a dispatched event with the next free seq and no approval row: the
       audit reports exactly (id, approval_match), (id, unapproved_dispatches) and (id, replay) —
       tests/journeys/test_tamper_journey.py::test_planted_dispatch_event_is_reported (FR-008)
-- [ ] T124 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a symlinked store path is refused UNSAFE_STORE_PATH and nothing is written —
+- [x] T124 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a symlinked store path is refused UNSAFE_STORE_PATH and nothing is written —
       tests/journeys/test_tamper_journey.py::test_symlinked_store_path_refused (FR-008)
-- [ ] T125 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a group-readable database file is refused UNSAFE_STORE_PATH and nothing is written
+- [x] T125 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a group-readable database file is refused UNSAFE_STORE_PATH and nothing is written
       — tests/journeys/test_tamper_journey.py::test_group_readable_db_refused (FR-008)
-- [ ] T126 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect e (spec FR-010)] launch hook commits running with H1 through the
+- [x] T126 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect e (spec FR-010)] launch hook commits running with H1 through the
       store, the launch returns H2: one late_handle event keeping H1 in extra, order running with
       H2, clock advanced between commits; ends with assert_clean —
       tests/journeys/test_late_handle.py::test_late_handle_keeps_earlier_handle (FR-008b)
