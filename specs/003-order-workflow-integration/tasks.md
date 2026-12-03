@@ -278,8 +278,9 @@ Base layer. Depends on nothing; PRs 2 to 4 depend only on this one. Owns FR-001,
       the book journey, reopen check, runner marker, edge cases, real clock, two-run comparison,
       file modes, settings check and defects a, b, d, f, g — tests/contract/test_journey_coverage.py
       (FR-014, SC-006)
-- [ ] T079 [VERIFY: check] PR 1 suite is green with no skips (SC-001)
+- [x] T079 [VERIFY: check] PR 1 suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=483552379aafc0dda7591d8e1115b58cc6c640ee log-sha256=a4b34c19e782ba1d2384b8d129a38e613bc110518bdc304c96352eceff6c5811 at=2026-12-03T01:50:50Z
 
 ## PR 2: Crash and recover journeys
 
