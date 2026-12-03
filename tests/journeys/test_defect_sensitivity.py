@@ -27,6 +27,7 @@ BOOK = "tests/journeys/test_book.py::test_six_order_book"
 REOPEN = "tests/journeys/test_book.py::test_reopen_never_appends_an_event"
 SWARM = "tests/journeys/test_swarm_dispatch.py::test_dispatch_swarm_one_launch_each"
 SETTINGS = "tests/journeys/test_file_inspection.py::test_store_connection_settings"
+LATE_HANDLE = "tests/journeys/test_late_handle.py::test_late_handle_keeps_earlier_handle"
 
 # letter -> (journey node the variant must turn red, texts one of which its failure message must carry
 # to name the check FR-010 lists, the FR-010 table row in words). For (a) the book journey checks each
@@ -37,6 +38,7 @@ CASES = {
     "b": (BOOK, ("O4",), "book journey O4: the dispatch with no approval must be refused APPROVAL_REQUIRED"),
     "c": (SWARM, ("exactly one launch",), "dispatch swarm: launches per order"),
     "d": (BOOK, ("FR-001: status ",), "book journey: expected listings"),
+    "e": (LATE_HANDLE, ("keeps H1",), "late-handle journey: the earlier handle stays in the late_handle extra (FR-008b)"),
     "f": (REOPEN, ("FR-009",), "FR-009 event-count check"),
     "g": (SETTINGS, ("FR-006a",), "FR-006a settings check"),
 }
