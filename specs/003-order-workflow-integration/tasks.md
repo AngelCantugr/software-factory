@@ -453,7 +453,7 @@ Depends on PR 1 only. Owns FR-008, 008b and defect e.
 
 ### Planted defect e
 
-- [ ] T127 [RED] Write failing test: defect e (SqliteStore._event_extra drops the earlier handle
+- [x] T127 [RED] Write failing test: defect e (SqliteStore._event_extra drops the earlier handle
       from a late_handle event) turns the late-handle journey red —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[e] (FR-010, SC-003)
 - [x] T128 [GREEN] Implement: defect e (SqliteStore._event_extra drops the earlier handle from a
