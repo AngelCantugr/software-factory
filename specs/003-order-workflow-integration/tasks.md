@@ -462,8 +462,9 @@ Depends on PR 1 only. Owns FR-008, 008b and defect e.
 - [x] T129 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       tamper 1 and 2, both UNSAFE_STORE_PATH cases, the late-handle journey and defect e —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
-- [ ] T130 [VERIFY: check] PR 4 suite is green with no skips (SC-001)
+- [x] T130 [VERIFY: check] PR 4 suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=46fea8dde947593c8be7f2a419be49233de98a3e log-sha256=eb958de591afb8d2e2af81c09a9a13a8d2c909b359166f7195fb60850a6fb0d1 at=2026-12-03T02:28:32Z
 
 ## PR 5: Tree check and timings
 
