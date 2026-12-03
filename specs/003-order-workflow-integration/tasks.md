@@ -89,75 +89,75 @@ Base layer. Depends on nothing; PRs 2 to 4 depend only on this one. Owns FR-001,
 
 ### Book audit
 
-- [ ] T015 [RED] Write failing test: audit_book on a clean six-order book returns no violations —
+- [x] T015 [RED] Write failing test: audit_book on a clean six-order book returns no violations —
       tests/unit/test_book_audit.py::test_clean_book_has_no_violations (FR-007, FR-002)
-- [ ] T016 [GREEN] Implement: audit_book on a clean six-order book returns no violations —
+- [x] T016 [GREEN] Implement: audit_book on a clean six-order book returns no violations —
       tests/support/audit.py (FR-007, FR-002) (pairs: T015)
-- [ ] T017 [RED] Write failing test: a missing runner log yields exactly [(None, 'runner_log')] and
+- [x] T017 [RED] Write failing test: a missing runner log yields exactly [(None, 'runner_log')] and
       no other check runs —
       tests/unit/test_book_audit.py::test_missing_runner_log_is_the_only_violation (FR-007)
-- [ ] T018 [GREEN] Implement: a missing runner log yields exactly [(None, 'runner_log')] and no
+- [x] T018 [GREEN] Implement: a missing runner log yields exactly [(None, 'runner_log')] and no
       other check runs — tests/support/audit.py (FR-007) (pairs: T017)
-- [ ] T019 [RED] Write failing test: an order whose status differs from its last event's to-status
+- [x] T019 [RED] Write failing test: an order whose status differs from its last event's to-status
       is flagged status_last_event —
       tests/unit/test_book_audit.py::test_status_must_equal_last_event_to_status (FR-007)
-- [ ] T020 [GREEN] Implement: an order whose status differs from its last event's to-status is
+- [x] T020 [GREEN] Implement: an order whose status differs from its last event's to-status is
       flagged status_last_event — tests/support/audit.py (FR-007) (pairs: T019)
-- [ ] T021 [RED] Write failing test: an event that is not a lifecycle-table row, outside the event-
+- [x] T021 [RED] Write failing test: an event that is not a lifecycle-table row, outside the event-
       only types, is flagged replay —
       tests/unit/test_book_audit.py::test_replay_flags_event_outside_lifecycle_table (FR-007)
-- [ ] T022 [GREEN] Implement: an event that is not a lifecycle-table row, outside the event-only
+- [x] T022 [GREEN] Implement: an event that is not a lifecycle-table row, outside the event-only
       types, is flagged replay — tests/support/audit.py (FR-007) (pairs: T021)
-- [ ] T023 [RED] Write failing test: created as the first event, the event-only types draft_updated,
+- [x] T023 [RED] Write failing test: created as the first event, the event-only types draft_updated,
       dispatch_refused, launch_outcome_unknown, resolution_inconclusive and late_handle, and
       launching as an end state are not flagged —
       tests/unit/test_book_audit.py::test_replay_allows_event_only_types (FR-007)
-- [ ] T024 [GREEN] Implement: created as the first event, the event-only types draft_updated,
+- [x] T024 [GREEN] Implement: created as the first event, the event-only types draft_updated,
       dispatch_refused, launch_outcome_unknown, resolution_inconclusive and late_handle, and
       launching as an end state are not flagged — tests/support/audit.py (FR-007) (pairs: T023)
-- [ ] T025 [RED] Write failing test: more than one launch, or a launch for an order with no
+- [x] T025 [RED] Write failing test: more than one launch, or a launch for an order with no
       dispatched event, is flagged launches — tests/unit/test_book_audit.py::test_launches_flagged
       (FR-007, SC-002)
-- [ ] T026 [GREEN] Implement: more than one launch, or a launch for an order with no dispatched
+- [x] T026 [GREEN] Implement: more than one launch, or a launch for an order with no dispatched
       event, is flagged launches — tests/support/audit.py (FR-007, SC-002) (pairs: T025)
-- [ ] T027 [RED] Write failing test: more than one dispatched event for an order is flagged
+- [x] T027 [RED] Write failing test: more than one dispatched event for an order is flagged
       dispatched_count — tests/unit/test_book_audit.py::test_dispatched_count_flagged (FR-007)
-- [ ] T028 [GREEN] Implement: more than one dispatched event for an order is flagged
+- [x] T028 [GREEN] Implement: more than one dispatched event for an order is flagged
       dispatched_count — tests/support/audit.py (FR-007) (pairs: T027)
-- [ ] T029 [RED] Write failing test: a dispatched event with no approval, or an approval hash
+- [x] T029 [RED] Write failing test: a dispatched event with no approval, or an approval hash
       differing from the sealed hash, is flagged approval_match —
       tests/unit/test_book_audit.py::test_approval_match_flagged (FR-007, SC-002)
-- [ ] T030 [GREEN] Implement: a dispatched event with no approval, or an approval hash differing
+- [x] T030 [GREEN] Implement: a dispatched event with no approval, or an approval hash differing
       from the sealed hash, is flagged approval_match — tests/support/audit.py (FR-007, SC-002)
       (pairs: T029)
-- [ ] T031 [RED] Write failing test: a response with no launched or late_handle event of the same
+- [x] T031 [RED] Write failing test: a response with no launched or late_handle event of the same
       timestamp is flagged response_event —
       tests/unit/test_book_audit.py::test_response_event_flagged (FR-007)
-- [ ] T032 [GREEN] Implement: a response with no launched or late_handle event of the same timestamp
+- [x] T032 [GREEN] Implement: a response with no launched or late_handle event of the same timestamp
       is flagged response_event — tests/support/audit.py (FR-007) (pairs: T031)
-- [ ] T033 [RED] Write failing test: count_by_status differing from a manual count over list_orders,
+- [x] T033 [RED] Write failing test: count_by_status differing from a manual count over list_orders,
       a planted unapproved dispatch and a planted repeated dispatch are each flagged under
       count_by_status, unapproved_dispatches and repeated_dispatches —
       tests/unit/test_book_audit.py::test_store_question_checks_flagged (FR-007)
-- [ ] T034 [GREEN] Implement: count_by_status differing from a manual count over list_orders, a
+- [x] T034 [GREEN] Implement: count_by_status differing from a manual count over list_orders, a
       planted unapproved dispatch and a planted repeated dispatch are each flagged under
       count_by_status, unapproved_dispatches and repeated_dispatches — tests/support/audit.py
       (FR-007) (pairs: T033)
-- [ ] T035 [RED] Write failing test: the export of events differing from per-order events in any
+- [x] T035 [RED] Write failing test: the export of events differing from per-order events in any
       field or order is flagged export_equal —
       tests/unit/test_book_audit.py::test_export_equal_flagged (FR-007)
-- [ ] T036 [GREEN] Implement: the export of events differing from per-order events in any field or
+- [x] T036 [GREEN] Implement: the export of events differing from per-order events in any field or
       order is flagged export_equal — tests/support/audit.py (FR-007) (pairs: T035)
-- [ ] T037 [RED] Write failing test: assert_clean passes on an empty violation list and raises
+- [x] T037 [RED] Write failing test: assert_clean passes on an empty violation list and raises
       listing every violation by order id and check name —
       tests/unit/test_book_audit.py::test_assert_clean_passes_and_raises (FR-002, FR-007)
-- [ ] T038 [GREEN] Implement: assert_clean passes on an empty violation list and raises listing
+- [x] T038 [GREEN] Implement: assert_clean passes on an empty violation list and raises listing
       every violation by order id and check name — tests/support/audit.py (FR-002, FR-007) (pairs:
       T037)
-- [ ] T039 [RED] Write failing test: a violation list and assert_clean message never contain runner
+- [x] T039 [RED] Write failing test: a violation list and assert_clean message never contain runner
       text, only order ids and check names —
       tests/unit/test_book_audit.py::test_audit_output_has_no_runner_text (FR-007, FR-012)
-- [ ] T040 [GREEN] Implement: a violation list and assert_clean message never contain runner text,
+- [x] T040 [GREEN] Implement: a violation list and assert_clean message never contain runner text,
       only order ids and check names — tests/support/audit.py (FR-007, FR-012) (pairs: T039)
 
 ### Defects hook, nested runs, sensitivity and coverage harness
