@@ -90,6 +90,15 @@ ITEMS += (
     "kill modes and event count",
 )
 
+ITEMS += (
+    "dispatch swarm",
+    "mixed swarm and races",
+    "observer",
+    "STORE_BUSY",
+    "kill while locked",
+    "defect c",
+)
+
 
 def _collected_node_ids() -> set[str]:
     result = subprocess.run(

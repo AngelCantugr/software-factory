@@ -37,13 +37,14 @@ def _stop(proc):
         proc.join()
 
 
-def locked_writer(root, log, order_id, holder_ready, ready_path):
-    """Spawn-child target: build the core, wait for the holder's lock, signal ready, then cancel
-    ``order_id`` (blocked while the lock is held)."""
+def locked_writer(root, log, order_id, holder_ready, ready_path, built_path):
+    """Spawn-child target: build the core, signal ``built_path``, wait for the holder's lock, signal
+    ready, then cancel ``order_id`` (blocked while the lock is held)."""
     defects.apply_from_env()
     core = OrderCore(
         root, {"stub": FakeRunner(log)}, store_options={"wait_seconds": 30}
     )
+    built_path.touch()
     _wait_for(holder_ready)
     ready_path.touch()
     core.cancel_order("operator", order_id)
@@ -108,12 +109,14 @@ def test_kill_while_locked(tmp_path):
 
     ready = tmp_path / "ready"
     writer_ready = tmp_path / "writer-ready"
-    # The writer opens its store before the holder takes the lock, then waits for the holder's signal.
+    writer_built = tmp_path / "writer-built"
+    # The writer opens its store and signals before the holder takes the lock, then waits for the holder's signal.
     writer = SPAWN.Process(
-        target=locked_writer, args=(j.root, j.log, doomed, ready, writer_ready)
+        target=locked_writer,
+        args=(j.root, j.log, doomed, ready, writer_ready, writer_built),
     )
     writer.start()
-    time.sleep(1)
+    _wait_for(writer_built)
     holder = SPAWN.Process(target=hold_lock, args=(j.root, KILL_HOLD_SECONDS, ready))
     holder.start()
     procs = [writer, holder]

@@ -12,16 +12,6 @@ from pathlib import Path
 from tests.support import defects
 
 _OBSERVE_PAUSE = 0.01
-_STATUSES = {
-    "draft",
-    "sealed",
-    "launching",
-    "running",
-    "cancelled",
-    "succeeded",
-    "failed",
-    "unknown",
-}
 
 
 def _core(root, log):
@@ -35,12 +25,14 @@ def _core(root, log):
 def _outcome(call):
     """Run ``call``; return its status string, or the refusal's reason code."""
     from software_factory.errors import FactoryError
+    from software_factory.lifecycle import TRANSITIONS
 
+    statuses = set(TRANSITIONS).union(*TRANSITIONS.values())
     try:
         result = call()
     except FactoryError as refusal:
         return str(refusal.code.value)
-    return result if isinstance(result, str) and result in _STATUSES else "ok"
+    return result if isinstance(result, str) and result in statuses else "ok"
 
 
 def _write_line(handle, record):
@@ -65,7 +57,7 @@ def swarm_dispatch(root, log, targets, results_path):
 def _mixed_op(core, op, order_id, request_hash):
     """Run one scripted op; return ``(outcome, request_hash)`` (the hash changes only on seal)."""
     from software_factory.errors import FactoryError
-    from tests.unit.test_core_store import FIELDS
+    from tests.support.order_fields import FIELDS
 
     if op == "create":
         return "ok", request_hash
@@ -92,7 +84,7 @@ def _mixed_op(core, op, order_id, request_hash):
 
 def swarm_mixed(root, log, script, results_path):
     """Spawn-child target: run the per-process operation script for its rounds."""
-    from tests.unit.test_core_store import FIELDS
+    from tests.support.order_fields import FIELDS
 
     core = _core(root, log)
     with open(results_path, "a", encoding="utf-8") as out:

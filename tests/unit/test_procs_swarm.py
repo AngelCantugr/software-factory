@@ -321,3 +321,15 @@ def test_observe_snapshots_in_wal_mode(tmp_path):
     assert not results.exists(), (
         "FR-005: an observer that failed the wal check reports no snapshot count"
     )
+
+
+def test_outcome_reports_every_lifecycle_status_as_itself():
+    from software_factory.lifecycle import TRANSITIONS
+    from tests.support.procs_swarm import _outcome
+
+    statuses = set(TRANSITIONS).union(*TRANSITIONS.values())
+    assert {"delivered", "closed", "running"} <= statuses, "setup: the lifecycle names these statuses"
+    for status in sorted(statuses):
+        assert _outcome(lambda s=status: s) == status, (
+            f"FR-004: a call returning the lifecycle status {status!r} must be recorded as that status"
+        )
