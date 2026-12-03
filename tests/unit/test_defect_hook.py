@@ -64,3 +64,12 @@ def test_unknown_letter_raises(monkeypatch):
     for attempt in (1, 2):
         with pytest.raises((ValueError, KeyError)):
             defects.apply_from_env()
+
+
+def test_defect_unset_outside_nested_runs():
+    # FR-010: a planted defect may only reach a test process through a nested sensitivity run, so
+    # SF_DEFECT is unset unless SF_NESTED is set (R3); otherwise a normal run would be patched.
+    if os.environ.get("SF_DEFECT"):
+        assert os.environ.get("SF_NESTED"), (
+            "FR-010: SF_DEFECT is set but SF_NESTED is not; a planted defect leaked into a normal run"
+        )

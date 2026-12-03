@@ -1,0 +1,42 @@
+"""The journey coverage map: every FR-014 item of the layers present maps to a collected test (SC-006).
+
+COVERAGE_MAP is append-only, one entry per line, so layers merge without conflicts. Each layer adds
+its own entries to COVERAGE_MAP and to ITEMS together; at this layer only the harness items whose
+tests already exist are listed. test_map_is_complete runs the checker over real
+``pytest --collect-only -q`` output and over every test file under tests/.
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+from tests.support.coverage_map import check_map
+
+ROOT = Path(__file__).resolve().parents[2]
+
+COVERAGE_MAP = {
+    "defect hook": "tests/unit/test_defect_hook.py::test_apply_is_noop_unset_and_idempotent",
+    "sensitivity runner": "tests/unit/test_sensitivity_runner.py::test_only_exit_code_1_counts_as_caught",
+    "nested deselection": "tests/unit/test_nested_deselect.py::test_nested_run_deselects_meta_tests",
+    "coverage-map checker": "tests/unit/test_coverage_map_checker.py::test_flags_unmapped_and_uncollectable",
+}
+
+ITEMS = tuple(COVERAGE_MAP)
+
+
+def _collected_node_ids() -> set[str]:
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, f"collection failed:\n{result.stdout}\n{result.stderr}"
+    return {line.strip() for line in result.stdout.splitlines() if "::" in line}
+
+
+def test_map_is_complete():
+    test_files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("*.py")]
+    violations = check_map(COVERAGE_MAP, ITEMS, collected=_collected_node_ids(), test_files=test_files)
+    assert violations == [], f"FR-014/SC-006: coverage map violations: {violations}"

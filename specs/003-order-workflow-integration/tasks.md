@@ -162,54 +162,54 @@ Base layer. Depends on nothing; PRs 2 to 4 depend only on this one. Owns FR-001,
 
 ### Defects hook, nested runs, sensitivity and coverage harness
 
-- [ ] T041 [RED] Write failing test: apply_from_env is a no-op with SF_DEFECT unset and idempotent
+- [x] T041 [RED] Write failing test: apply_from_env is a no-op with SF_DEFECT unset and idempotent
       when set — tests/unit/test_defect_hook.py::test_apply_is_noop_unset_and_idempotent (FR-010)
-- [ ] T042 [GREEN] Implement: apply_from_env is a no-op with SF_DEFECT unset and idempotent when set
+- [x] T042 [GREEN] Implement: apply_from_env is a no-op with SF_DEFECT unset and idempotent when set
       — tests/support/defects.py (FR-010) (pairs: T041)
-- [ ] T043 [RED] Write failing test: apply_from_env raises on an unknown defect letter —
+- [x] T043 [RED] Write failing test: apply_from_env raises on an unknown defect letter —
       tests/unit/test_defect_hook.py::test_unknown_letter_raises (FR-010)
-- [ ] T044 [GREEN] Implement: apply_from_env raises on an unknown defect letter —
+- [x] T044 [GREEN] Implement: apply_from_env raises on an unknown defect letter —
       tests/support/defects.py (FR-010) (pairs: T043)
-- [ ] T045 [SKIP-TDD: guard on the hook's own contract; passes on first run by design] SF_DEFECT is
+- [x] T045 [SKIP-TDD: guard on the hook's own contract; passes on first run by design] SF_DEFECT is
       unset unless SF_NESTED is set —
       tests/unit/test_defect_hook.py::test_defect_unset_outside_nested_runs (FR-010)
-- [ ] T046 [RED] Write failing test: the sensitivity runner treats exit codes 2 to 5, a timeout and
+- [x] T046 [RED] Write failing test: the sensitivity runner treats exit codes 2 to 5, a timeout and
       an import error as failures of the check, not catches —
       tests/unit/test_sensitivity_runner.py::test_only_exit_code_1_counts_as_caught (FR-010)
-- [ ] T047 [GREEN] Implement: the sensitivity runner treats exit codes 2 to 5, a timeout and an
+- [x] T047 [GREEN] Implement: the sensitivity runner treats exit codes 2 to 5, a timeout and an
       import error as failures of the check, not catches — tests/support/sensitivity.py (FR-010)
       (pairs: T046)
-- [ ] T048 [RED] Write failing test: the sensitivity runner requires the first failing node id to be
+- [x] T048 [RED] Write failing test: the sensitivity runner requires the first failing node id to be
       the variant's caught_by or a test under tests/journeys —
       tests/unit/test_sensitivity_runner.py::test_first_failure_must_be_a_journey (FR-010)
-- [ ] T049 [GREEN] Implement: the sensitivity runner requires the first failing node id to be the
+- [x] T049 [GREEN] Implement: the sensitivity runner requires the first failing node id to be the
       variant's caught_by or a test under tests/journeys — tests/support/sensitivity.py (FR-010)
       (pairs: T048)
-- [ ] T050 [RED] Write failing test: the sensitivity result records the first failing journey node
+- [x] T050 [RED] Write failing test: the sensitivity result records the first failing journey node
       id and the named check that fired —
       tests/unit/test_sensitivity_runner.py::test_result_records_journey_and_named_check (FR-010,
       SC-003)
-- [ ] T051 [GREEN] Implement: the sensitivity result records the first failing journey node id and
+- [x] T051 [GREEN] Implement: the sensitivity result records the first failing journey node id and
       the named check that fired — tests/support/sensitivity.py (FR-010, SC-003) (pairs: T050)
-- [ ] T052 [RED] Write failing test: with SF_NESTED set the sensitivity and tree tests are
+- [x] T052 [RED] Write failing test: with SF_NESTED set the sensitivity and tree tests are
       deselected — tests/unit/test_nested_deselect.py::test_nested_run_deselects_meta_tests (FR-010,
       FR-011)
-- [ ] T053 [GREEN] Implement: with SF_NESTED set the sensitivity and tree tests are deselected —
+- [x] T053 [GREEN] Implement: with SF_NESTED set the sensitivity and tree tests are deselected —
       tests/conftest.py (FR-010, FR-011) (pairs: T052)
-- [ ] T054 [RED] Write failing test: check_map flags an item with no node id and a node id that does
+- [x] T054 [RED] Write failing test: check_map flags an item with no node id and a node id that does
       not collect — tests/unit/test_coverage_map_checker.py::test_flags_unmapped_and_uncollectable
       (FR-014, SC-006)
-- [ ] T055 [GREEN] Implement: check_map flags an item with no node id and a node id that does not
+- [x] T055 [GREEN] Implement: check_map flags an item with no node id and a node id that does not
       collect — tests/support/coverage_map.py (FR-014, SC-006) (pairs: T054)
-- [ ] T056 [RED] Write failing test: check_map flags two test files under tests/ that share a
+- [x] T056 [RED] Write failing test: check_map flags two test files under tests/ that share a
       basename — tests/unit/test_coverage_map_checker.py::test_flags_duplicate_basenames (FR-014)
-- [ ] T057 [GREEN] Implement: check_map flags two test files under tests/ that share a basename —
+- [x] T057 [GREEN] Implement: check_map flags two test files under tests/ that share a basename —
       tests/support/coverage_map.py (FR-014) (pairs: T056)
-- [ ] T058 [SKIP-TDD: data and a call to the checker; passes on first run by design] COVERAGE_MAP
+- [x] T058 [SKIP-TDD: data and a call to the checker; passes on first run by design] COVERAGE_MAP
       (one entry per line, append-only) holds the items of the layers present and
       test_map_is_complete runs check_map over it —
       tests/contract/test_journey_coverage.py::test_map_is_complete (FR-014, SC-006)
-- [ ] T059 [SKIP-TDD: contract guard over existing files; passes on first run by design] no test
+- [x] T059 [SKIP-TDD: contract guard over existing files; passes on first run by design] no test
       under tests/journeys uses skip or xfail, every assert carries a message naming a requirement
       id, and no file there imports socket, urllib or http (subprocess only in the sensitivity and
       tree tests) — tests/contract/test_journey_rules.py::test_journeys_follow_the_rules (FR-012,
