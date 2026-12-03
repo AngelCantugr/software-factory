@@ -48,43 +48,43 @@ Base layer. Depends on nothing; PRs 2 to 4 depend only on this one. Owns FR-001,
 
 ### Journey harness
 
-- [ ] T001 [RED] Write failing test: Journey creates an empty runner log in a directory outside the
+- [x] T001 [RED] Write failing test: Journey creates an empty runner log in a directory outside the
       store root, and launches() fails when the log is missing —
       tests/unit/test_journey_harness.py::test_log_is_created_empty_outside_store_root (FR-007,
       FR-006)
-- [ ] T002 [GREEN] Implement: Journey creates an empty runner log in a directory outside the store
+- [x] T002 [GREEN] Implement: Journey creates an empty runner log in a directory outside the store
       root, and launches() fails when the log is missing — tests/support/journey.py (FR-007, FR-006)
       (pairs: T001)
-- [ ] T003 [RED] Write failing test: core() closes the previous store through core._store.close()
+- [x] T003 [RED] Write failing test: core() closes the previous store through core._store.close()
       and events_total() is the same across a reopen —
       tests/unit/test_journey_harness.py::test_core_reopens_and_event_count_survives (FR-009)
-- [ ] T004 [GREEN] Implement: core() closes the previous store through core._store.close() and
+- [x] T004 [GREEN] Implement: core() closes the previous store through core._store.close() and
       events_total() is the same across a reopen — tests/support/journey.py (FR-009) (pairs: T003)
-- [ ] T005 [RED] Write failing test: Journey(real=True) builds OrderCore with no clock and no ids —
+- [x] T005 [RED] Write failing test: Journey(real=True) builds OrderCore with no clock and no ids —
       tests/unit/test_journey_harness.py::test_real_mode_passes_no_clock_or_ids (FR-011)
-- [ ] T006 [GREEN] Implement: Journey(real=True) builds OrderCore with no clock and no ids —
+- [x] T006 [GREEN] Implement: Journey(real=True) builds OrderCore with no clock and no ids —
       tests/support/journey.py (FR-011) (pairs: T005)
-- [ ] T007 [RED] Write failing test: assert_no_marker fails when the marker string is in any events
+- [x] T007 [RED] Write failing test: assert_no_marker fails when the marker string is in any events
       column, in extra, in the audit output or in the raw database text —
       tests/unit/test_journey_harness.py::test_assert_no_marker_scans_every_place (FR-012)
-- [ ] T008 [GREEN] Implement: assert_no_marker fails when the marker string is in any events column,
+- [x] T008 [GREEN] Implement: assert_no_marker fails when the marker string is in any events column,
       in extra, in the audit output or in the raw database text — tests/support/journey.py (FR-012)
       (pairs: T007)
-- [ ] T009 [RED] Write failing test: store_connection() returns the connection the store itself
+- [x] T009 [RED] Write failing test: store_connection() returns the connection the store itself
       opened, so its PRAGMA values are the store's own —
       tests/unit/test_journey_harness.py::test_store_connection_is_the_stores_own (FR-006a)
-- [ ] T010 [GREEN] Implement: store_connection() returns the connection the store itself opened, so
+- [x] T010 [GREEN] Implement: store_connection() returns the connection the store itself opened, so
       its PRAGMA values are the store's own — tests/support/journey.py (FR-006a) (pairs: T009)
-- [ ] T011 [RED] Write failing test: seal(fields) creates and seals as operator and returns
+- [x] T011 [RED] Write failing test: seal(fields) creates and seals as operator and returns
       (order_id, request_hash); dispatch(order_id, hash) returns the status or the FactoryError —
       tests/unit/test_journey_harness.py::test_seal_and_dispatch_helpers (FR-001)
-- [ ] T012 [GREEN] Implement: seal(fields) creates and seals as operator and returns (order_id,
+- [x] T012 [GREEN] Implement: seal(fields) creates and seals as operator and returns (order_id,
       request_hash); dispatch(order_id, hash) returns the status or the FactoryError —
       tests/support/journey.py (FR-001) (pairs: T011)
-- [ ] T013 [RED] Write failing test: close() closes the store so a later core() opens a fresh one on
+- [x] T013 [RED] Write failing test: close() closes the store so a later core() opens a fresh one on
       the same root — tests/unit/test_journey_harness.py::test_close_then_core_opens_fresh_store
       (FR-009)
-- [ ] T014 [GREEN] Implement: close() closes the store so a later core() opens a fresh one on the
+- [x] T014 [GREEN] Implement: close() closes the store so a later core() opens a fresh one on the
       same root — tests/support/journey.py (FR-009) (pairs: T013)
 
 ### Book audit
