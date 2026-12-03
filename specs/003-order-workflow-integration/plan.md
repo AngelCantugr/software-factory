@@ -84,12 +84,22 @@ tests/
 ├── support/
 │   ├── journey.py                    # PR 1: Journey harness (reopen per step, empty log, assert_no_marker)
 │   ├── audit.py                      # PR 1: audit_book, Violation, assert_clean
+│   ├── tree.py                       # PR 5: filesystem snapshot for the tree check
 │   ├── defects.py                    # PR 1: apply_from_env (idempotent, raises on unknown); defects land with their journey
-│   └── procs.py                      # grows by layer: PR 2 kill targets, PR 3 swarm/holder/observer
+│   ├── sensitivity.py                # PR 1: sensitivity runner logic (nested run, first failing journey and named check)
+│   ├── coverage_map.py               # PR 1: check_map (uncollectable ids, unmapped items, duplicate basenames)
+│   ├── procs_kill.py                 # PR 2: kill targets (run_to_kill, kill helper)
+│   └── procs_swarm.py                # PR 3: swarm_dispatch, swarm_mixed, hold_lock, observer
 ├── unit/
 │   ├── test_book_audit.py            # PR 1: each audit check flags its planted violation, missing log, no runner text
 │   ├── test_defect_hook.py           # PR 1: no-op unset, refuses unknown letter, idempotent, SF_DEFECT unset outside nested runs
 │   └── test_fake_runner.py           # existing; PR 4 adds launch_returns and hook cases
+│   ├── test_journey_harness.py       # PR 1: Journey harness cases
+│   ├── test_procs_kill.py            # PR 2: kill targets
+│   ├── test_procs_swarm.py           # PR 3: swarm, holder, observer targets
+│   ├── test_sensitivity_runner.py    # PR 1: what counts as a catch
+│   ├── test_nested_deselect.py       # PR 1: SF_NESTED deselection
+│   └── test_tree_snapshot.py         # PR 5: tree snapshot helper
 ├── journeys/
 │   ├── test_book.py                  # PR 1: FR-001, 002, 009, 012 (launch marker); fixed and real clock; two-store compare; INVALID_FILTER, empty repo, refused step unchanged
 │   ├── test_file_inspection.py       # PR 1: FR-006, FR-006a
@@ -99,7 +109,7 @@ tests/
 │   ├── test_busy_and_lock.py         # PR 3: FR-008a
 │   ├── test_tamper_journey.py        # PR 4: FR-008, UNSAFE_STORE_PATH cases
 │   ├── test_late_handle.py           # PR 4: FR-008b
-│   ├── test_defect_sensitivity.py    # PR 1 harness and parametrization; each layer adds its defects
+│   ├── test_defect_sensitivity.py    # PR 1 parametrization over tests/support/sensitivity.py; each layer adds its defects
 │   └── test_tree_unchanged.py        # PR 5: FR-011
 └── contract/
     └── test_journey_coverage.py      # PR 1 harness; each layer adds its entries

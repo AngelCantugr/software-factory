@@ -327,7 +327,7 @@ cleanup.
   under 2 minutes on the 4-core cloud environment (the sensitivity run included), MUST create every
   store file under a temporary location, and MUST leave the repository's working tree unchanged,
   checked by one test that runs the journeys (not the sensitivity run, and not itself) in a child
-  process and compares the output of `git status --porcelain` before and after; the 2-minute
+  process and compares a filesystem snapshot (paths, sizes and modification times, ignoring caches) before and after; the 2-minute
   budget applies to the outer run, child run included. Two consecutive runs MUST
   give the same pass result, and at least one journey MUST run with the real clock and the real id
   source.

@@ -36,7 +36,7 @@ CHECKS = (status_last_event, replay, launches, dispatched_count, approval_match,
 Reads the store questions through `SqliteStore` and the rest through a plain connection (research
 R5). A missing `log` returns `[(None, "runner_log")]` and no other check runs.
 
-## `tests/support/procs.py`
+## `tests/support/procs_kill.py` and `tests/support/procs_swarm.py`
 
 All targets are top-level and call `defects.apply_from_env()` first. Each is added in the layer
 whose tests use it: `run_to_kill` in PR 2; `swarm_dispatch`, `swarm_mixed`, `hold_lock` and

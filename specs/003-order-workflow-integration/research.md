@@ -15,7 +15,7 @@ code it was checked against. Nothing here changes production code.
 ## R2. Child processes and kills
 
 - **Decision**: the `spawn` start method, as the existing 001/002 tests use, with top-level target
-  functions in `tests/support/procs.py`. A kill is `os._exit(77)` from the store's `fault` hook
+  functions in `tests/support/procs_kill.py` (PR 2) and `tests/support/procs_swarm.py` (PR 3). A kill is `os._exit(77)` from the store's `fault` hook
   (called with `commit:before` and `commit:after`, counted per point) or from
   `FakeRunner.exit_after_launch`. The parent MUST `join()` the victim and assert exit code 77 before
   any survivor starts: an unreaped zombie still answers `os.kill(pid, 0)` and keeps its `/proc`
@@ -166,7 +166,7 @@ code it was checked against. Nothing here changes production code.
 
 ## R12. Coverage map and tree check
 
-- **Decision**: the coverage map is a dict in `tests/contract/test_journey_coverage.py` from each
+- **Decision**: the coverage map is an append-only dict, one entry per line, in `tests/contract/test_journey_coverage.py`, with its checker in `tests/support/coverage_map.py` from each
   FR-014 item to a pytest node id, checked against real `pytest --collect-only -q` output as
   `tests/contract/test_sc_coverage.py` does (so renames and parametrize ids are caught), plus a
   check that no two test files under `tests/` share a basename. The harness lands in PR 1 and each
