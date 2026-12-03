@@ -236,3 +236,36 @@ def test_close_then_core_opens_fresh_store(tmp_path):
     )
     assert j.events_total() == 2, "FR-009: reopening after close() appends no event"
     j.close()
+
+
+def test_ids_keep_counting_after_reopen(tmp_path):
+    # The core retries a repeated id (up to 8 draws), so a restarted id source hides for a few
+    # orders; ten orders, each sealed after a reopen, outlast any such retry.
+    j = Journey(tmp_path)
+    ids = []
+    for _ in range(10):
+        order_id, request_hash = j.seal(dict(FIELDS))
+        ids.append(order_id)
+        assert re.fullmatch(r"sha256:[0-9a-f]{64}", request_hash), "FR-001: every seal after a reopen succeeds"
+        j.core()  # reopen between operations (FR-001)
+
+    assert len(set(ids)) == 10, f"FR-001: a reopen must not restart the id source; ids were {ids}"
+    j.close()
+
+
+def test_real_mode_ignores_a_supplied_clock(tmp_path):
+    far_past = datetime(2001, 1, 1, tzinfo=UTC)
+    j = Journey(tmp_path, real=True)
+    core = j.core(clock=lambda: far_past)
+    order_id = core.create_order("operator", dict(FIELDS))
+    core.seal_order("operator", order_id)
+
+    now = datetime.now(UTC)
+    stamps = [datetime.fromisoformat(e["at"]) for e in core.get_events("operator", order_id)]
+
+    assert len(stamps) == 2
+    for stamp in stamps:
+        assert abs((now - stamp).total_seconds()) < 300, (
+            f"FR-011: real=True must use the real clock even if one is supplied; event stamped {stamp.isoformat()}"
+        )
+    j.close()
