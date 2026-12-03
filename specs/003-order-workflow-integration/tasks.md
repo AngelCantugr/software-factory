@@ -473,7 +473,7 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
 
 ### Tree snapshot and check
 
-- [ ] T131 [RED] Write failing test: tree snapshot ignores __pycache__, .venv and .pytest_cache and
+- [x] T131 [RED] Write failing test: tree snapshot ignores __pycache__, .venv and .pytest_cache and
       detects an added, changed or removed file —
       tests/unit/test_tree_snapshot.py::test_snapshot_detects_changes_and_ignores_caches (FR-011,
       SC-005)
