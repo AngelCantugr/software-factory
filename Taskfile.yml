@@ -45,7 +45,8 @@ tasks:
         def snap():
             files = tree.snapshot(".")
             files.pop(timings, None)
-            return files
+            # The spec-kit-dev workspace holds the check runner's own log, not repository content.
+            return {p: v for p, v in files.items() if not p.startswith(".spec-kit-dev/")}
 
         failed = False
         for run in (1, 2, 3):
