@@ -288,15 +288,15 @@ Depends on PR 1 only. Owns FR-003 and the lookup half of FR-012.
 
 ### Kill targets
 
-- [ ] T080 [RED] Write failing test: run_to_kill ends the victim with exit code 77 at the named
+- [x] T080 [RED] Write failing test: run_to_kill ends the victim with exit code 77 at the named
       store fault point and the nth occurrence —
       tests/unit/test_procs_kill.py::test_victim_exits_77_at_named_point (FR-003)
-- [ ] T081 [GREEN] Implement: run_to_kill ends the victim with exit code 77 at the named store fault
+- [x] T081 [GREEN] Implement: run_to_kill ends the victim with exit code 77 at the named store fault
       point and the nth occurrence — tests/support/procs_kill.py (FR-003) (pairs: T080)
-- [ ] T082 [RED] Write failing test: the kill helper joins the victim and fails unless its exit code
+- [x] T082 [RED] Write failing test: the kill helper joins the victim and fails unless its exit code
       is 77 before any survivor starts —
       tests/unit/test_procs_kill.py::test_kill_helper_joins_and_checks_exit_code (FR-003)
-- [ ] T083 [GREEN] Implement: the kill helper joins the victim and fails unless its exit code is 77
+- [x] T083 [GREEN] Implement: the kill helper joins the victim and fails unless its exit code is 77
       before any survivor starts — tests/support/procs_kill.py (FR-003) (pairs: T082)
 
 ### Crash and recover journeys
