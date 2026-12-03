@@ -409,7 +409,7 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
       attest: Record in the PR description the wall time of `uv run pytest -q` and of `uv run pytest
         tests/journeys -q` on the 4-core environment. If the projection for the finished feature
         exceeds 120 s, stop and raise a spec amendment for Angel; never shrink the swarm sizes.
-- [ ] T115 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
+- [x] T115 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       the dispatch swarm, mixed swarm, observer, STORE_BUSY, kill-while-locked and defect c —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
 - [ ] T116 [VERIFY: check] PR 3 suite is green with no skips (SC-001)
