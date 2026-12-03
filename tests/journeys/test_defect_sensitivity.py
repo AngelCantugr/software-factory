@@ -25,6 +25,7 @@ CHILD_TIMEOUT_SECONDS = 60
 
 BOOK = "tests/journeys/test_book.py::test_six_order_book"
 REOPEN = "tests/journeys/test_book.py::test_reopen_never_appends_an_event"
+SWARM = "tests/journeys/test_swarm_dispatch.py::test_dispatch_swarm_one_launch_each"
 SETTINGS = "tests/journeys/test_file_inspection.py::test_store_connection_settings"
 
 # letter -> (journey node the variant must turn red, texts one of which its failure message must carry
@@ -34,6 +35,7 @@ SETTINGS = "tests/journeys/test_file_inspection.py::test_store_connection_settin
 CASES = {
     "a": (BOOK, ("FR-007", "event types"), "book journey: last-event check (FR-007)"),
     "b": (BOOK, ("O4",), "book journey O4: the dispatch with no approval must be refused APPROVAL_REQUIRED"),
+    "c": (SWARM, ("exactly one launch",), "dispatch swarm: launches per order"),
     "d": (BOOK, ("FR-001: status ",), "book journey: expected listings"),
     "f": (REOPEN, ("FR-009",), "FR-009 event-count check"),
     "g": (SETTINGS, ("FR-006a",), "FR-006a settings check"),
