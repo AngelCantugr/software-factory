@@ -476,9 +476,9 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
       detects an added, changed or removed file —
       tests/unit/test_tree_snapshot.py::test_snapshot_detects_changes_and_ignores_caches (FR-011,
       SC-005)
-- [ ] T132 [GREEN] Implement: tree snapshot ignores __pycache__, .venv and .pytest_cache and detects
+- [x] T132 [GREEN] Implement: tree snapshot ignores __pycache__, .venv and .pytest_cache and detects
       an added, changed or removed file — tests/support/tree.py (FR-011, SC-005) (pairs: T131)
-- [ ] T133 [SKIP-TDD: red proof: tests/unit/test_tree_snapshot.py plants added, changed and removed files; passes on first run by design] a child run of the journeys (SF_NESTED=1, -p
+- [x] T133 [SKIP-TDD: red proof: tests/unit/test_tree_snapshot.py plants added, changed and removed files; passes on first run by design] a child run of the journeys (SF_NESTED=1, -p
       no:cacheprovider, --basetemp under the outer tmp_path) leaves the repository tree unchanged —
       tests/journeys/test_tree_unchanged.py::test_journeys_leave_tree_unchanged (FR-011, SC-005)
 
