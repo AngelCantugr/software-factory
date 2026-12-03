@@ -6,12 +6,15 @@ Contract pinned by tests/unit/test_tree_snapshot.py.
 import os
 from pathlib import Path
 
-IGNORED_DIRS = frozenset({"__pycache__", ".venv", ".pytest_cache"})
+IGNORED_DIRS = frozenset(
+    {"__pycache__", ".venv", ".pytest_cache", ".git", ".spec-kit-dev", ".ruff_cache"}
+)
 
 
 def snapshot(root):
     """Return a mapping of relative posix path -> (size, mtime_ns) for every file under ``root``,
-    ignoring ``__pycache__``, ``.venv`` and ``.pytest_cache``."""
+    ignoring caches and tool state (``__pycache__``, ``.venv``, ``.pytest_cache``, ``.ruff_cache``) and
+    the ``.git`` and ``.spec-kit-dev`` directories."""
     root = Path(root)
     files = {}
     for directory, dirnames, filenames in os.walk(root):

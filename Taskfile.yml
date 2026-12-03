@@ -19,15 +19,14 @@ tasks:
       - uv run pytest -q
 
   journeys:time:
-    # SC-004, SC-005: three full-suite runs; append each run's exit status, wall
+    # SC-004, SC-005: three full-suite runs; write each run's exit status, wall
     # seconds and tree result (via tests/support/tree.py) to timings.md. A failing
     # run does not stop the loop; the task exits non-zero at the end if any failed.
-    desc: "Run the suite three times and append exit status, duration and tree result to specs/003-order-workflow-integration/timings.md."
+    desc: "Run the suite three times and write exit status, duration and tree result to specs/003-order-workflow-integration/timings.md."
     cmds:
       - |
         uv run python - <<'PY'
         import importlib.util
-        import os
         import subprocess
         import sys
         import time
@@ -43,12 +42,13 @@ tasks:
         )
 
         def snap():
-            files = tree.snapshot(".")
+            files = tree.snapshot(".")  # the snapshot already skips .git, .spec-kit-dev and caches
             files.pop(timings, None)
-            # The spec-kit-dev workspace holds the check runner's own log, not repository content.
-            return {p: v for p, v in files.items() if not p.startswith(".spec-kit-dev/")}
+            return files
 
         failed = False
+        with open(timings, "w") as out:  # each invocation is one batch of three runs
+            out.write(header)
         for run in (1, 2, 3):
             before = snap()
             start = time.monotonic()
@@ -62,10 +62,7 @@ tasks:
             )
             result = "clean" if not paths else ", ".join(paths)
             failed = failed or status != 0
-            new = not os.path.exists(timings) or os.path.getsize(timings) == 0
             with open(timings, "a") as out:
-                if new:
-                    out.write(header)
                 out.write("| %d | %d | %.1f | %s |\n" % (run, status, seconds, result))
 
         sys.exit(1 if failed else 0)

@@ -68,3 +68,14 @@ def test_snapshot_detects_changes_and_ignores_caches(tmp_path):
         "changed": [],
         "removed": [],
     }, "SC-005: two snapshots of an untouched tree must show 0 differences"
+
+
+def test_snapshot_ignores_git_runner_workspace_and_lint_cache(tmp_path):
+    _write(tmp_path / "keep.txt", "same")
+    for name in (".git", ".spec-kit-dev", ".ruff_cache"):
+        _write(tmp_path / name / "inner" / "file", "x")
+
+    assert sorted(snapshot(tmp_path)) == ["keep.txt"], (
+        "FR-011: .git, the .spec-kit-dev runner workspace and .ruff_cache are not repository content "
+        "and must stay out of the tree snapshot"
+    )
