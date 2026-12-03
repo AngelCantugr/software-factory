@@ -351,25 +351,25 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 
 ### Swarm, holder and observer targets
 
-- [ ] T099 [RED] Write failing test: swarm_dispatch writes one outcome line per dispatch call and
+- [x] T099 [RED] Write failing test: swarm_dispatch writes one outcome line per dispatch call and
       exits cleanly — tests/unit/test_procs_swarm.py::test_swarm_dispatch_reports_every_call
       (FR-004)
-- [ ] T100 [GREEN] Implement: swarm_dispatch writes one outcome line per dispatch call and exits
+- [x] T100 [GREEN] Implement: swarm_dispatch writes one outcome line per dispatch call and exits
       cleanly — tests/support/procs_swarm.py (FR-004) (pairs: T099)
-- [ ] T101 [RED] Write failing test: swarm_mixed runs a per-process operation script for the given
+- [x] T101 [RED] Write failing test: swarm_mixed runs a per-process operation script for the given
       rounds and reports each outcome —
       tests/unit/test_procs_swarm.py::test_swarm_mixed_runs_its_script (FR-005)
-- [ ] T102 [GREEN] Implement: swarm_mixed runs a per-process operation script for the given rounds
+- [x] T102 [GREEN] Implement: swarm_mixed runs a per-process operation script for the given rounds
       and reports each outcome — tests/support/procs_swarm.py (FR-005) (pairs: T101)
-- [ ] T103 [RED] Write failing test: hold_lock keeps the write lock for the given seconds and writes
+- [x] T103 [RED] Write failing test: hold_lock keeps the write lock for the given seconds and writes
       a ready file first — tests/unit/test_procs_swarm.py::test_hold_lock_holds_and_signals
       (FR-008a)
-- [ ] T104 [GREEN] Implement: hold_lock keeps the write lock for the given seconds and writes a
+- [x] T104 [GREEN] Implement: hold_lock keeps the write lock for the given seconds and writes a
       ready file first — tests/support/procs_swarm.py (FR-008a) (pairs: T103)
-- [ ] T105 [RED] Write failing test: observe asserts journal mode wal, takes read-only snapshots
+- [x] T105 [RED] Write failing test: observe asserts journal mode wal, takes read-only snapshots
       until the stop file appears and reports its snapshot count —
       tests/unit/test_procs_swarm.py::test_observe_snapshots_in_wal_mode (FR-005)
-- [ ] T106 [GREEN] Implement: observe asserts journal mode wal, takes read-only snapshots until the
+- [x] T106 [GREEN] Implement: observe asserts journal mode wal, takes read-only snapshots until the
       stop file appears and reports its snapshot count — tests/support/procs_swarm.py (FR-005)
       (pairs: T105)
 
