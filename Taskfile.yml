@@ -17,3 +17,55 @@ tasks:
     desc: "Run the test suite; any skipped test fails the run."
     cmds:
       - uv run pytest -q
+
+  journeys:time:
+    # SC-004, SC-005: three full-suite runs; append each run's exit status, wall
+    # seconds and tree result (via tests/support/tree.py) to timings.md. A failing
+    # run does not stop the loop; the task exits non-zero at the end if any failed.
+    desc: "Run the suite three times and append exit status, duration and tree result to specs/003-order-workflow-integration/timings.md."
+    cmds:
+      - |
+        uv run python - <<'PY'
+        import importlib.util
+        import os
+        import subprocess
+        import sys
+        import time
+
+        spec = importlib.util.spec_from_file_location("tree_helper", "tests/support/tree.py")
+        tree = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tree)
+
+        timings = "specs/003-order-workflow-integration/timings.md"
+        header = (
+            "| run | exit status | seconds | tree result |\n"
+            "| --- | --- | --- | --- |\n"
+        )
+
+        def snap():
+            files = tree.snapshot(".")
+            files.pop(timings, None)
+            return files
+
+        failed = False
+        for run in (1, 2, 3):
+            before = snap()
+            start = time.monotonic()
+            status = subprocess.run(["uv", "run", "pytest", "-q"]).returncode
+            seconds = time.monotonic() - start
+            changes = tree.diff(before, snap())
+            paths = (
+                ["added " + p for p in changes["added"]]
+                + ["changed " + p for p in changes["changed"]]
+                + ["removed " + p for p in changes["removed"]]
+            )
+            result = "clean" if not paths else ", ".join(paths)
+            failed = failed or status != 0
+            new = not os.path.exists(timings) or os.path.getsize(timings) == 0
+            with open(timings, "a") as out:
+                if new:
+                    out.write(header)
+                out.write("| %d | %d | %.1f | %s |\n" % (run, status, seconds, result))
+
+        sys.exit(1 if failed else 0)
+        PY

@@ -484,7 +484,7 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
 
 ### Timings
 
-- [ ] T134 [SKIP-TDD: build config, no behaviour to test] Taskfile.yml: add task journeys:time that
+- [x] T134 [SKIP-TDD: build config, no behaviour to test] Taskfile.yml: add task journeys:time that
       runs the whole suite three times and appends each run's exit status, duration and tree result
       to specs/003-order-workflow-integration/timings.md — Taskfile.yml (SC-004, SC-005)
 - [ ] T135 [VERIFY: check] three timed runs complete and write timings.md (SC-004, SC-005)
