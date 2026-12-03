@@ -487,8 +487,9 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
 - [x] T134 [SKIP-TDD: build config, no behaviour to test] Taskfile.yml: add task journeys:time that
       runs the whole suite three times and appends each run's exit status, duration and tree result
       to specs/003-order-workflow-integration/timings.md — Taskfile.yml (SC-004, SC-005)
-- [ ] T135 [VERIFY: check] three timed runs complete and write timings.md (SC-004, SC-005)
+- [x] T135 [VERIFY: check] three timed runs complete and write timings.md (SC-004, SC-005)
       check: `task journeys:time`
+      evidence: check exit=0 tree=804bfe55197fb8d93cb301b1efa6755893391fdb log-sha256=cd9b1ce1e3aacdf96dd9161781835d5a0b618bfec25409d04772a3436b5102e3 at=2026-12-03T04:22:08Z
 - [ ] T136 [VERIFY: attest] timings.md shows each of the three runs under 120 s with exit status 0
       and a clean tree (SC-004, SC-005)
       attest: Open specs/003-order-workflow-integration/timings.md and confirm all three rows; if
