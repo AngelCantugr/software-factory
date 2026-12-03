@@ -68,6 +68,22 @@ ITEMS = (
     "defect g",
 )
 
+ITEMS += (
+    "dispatch killed before commit",
+    "dispatch killed after commit",
+    "dispatch killed after runner call",
+    "seal killed before commit",
+    "seal killed after commit",
+    "cancel killed before commit",
+    "cancel killed after commit",
+    "resolve found",
+    "resolve not found",
+    "resolve lookup error",
+    "launch grace",
+    "not-launching refusal",
+    "kill modes and event count",
+)
+
 
 def _collected_node_ids() -> set[str]:
     result = subprocess.run(
