@@ -331,3 +331,73 @@ def test_audit_output_has_no_runner_text(tmp_path):
     assert book.run_a in message and book.run_b in message, "FR-007: the message names the order ids"
     assert "status_last_event" in message and "launches" in message, "FR-007: the message names the checks"
     assert MARKER not in message, "FR-012: runner text must never appear in the assert_clean message"
+
+
+def _delete_events(root, order_id, *, where="1=1"):
+    """Remove an order's events the way an outsider could: drop the trigger, delete, put it back."""
+    with raw_db.raw(root) as conn:
+        sql = raw_db.drop_trigger(conn, "events_no_delete")
+        conn.execute(f"DELETE FROM events WHERE order_id=? AND {where}", (order_id,))
+        conn.execute(sql)
+
+
+def test_replay_flags_history_not_started_by_created(tmp_path):
+    book = make_book(tmp_path)
+    root = book.j.root
+    _delete_events(root, book.refused)
+    # Status stays sealed, so only the replay rule can object: the first event is not 'created'
+    # and is not a lifecycle-table row either.
+    raw_db.plant_event(root, book.refused, type="launched", from_status="sealed", to_status="sealed")
+
+    assert _audit(book) == [(book.refused, "replay")], (
+        "FR-007: the created event starts the history; a first event that is not 'created' must be flagged replay"
+    )
+
+
+def test_replay_flags_first_event_that_is_a_table_row_but_not_created(tmp_path):
+    book = make_book(tmp_path)
+    root = book.j.root
+    _delete_events(root, book.refused, where="type='created'")  # history now opens with sealed (draft -> sealed)
+
+    assert (book.refused, "replay") in _audit(book), (
+        "FR-007: the created event starts the history; a history opening with a lifecycle-table row "
+        "such as sealed must still be flagged replay"
+    )
+
+
+def test_replay_reports_an_order_and_check_once(tmp_path):
+    book = make_book(tmp_path)
+    for _ in range(2):  # two bad events on one order
+        raw_db.plant_event(
+            book.j.root, book.refused, type="launched", from_status="sealed", to_status="sealed"
+        )
+
+    assert _audit(book) == [(book.refused, "replay")], (
+        "FR-007: each violation is reported with its order id and check name; an order with two bad "
+        "events is one (order id, 'replay') violation, not two"
+    )
+
+
+def test_response_matching_a_late_handle_event_is_clean(tmp_path):
+    book = make_book(tmp_path)
+    stamp = "2026-01-01T12:00:09+00:00"
+    with raw_db.raw(book.j.root) as conn:  # a replacement handle, recorded by a late_handle event only
+        conn.execute("UPDATE responses SET launched_at=? WHERE order_id=?", (stamp, book.run_a))
+    raw_db.plant_event(
+        book.j.root, book.run_a, type="late_handle", from_status="running", to_status="running", at=stamp
+    )
+
+    assert _audit(book) == [], (
+        "FR-007: a response whose timestamp matches a late_handle event (no launched event of that "
+        "timestamp) has its event and must not be flagged response_event"
+    )
+
+
+def test_order_with_no_events_is_flagged_status_last_event(tmp_path):
+    book = make_book(tmp_path)
+    _delete_events(book.j.root, book.refused)  # a sealed order with no last event at all
+
+    assert (book.refused, "status_last_event") in _audit(book), (
+        "FR-007: an order's status must equal the to-status of its last event; an order with no "
+        "events has none, so it must be flagged status_last_event"
+    )
