@@ -188,8 +188,13 @@ def test_dispatched_count_flagged(tmp_path):
     assert (book.launching, "dispatched_count") in result, (
         "FR-007: more than one dispatched event for an order must be flagged dispatched_count"
     )
-    assert result == _expect((book.launching, "dispatched_count"), (book.launching, "repeated_dispatches")), (
-        "FR-007: the planted repeat is also reported by the store's repeated_dispatches, and by nothing else"
+    assert result == _expect(
+        (book.launching, "dispatched_count"),
+        (book.launching, "repeated_dispatches"),
+        (book.launching, "replay"),
+    ), (
+        "FR-007: the planted repeat is also reported by the store's repeated_dispatches, and, since it starts "
+        "from sealed after the order had already reached launching, as a replay break; nothing else"
     )
 
 
@@ -464,4 +469,17 @@ def test_dispatched_order_without_request_row_is_a_violation_not_a_crash(tmp_pat
 
     assert (book.run_a, "approval_match") in _audit(book), (
         "FR-007: a dispatched order whose sealed request row is missing must be flagged approval_match"
+    )
+
+
+def test_replay_flags_a_missing_middle_event(tmp_path):
+    book = make_book(tmp_path)
+    with raw_db.raw(book.j.root) as conn:
+        sql = raw_db.drop_trigger(conn, "events_no_delete")
+        conn.execute("DELETE FROM events WHERE order_id=? AND type='sealed'", (book.run_a,))
+        conn.execute(sql)
+
+    assert _audit(book) == [(book.run_a, "replay")], (
+        "FR-007: each event must start from the status the previous one reached, so a history with its "
+        "sealed event removed (created, then dispatched) must be flagged replay"
     )

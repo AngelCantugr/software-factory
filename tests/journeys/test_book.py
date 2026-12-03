@@ -43,7 +43,7 @@ FIELDS = {
 # Per order: repo, final status (FR-001), and the event types the book leaves behind.
 EXPECTED_STATUSES = ["draft", "cancelled", "cancelled", "running", "running", "failed"]
 EXPECTED_EVENT_TYPES = [
-    ["created"],
+    ["created", "draft_updated"],
     ["created", "sealed", "cancelled"],
     ["created", "sealed", "dispatched", "launched", "cancelled"],
     ["created", "sealed", "dispatch_refused", "dispatched", "launched"],
@@ -83,7 +83,11 @@ def run_book(j, *, lookup_marker=False):
     book.reopen = lambda: _reopen(j, book)
 
     core = _reopen(j, book)
-    book.ids.append(core.create_order("operator", _fields("repo-a")))  # O1: stays a draft
+    o1 = core.create_order("operator", _fields("repo-a"))  # O1: updated, then stays a draft
+    book.ids.append(o1)
+    core = _reopen(j, book)
+    core.update_draft("operator", o1, {"conventions": "tabs"})
+    book.o1_conventions = _reopen(j, book)._store.read_order(o1)["draft"]["conventions"]
 
     _reopen(j, book)
     o2, _ = _seal(j, book, _fields("repo-a"))  # O2: sealed, then cancelled
@@ -178,6 +182,9 @@ def test_six_order_book(tmp_path):
         assert {row["status"] for row in listed} == {status}, f"FR-001: listing status {status} returned another status"
     assert len(book.reopen().list_orders("operator")) == 6, "FR-001: an unfiltered listing holds all six orders"
 
+    assert book.o1_conventions == "tabs", (
+        f"FR-001: O1's draft update must survive a store reopen, got {book.o1_conventions!r}"
+    )
     assert j.launches(book.ids[0]) == 0, "FR-001: the draft O1 was never launched"
     assert j.launches(book.ids[3]) == 1, "FR-001: O4 launched exactly once"
     j.close()

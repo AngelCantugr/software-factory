@@ -65,14 +65,16 @@ def _replay(events):
         if history and history[0][0] != "created":
             yield order_id, "replay"
             continue
+        reached = history[0][2] if history else None
         for kind, source, target, _, _ in history[1:]:
             if kind in _EVENT_ONLY:
                 bad = source != target or (kind == "draft_updated" and source != "draft")
             else:
                 bad = target not in TRANSITIONS.get(source, ())
-            if bad:
+            if bad or source != reached:
                 yield order_id, "replay"
                 break
+            reached = target
 
 
 def _launches(log, events):
