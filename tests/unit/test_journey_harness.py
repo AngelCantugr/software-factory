@@ -141,7 +141,9 @@ def _plant_in_events_extra(j, order_id, marker):
 def _plant_in_orders_text(j, order_id, marker):
     # Only the raw database text holds it: no events column and no extra contains the marker.
     with raw_db.raw(j.root) as conn:
+        sql = raw_db.drop_trigger(conn, "orders_version_steps")  # the store refuses a bare UPDATE
         conn.execute("UPDATE orders SET reason=? WHERE order_id=?", (marker, order_id))
+        conn.execute(sql)
 
 
 def test_assert_no_marker_scans_every_place(tmp_path):
