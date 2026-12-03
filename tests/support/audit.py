@@ -66,7 +66,11 @@ def _replay(events):
             yield order_id, "replay"
             continue
         for kind, source, target, _, _ in history[1:]:
-            if kind not in _EVENT_ONLY and target not in TRANSITIONS.get(source, ()):
+            if kind in _EVENT_ONLY:
+                bad = source != target or (kind == "draft_updated" and source != "draft")
+            else:
+                bad = target not in TRANSITIONS.get(source, ())
+            if bad:
                 yield order_id, "replay"
                 break
 
@@ -104,10 +108,10 @@ def _approval_match(conn, events):
     for order_id, dispatched in _dispatched(events).items():
         if not dispatched:
             continue
-        (body,) = conn.execute(
+        row = conn.execute(
             "SELECT body FROM requests WHERE order_id=?", (order_id,)
         ).fetchone()
-        if approvals.get(order_id) != json.loads(body).get("request_hash"):
+        if row is None or approvals.get(order_id) != json.loads(row[0]).get("request_hash"):
             yield order_id, "approval_match"
 
 

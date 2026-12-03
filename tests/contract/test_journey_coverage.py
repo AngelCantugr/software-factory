@@ -1,8 +1,9 @@
 """The journey coverage map: every FR-014 item of the layers present maps to a collected test (SC-006).
 
-COVERAGE_MAP is append-only, one entry per line, so layers merge without conflicts. Each layer adds
-its own entries to COVERAGE_MAP and to ITEMS together; at this layer only the harness items whose
-tests already exist are listed. test_map_is_complete runs the checker over real
+COVERAGE_MAP is append-only, one entry per line, so layers merge without conflicts. ITEMS is the
+independent list of FR-014 items, never derived from the map; each layer appends its own items to
+ITEMS (one ``ITEMS += (...)`` statement) and its own entries to COVERAGE_MAP, so an item nobody maps
+is reported as unmapped. At the top of the stack the two cover every FR-014 item. test_map_is_complete runs the checker over real
 ``pytest --collect-only -q`` output and over every test file under tests/.
 """
 
@@ -34,7 +35,25 @@ COVERAGE_MAP = {
     "defect g": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[g]",
 }
 
-ITEMS = tuple(COVERAGE_MAP)
+ITEMS = (
+    "defect hook",
+    "sensitivity runner",
+    "nested deselection",
+    "coverage-map checker",
+    "book journey",
+    "reopen check",
+    "runner marker",
+    "edge cases",
+    "real clock",
+    "two-run comparison",
+    "file modes",
+    "settings check",
+    "defect a",
+    "defect b",
+    "defect d",
+    "defect f",
+    "defect g",
+)
 
 
 def _collected_node_ids() -> set[str]:
@@ -53,3 +72,8 @@ def test_map_is_complete():
     test_files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("*.py")]
     violations = check_map(COVERAGE_MAP, ITEMS, collected=_collected_node_ids(), test_files=test_files)
     assert violations == [], f"FR-014/SC-006: coverage map violations: {violations}"
+
+
+def test_map_has_no_entry_outside_the_required_items():
+    extra = sorted(set(COVERAGE_MAP) - set(ITEMS))
+    assert extra == [], f"FR-014/SC-006: map entries that no required item names: {extra}"

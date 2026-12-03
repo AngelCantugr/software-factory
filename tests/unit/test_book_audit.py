@@ -430,3 +430,38 @@ def test_replay_reports_once_when_first_event_and_later_events_are_bad(tmp_path)
         "FR-007: an order with a non-created first event and further bad events is one "
         "(order id, 'replay') violation, not several"
     )
+
+
+def test_replay_flags_event_only_row_that_changes_status(tmp_path):
+    book = make_book(tmp_path)
+    # run_a stays running by its last event, so status_last_event is quiet; the row itself moves status.
+    raw_db.plant_event(
+        book.j.root, book.run_a, type="resolution_inconclusive", from_status="sealed", to_status="running"
+    )
+
+    assert _audit(book) == [(book.run_a, "replay")], (
+        "FR-007: an event-only row must keep the status, so one with different from and to statuses is flagged replay"
+    )
+
+
+def test_replay_flags_draft_updated_outside_draft(tmp_path):
+    book = make_book(tmp_path)
+    raw_db.plant_event(
+        book.j.root, book.run_a, type="draft_updated", from_status="running", to_status="running"
+    )
+
+    assert _audit(book) == [(book.run_a, "replay")], (
+        "FR-007: draft_updated keeps the status and belongs to draft, so one on a running order is flagged replay"
+    )
+
+
+def test_dispatched_order_without_request_row_is_a_violation_not_a_crash(tmp_path):
+    book = make_book(tmp_path)
+    with raw_db.raw(book.j.root) as conn:
+        sql = raw_db.drop_trigger(conn, "requests_no_delete")
+        conn.execute("DELETE FROM requests WHERE order_id=?", (book.run_a,))
+        conn.execute(sql)
+
+    assert (book.run_a, "approval_match") in _audit(book), (
+        "FR-007: a dispatched order whose sealed request row is missing must be flagged approval_match"
+    )
