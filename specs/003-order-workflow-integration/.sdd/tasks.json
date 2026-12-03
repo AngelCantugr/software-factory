@@ -772,7 +772,9 @@
       "depends_on_packages": []
     },
     "T134": {
-      "expected_files": [],
+      "expected_files": [
+        "Taskfile.yml"
+      ],
       "depends_on_packages": []
     },
     "T137": {

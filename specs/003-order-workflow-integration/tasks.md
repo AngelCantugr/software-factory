@@ -405,10 +405,11 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 - [x] T113 [GREEN] Implement: defect c (OrderCore.dispatch calls runner.launch again on an
       ALREADY_DISPATCHED refusal) turns the dispatch swarm red on launches —
       tests/support/defects.py (FR-010, SC-003) (pairs: T112)
-- [ ] T114 [VERIFY: attest] first timing measurement (SC-004)
+- [x] T114 [VERIFY: attest] first timing measurement (SC-004)
       attest: Record in the PR description the wall time of `uv run pytest -q` and of `uv run pytest
         tests/journeys -q` on the 4-core environment. If the projection for the finished feature
         exceeds 120 s, stop and raise a spec amendment for Angel; never shrink the swarm sizes.
+      evidence: attest at=2026-12-03T04:27:00Z — Angel, 2026-12-02 8:26 PM Pacific, replying to the timing measurements (full suite 26.9 s, tests/journeys 13 s, projection under 120 s): "That's good. Proceed"
 - [x] T115 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       the dispatch swarm, mixed swarm, observer, STORE_BUSY, kill-while-locked and defect c —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
@@ -472,30 +473,35 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
 
 ### Tree snapshot and check
 
-- [ ] T131 [RED] Write failing test: tree snapshot ignores __pycache__, .venv and .pytest_cache and
+- [x] T131 [RED] Write failing test: tree snapshot ignores __pycache__, .venv and .pytest_cache and
       detects an added, changed or removed file —
       tests/unit/test_tree_snapshot.py::test_snapshot_detects_changes_and_ignores_caches (FR-011,
       SC-005)
-- [ ] T132 [GREEN] Implement: tree snapshot ignores __pycache__, .venv and .pytest_cache and detects
+- [x] T132 [GREEN] Implement: tree snapshot ignores __pycache__, .venv and .pytest_cache and detects
       an added, changed or removed file — tests/support/tree.py (FR-011, SC-005) (pairs: T131)
-- [ ] T133 [SKIP-TDD: red proof: tests/unit/test_tree_snapshot.py plants added, changed and removed files; passes on first run by design] a child run of the journeys (SF_NESTED=1, -p
+- [x] T133 [SKIP-TDD: red proof: tests/unit/test_tree_snapshot.py plants added, changed and removed files; passes on first run by design] a child run of the journeys (SF_NESTED=1, -p
       no:cacheprovider, --basetemp under the outer tmp_path) leaves the repository tree unchanged —
       tests/journeys/test_tree_unchanged.py::test_journeys_leave_tree_unchanged (FR-011, SC-005)
 
 ### Timings
 
-- [ ] T134 [SKIP-TDD: build config, no behaviour to test] Taskfile.yml: add task journeys:time that
+- [x] T134 [SKIP-TDD: build config, no behaviour to test] Taskfile.yml: add task journeys:time that
       runs the whole suite three times and appends each run's exit status, duration and tree result
       to specs/003-order-workflow-integration/timings.md — Taskfile.yml (SC-004, SC-005)
-- [ ] T135 [VERIFY: check] three timed runs complete and write timings.md (SC-004, SC-005)
+- [x] T135 [VERIFY: check] three timed runs complete and write timings.md (SC-004, SC-005)
       check: `task journeys:time`
-- [ ] T136 [VERIFY: attest] timings.md shows each of the three runs under 120 s with exit status 0
+      evidence: check exit=0 tree=804bfe55197fb8d93cb301b1efa6755893391fdb log-sha256=cd9b1ce1e3aacdf96dd9161781835d5a0b618bfec25409d04772a3436b5102e3 at=2026-12-03T04:22:08Z
+- [x] T136 [VERIFY: attest] timings.md shows each of the three runs under 120 s with exit status 0
       and a clean tree (SC-004, SC-005)
       attest: Open specs/003-order-workflow-integration/timings.md and confirm all three rows; if
         any is over 120 s, stop and raise a spec amendment.
-- [ ] T137 [VERIFY: check] coverage map is complete and every entry collects (SC-006)
+      evidence: attest at=2026-12-03T04:27:00Z — Angel, 2026-12-02 8:26 PM Pacific, replying to the timings table (runs 1-3: exit 0, 39.6 s, 38.6 s, 38.3 s, tree clean): "That's good. Proceed"
+- [x] T137 [VERIFY: check] coverage map is complete and every entry collects (SC-006)
       check: `uv run pytest tests/contract/test_journey_coverage.py -q`
-- [ ] T138 [VERIFY: check] quickstart journeys-only command passes (SC-001)
+      evidence: check exit=0 tree=3082310862c52dd747ad2728c9aac86ef1a1ef23 log-sha256=167b26d8001b918a87ef1dc64fdcd2456410d551d5fde787f84371284ef5f7cb at=2026-12-03T02:36:07Z
+- [x] T138 [VERIFY: check] quickstart journeys-only command passes (SC-001)
       check: `uv run pytest tests/journeys -q`
-- [ ] T139 [VERIFY: check] full suite is green with no skips (SC-001)
+      evidence: check exit=0 tree=89d5df928f8af36fb5c82cc11d063c3a0fbeeded log-sha256=db2d61baa5bfb3cec64b47c39188b1977062881976420afaa33a500e1aea1059 at=2026-12-03T02:36:32Z
+- [x] T139 [VERIFY: check] full suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=b5911babdd68067a17eeff345c69573ea1054801 log-sha256=ba514de6668866f64960ee5b36b97827c8670d921ae42236408c214443a4f0ff at=2026-12-03T02:37:11Z
