@@ -61,6 +61,27 @@ def _plant_b() -> None:
     OrderCore._check_dispatchable = check_dispatchable
 
 
+def _plant_c() -> None:
+    """OrderCore.dispatch calls runner.launch again on an ALREADY_DISPATCHED refusal."""
+    from software_factory.core import OrderCore
+    from software_factory.errors import FactoryError, ReasonCode
+
+    real = OrderCore._begin_dispatch
+
+    def begin_dispatch(self, actor, order_id, approval):
+        try:
+            return real(self, actor, order_id, approval)
+        except FactoryError as refusal:
+            if refusal.code == ReasonCode.ALREADY_DISPATCHED:
+                request = self._store.read_request(order_id)
+                self._runners[request["runner_id"]].launch(
+                    order_id, request["launch_description"]
+                )
+            raise
+
+    OrderCore._begin_dispatch = begin_dispatch
+
+
 def _plant_d() -> None:
     """OrderCore.list_orders ignores its status filter."""
     from software_factory.core import OrderCore
@@ -87,7 +108,11 @@ def _plant_f() -> None:
         for order_id in self.list_order_ids()[:1]:
             self.append_event(
                 order_id,
-                {"type": "dispatch_refused", "actor": "operator", "at": "2000-01-01T00:00:00+00:00"},
+                {
+                    "type": "dispatch_refused",
+                    "actor": "operator",
+                    "at": "2000-01-01T00:00:00+00:00",
+                },
             )
 
     SqliteStore._ensure_ready = ensure_ready
@@ -107,12 +132,27 @@ def _plant_g() -> None:
     SqliteStore._connect = connect
 
 
-DEFECTS["a"] = PlantedDefect("a", _plant_a, "tests/journeys/test_book.py::test_six_order_book")
-DEFECTS["b"] = PlantedDefect("b", _plant_b, "tests/journeys/test_book.py::test_six_order_book")
-DEFECTS["d"] = PlantedDefect("d", _plant_d, "tests/journeys/test_book.py::test_six_order_book")
-DEFECTS["f"] = PlantedDefect("f", _plant_f, "tests/journeys/test_book.py::test_reopen_never_appends_an_event")
+DEFECTS["a"] = PlantedDefect(
+    "a", _plant_a, "tests/journeys/test_book.py::test_six_order_book"
+)
+DEFECTS["b"] = PlantedDefect(
+    "b", _plant_b, "tests/journeys/test_book.py::test_six_order_book"
+)
+DEFECTS["c"] = PlantedDefect(
+    "c",
+    _plant_c,
+    "tests/journeys/test_swarm_dispatch.py::test_dispatch_swarm_one_launch_each",
+)
+DEFECTS["d"] = PlantedDefect(
+    "d", _plant_d, "tests/journeys/test_book.py::test_six_order_book"
+)
+DEFECTS["f"] = PlantedDefect(
+    "f", _plant_f, "tests/journeys/test_book.py::test_reopen_never_appends_an_event"
+)
 DEFECTS["g"] = PlantedDefect(
-    "g", _plant_g, "tests/journeys/test_file_inspection.py::test_store_connection_settings"
+    "g",
+    _plant_g,
+    "tests/journeys/test_file_inspection.py::test_store_connection_settings",
 )
 
 _applied: set[str] = set()

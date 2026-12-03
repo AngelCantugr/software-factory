@@ -351,69 +351,70 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 
 ### Swarm, holder and observer targets
 
-- [ ] T099 [RED] Write failing test: swarm_dispatch writes one outcome line per dispatch call and
+- [x] T099 [RED] Write failing test: swarm_dispatch writes one outcome line per dispatch call and
       exits cleanly — tests/unit/test_procs_swarm.py::test_swarm_dispatch_reports_every_call
       (FR-004)
-- [ ] T100 [GREEN] Implement: swarm_dispatch writes one outcome line per dispatch call and exits
+- [x] T100 [GREEN] Implement: swarm_dispatch writes one outcome line per dispatch call and exits
       cleanly — tests/support/procs_swarm.py (FR-004) (pairs: T099)
-- [ ] T101 [RED] Write failing test: swarm_mixed runs a per-process operation script for the given
+- [x] T101 [RED] Write failing test: swarm_mixed runs a per-process operation script for the given
       rounds and reports each outcome —
       tests/unit/test_procs_swarm.py::test_swarm_mixed_runs_its_script (FR-005)
-- [ ] T102 [GREEN] Implement: swarm_mixed runs a per-process operation script for the given rounds
+- [x] T102 [GREEN] Implement: swarm_mixed runs a per-process operation script for the given rounds
       and reports each outcome — tests/support/procs_swarm.py (FR-005) (pairs: T101)
-- [ ] T103 [RED] Write failing test: hold_lock keeps the write lock for the given seconds and writes
+- [x] T103 [RED] Write failing test: hold_lock keeps the write lock for the given seconds and writes
       a ready file first — tests/unit/test_procs_swarm.py::test_hold_lock_holds_and_signals
       (FR-008a)
-- [ ] T104 [GREEN] Implement: hold_lock keeps the write lock for the given seconds and writes a
+- [x] T104 [GREEN] Implement: hold_lock keeps the write lock for the given seconds and writes a
       ready file first — tests/support/procs_swarm.py (FR-008a) (pairs: T103)
-- [ ] T105 [RED] Write failing test: observe asserts journal mode wal, takes read-only snapshots
+- [x] T105 [RED] Write failing test: observe asserts journal mode wal, takes read-only snapshots
       until the stop file appears and reports its snapshot count —
       tests/unit/test_procs_swarm.py::test_observe_snapshots_in_wal_mode (FR-005)
-- [ ] T106 [GREEN] Implement: observe asserts journal mode wal, takes read-only snapshots until the
+- [x] T106 [GREEN] Implement: observe asserts journal mode wal, takes read-only snapshots until the
       stop file appears and reports its snapshot count — tests/support/procs_swarm.py (FR-005)
       (pairs: T105)
 
 ### Swarm and lock journeys
 
-- [ ] T107 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect c (spec FR-010)] 4 processes each dispatch all 20 sealed orders:
+- [x] T107 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect c (spec FR-010)] 4 processes each dispatch all 20 sealed orders:
       each order has one dispatched event and one launch (20 of 20) and every other dispatch got
       ALREADY_DISPATCHED; ends with assert_clean —
       tests/journeys/test_swarm_dispatch.py::test_dispatch_swarm_one_launch_each (FR-004, SC-002)
-- [ ] T108 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] mixed swarm of 10 rounds over 4 processes with 3 cancels before dispatch and 3 cancel-
+- [x] T108 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] mixed swarm of 10 rounds over 4 processes with 3 cancels before dispatch and 3 cancel-
       versus-dispatch races, each race ending in cancel-first, cancel-while-launching
       (INVALID_TRANSITION) or cancel-after-running; launches per order at most 1; resolve outcomes
       limited to INVALID_TRANSITION or resolution_inconclusive with 0 lookups —
       tests/journeys/test_swarm_mixed.py::test_mixed_swarm_and_races (FR-005, SC-002)
-- [ ] T109 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
+- [x] T109 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
       observer, with the parent holding one store connection open, takes at least 1 snapshot and
       never sees a status differing from the last event's to-status —
       tests/journeys/test_swarm_mixed.py::test_observer_sees_consistent_snapshots (FR-005)
-- [ ] T110 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
+- [x] T110 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
       writer core built before the holder signals; holder keeps the lock 3 s, writer with a 1 s wait
       is refused STORE_BUSY from the write call and the event count is unchanged —
       tests/journeys/test_busy_and_lock.py::test_store_busy_refuses_and_writes_nothing (FR-008a)
-- [ ] T111 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] a
+- [x] T111 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] a
       writer killed with Process.kill after its ready file while another holds the lock: its change
       is absent or complete, survivors (waiting longer than the hold) finish and the audit is clean
       — tests/journeys/test_busy_and_lock.py::test_kill_while_locked (FR-008a)
 
 ### Planted defect c
 
-- [ ] T112 [RED] Write failing test: defect c (OrderCore.dispatch calls runner.launch again on an
+- [x] T112 [RED] Write failing test: defect c (OrderCore.dispatch calls runner.launch again on an
       ALREADY_DISPATCHED refusal) turns the dispatch swarm red on launches —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[c] (FR-010, SC-003)
-- [ ] T113 [GREEN] Implement: defect c (OrderCore.dispatch calls runner.launch again on an
+- [x] T113 [GREEN] Implement: defect c (OrderCore.dispatch calls runner.launch again on an
       ALREADY_DISPATCHED refusal) turns the dispatch swarm red on launches —
       tests/support/defects.py (FR-010, SC-003) (pairs: T112)
 - [ ] T114 [VERIFY: attest] first timing measurement (SC-004)
       attest: Record in the PR description the wall time of `uv run pytest -q` and of `uv run pytest
         tests/journeys -q` on the 4-core environment. If the projection for the finished feature
         exceeds 120 s, stop and raise a spec amendment for Angel; never shrink the swarm sizes.
-- [ ] T115 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
+- [x] T115 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       the dispatch swarm, mixed swarm, observer, STORE_BUSY, kill-while-locked and defect c —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
-- [ ] T116 [VERIFY: check] PR 3 suite is green with no skips (SC-001)
+- [x] T116 [VERIFY: check] PR 3 suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=d5ad3cc3fceeb8777f6e428d52419db3f4f0a8a6 log-sha256=d8cfd4af11623c0ffc6f4b9d50d540c9d3f9dc96e645ccc7af44db50bbfe620a at=2026-12-03T02:17:48Z
 
 ## PR 4: Tamper, unsafe paths, late handle
 
