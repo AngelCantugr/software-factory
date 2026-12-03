@@ -52,6 +52,12 @@ COVERAGE_MAP = {
     "STORE_BUSY": "tests/journeys/test_busy_and_lock.py::test_store_busy_refuses_and_writes_nothing",
     "kill while locked": "tests/journeys/test_busy_and_lock.py::test_kill_while_locked",
     "defect c": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[c]",
+    "tamper 1": "tests/journeys/test_tamper_journey.py::test_edited_request_is_refused",
+    "tamper 2": "tests/journeys/test_tamper_journey.py::test_planted_dispatch_event_is_reported",
+    "unsafe symlinked path": "tests/journeys/test_tamper_journey.py::test_symlinked_store_path_refused",
+    "unsafe group-readable file": "tests/journeys/test_tamper_journey.py::test_group_readable_db_refused",
+    "late handle": "tests/journeys/test_late_handle.py::test_late_handle_keeps_earlier_handle",
+    "defect e": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[e]",
 }
 
 ITEMS = (
@@ -97,6 +103,15 @@ ITEMS += (
     "STORE_BUSY",
     "kill while locked",
     "defect c",
+)
+
+ITEMS += (
+    "tamper 1",
+    "tamper 2",
+    "unsafe symlinked path",
+    "unsafe group-readable file",
+    "late handle",
+    "defect e",
 )
 
 

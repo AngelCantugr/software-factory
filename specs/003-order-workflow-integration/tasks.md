@@ -422,48 +422,49 @@ Depends on PR 1 only. Owns FR-008, 008b and defect e.
 
 ### FakeRunner options
 
-- [ ] T117 [RED] Write failing test: FakeRunner.launch_returns(handle) makes launch return that
+- [x] T117 [RED] Write failing test: FakeRunner.launch_returns(handle) makes launch return that
       handle — tests/unit/test_fake_runner.py::test_launch_returns_configured_handle (FR-008b)
-- [ ] T118 [GREEN] Implement: FakeRunner.launch_returns(handle) makes launch return that handle —
+- [x] T118 [GREEN] Implement: FakeRunner.launch_returns(handle) makes launch return that handle —
       tests/fakes/runner.py (FR-008b) (pairs: T117)
-- [ ] T119 [RED] Write failing test: FakeRunner.hook runs synchronously inside launch, before it
+- [x] T119 [RED] Write failing test: FakeRunner.hook runs synchronously inside launch, before it
       returns — tests/unit/test_fake_runner.py::test_hook_runs_inside_launch (FR-008b)
-- [ ] T120 [GREEN] Implement: FakeRunner.hook runs synchronously inside launch, before it returns —
+- [x] T120 [GREEN] Implement: FakeRunner.hook runs synchronously inside launch, before it returns —
       tests/fakes/runner.py (FR-008b) (pairs: T119)
-- [ ] T121 [SKIP-TDD: guard on existing default; passes on first run by design] FakeRunner.launch
+- [x] T121 [SKIP-TDD: guard on existing default; passes on first run by design] FakeRunner.launch
       still returns {'order_id': order_id} when no handle is configured —
       tests/unit/test_fake_runner.py::test_default_launch_return_unchanged (FR-008b)
 
 ### Tamper, unsafe paths and late handle
 
-- [ ] T122 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider drops requests_sealed_no_update and edits one request field: dispatch is
+- [x] T122 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider drops requests_sealed_no_update and edits one request field: dispatch is
       refused HASH_MISMATCH and the audit reports no violation —
       tests/journeys/test_tamper_journey.py::test_edited_request_is_refused (FR-008)
-- [ ] T123 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider inserts a dispatched event with the next free seq and no approval row: the
+- [x] T123 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider inserts a dispatched event with the next free seq and no approval row: the
       audit reports exactly (id, approval_match), (id, unapproved_dispatches) and (id, replay) —
       tests/journeys/test_tamper_journey.py::test_planted_dispatch_event_is_reported (FR-008)
-- [ ] T124 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a symlinked store path is refused UNSAFE_STORE_PATH and nothing is written —
+- [x] T124 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a symlinked store path is refused UNSAFE_STORE_PATH and nothing is written —
       tests/journeys/test_tamper_journey.py::test_symlinked_store_path_refused (FR-008)
-- [ ] T125 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a group-readable database file is refused UNSAFE_STORE_PATH and nothing is written
+- [x] T125 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a group-readable database file is refused UNSAFE_STORE_PATH and nothing is written
       — tests/journeys/test_tamper_journey.py::test_group_readable_db_refused (FR-008)
-- [ ] T126 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect e (spec FR-010)] launch hook commits running with H1 through the
+- [x] T126 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect e (spec FR-010)] launch hook commits running with H1 through the
       store, the launch returns H2: one late_handle event keeping H1 in extra, order running with
       H2, clock advanced between commits; ends with assert_clean —
       tests/journeys/test_late_handle.py::test_late_handle_keeps_earlier_handle (FR-008b)
 
 ### Planted defect e
 
-- [ ] T127 [RED] Write failing test: defect e (SqliteStore._event_extra drops the earlier handle
+- [x] T127 [RED] Write failing test: defect e (SqliteStore._event_extra drops the earlier handle
       from a late_handle event) turns the late-handle journey red —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[e] (FR-010, SC-003)
-- [ ] T128 [GREEN] Implement: defect e (SqliteStore._event_extra drops the earlier handle from a
+- [x] T128 [GREEN] Implement: defect e (SqliteStore._event_extra drops the earlier handle from a
       late_handle event) turns the late-handle journey red — tests/support/defects.py (FR-010,
       SC-003) (pairs: T127)
-- [ ] T129 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
+- [x] T129 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       tamper 1 and 2, both UNSAFE_STORE_PATH cases, the late-handle journey and defect e —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
-- [ ] T130 [VERIFY: check] PR 4 suite is green with no skips (SC-001)
+- [x] T130 [VERIFY: check] PR 4 suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=46fea8dde947593c8be7f2a419be49233de98a3e log-sha256=eb958de591afb8d2e2af81c09a9a13a8d2c909b359166f7195fb60850a6fb0d1 at=2026-12-03T02:28:32Z
 
 ## PR 5: Tree check and timings
 

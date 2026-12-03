@@ -104,3 +104,51 @@ def test_counts_are_zero_before_any_call(tmp_path):
     assert fake.launch_count("x") == 0
     assert fake.lookup_count("x") == 0
     assert not log.exists()
+
+
+def test_launch_returns_configured_handle(tmp_path):
+    # FR-008b: the blocked launch is configured to return H2 (lookup is not involved).
+    runner = FakeRunner(tmp_path / "handle.jsonl")
+    assert hasattr(runner, "launch_returns"), (
+        "FR-008b: FakeRunner.launch_returns(handle) must exist so the late-handle journey "
+        "can make launch return a handle H2"
+    )
+    h2 = {"pid": 4242, "tag": "H2"}
+
+    runner.launch_returns(h2)
+    result = runner.launch("order-h", {"cmd": "x"})
+
+    assert result == h2, f"FR-008b: launch must return the configured handle H2, got {result!r}"
+    assert runner.lookup_count("order-h") == 0, "FR-008b: lookup must not be involved"
+    assert runner.launch_count("order-h") == 1
+
+
+def test_hook_runs_inside_launch(tmp_path):
+    # FR-008b: the journey commits H1 through the store while the launch is in flight; the
+    # hook runs synchronously inside launch, after the call is recorded, before launch returns.
+    runner = FakeRunner(tmp_path / "hook.jsonl")
+    assert hasattr(runner, "hook"), (
+        "FR-008b: FakeRunner.hook (callable run inside launch) must exist so the journey "
+        "can commit H1 while launch is in flight"
+    )
+    seen = []
+
+    def hook():
+        seen.append(("hook", runner.launch_count("order-j"), threading.current_thread()))
+
+    runner.hook = hook
+    result = runner.launch("order-j", {"cmd": "x"})
+    seen.append(("returned", result))
+
+    assert [s[0] for s in seen] == ["hook", "returned"], (
+        f"FR-008b: hook must run exactly once, before launch returns; got {[s[0] for s in seen]}"
+    )
+    assert seen[0][1] == 1, "FR-008b: hook must run after the launch call is recorded"
+    assert seen[0][2] is threading.current_thread(), "FR-008b: hook must run synchronously"
+
+
+def test_default_launch_return_unchanged(tmp_path):
+    # Without a configured handle, launch keeps returning {"order_id": order_id}.
+    runner = FakeRunner(tmp_path / "default.jsonl")
+
+    assert runner.launch("order-d", {"cmd": "x"}) == {"order_id": "order-d"}

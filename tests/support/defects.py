@@ -97,6 +97,13 @@ def _plant_d() -> None:
     OrderCore.list_orders = list_orders
 
 
+def _plant_e() -> None:
+    """SqliteStore._event_extra drops the earlier handle from a late_handle event."""
+    from software_factory.sqlite_store import SqliteStore
+
+    SqliteStore._event_extra = staticmethod(lambda stored, record, event: None)
+
+
 def _plant_f() -> None:
     """SqliteStore._ensure_ready appends an event to an existing order every time it opens."""
     from software_factory.sqlite_store import SqliteStore
@@ -145,6 +152,11 @@ DEFECTS["c"] = PlantedDefect(
 )
 DEFECTS["d"] = PlantedDefect(
     "d", _plant_d, "tests/journeys/test_book.py::test_six_order_book"
+)
+DEFECTS["e"] = PlantedDefect(
+    "e",
+    _plant_e,
+    "tests/journeys/test_late_handle.py::test_late_handle_keeps_earlier_handle",
 )
 DEFECTS["f"] = PlantedDefect(
     "f", _plant_f, "tests/journeys/test_book.py::test_reopen_never_appends_an_event"
