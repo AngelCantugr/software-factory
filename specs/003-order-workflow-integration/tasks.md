@@ -375,24 +375,24 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 
 ### Swarm and lock journeys
 
-- [ ] T107 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect c (spec FR-010)] 4 processes each dispatch all 20 sealed orders:
+- [x] T107 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect c (spec FR-010)] 4 processes each dispatch all 20 sealed orders:
       each order has one dispatched event and one launch (20 of 20) and every other dispatch got
       ALREADY_DISPATCHED; ends with assert_clean —
       tests/journeys/test_swarm_dispatch.py::test_dispatch_swarm_one_launch_each (FR-004, SC-002)
-- [ ] T108 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] mixed swarm of 10 rounds over 4 processes with 3 cancels before dispatch and 3 cancel-
+- [x] T108 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] mixed swarm of 10 rounds over 4 processes with 3 cancels before dispatch and 3 cancel-
       versus-dispatch races, each race ending in cancel-first, cancel-while-launching
       (INVALID_TRANSITION) or cancel-after-running; launches per order at most 1; resolve outcomes
       limited to INVALID_TRANSITION or resolution_inconclusive with 0 lookups —
       tests/journeys/test_swarm_mixed.py::test_mixed_swarm_and_races (FR-005, SC-002)
-- [ ] T109 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
+- [x] T109 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
       observer, with the parent holding one store connection open, takes at least 1 snapshot and
       never sees a status differing from the last event's to-status —
       tests/journeys/test_swarm_mixed.py::test_observer_sees_consistent_snapshots (FR-005)
-- [ ] T110 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
+- [x] T110 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
       writer core built before the holder signals; holder keeps the lock 3 s, writer with a 1 s wait
       is refused STORE_BUSY from the write call and the event count is unchanged —
       tests/journeys/test_busy_and_lock.py::test_store_busy_refuses_and_writes_nothing (FR-008a)
-- [ ] T111 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] a
+- [x] T111 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] a
       writer killed with Process.kill after its ready file while another holds the lock: its change
       is absent or complete, survivors (waiting longer than the hold) finish and the audit is clean
       — tests/journeys/test_busy_and_lock.py::test_kill_while_locked (FR-008a)
