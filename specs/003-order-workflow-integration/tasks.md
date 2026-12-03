@@ -422,15 +422,15 @@ Depends on PR 1 only. Owns FR-008, 008b and defect e.
 
 ### FakeRunner options
 
-- [ ] T117 [RED] Write failing test: FakeRunner.launch_returns(handle) makes launch return that
+- [x] T117 [RED] Write failing test: FakeRunner.launch_returns(handle) makes launch return that
       handle — tests/unit/test_fake_runner.py::test_launch_returns_configured_handle (FR-008b)
-- [ ] T118 [GREEN] Implement: FakeRunner.launch_returns(handle) makes launch return that handle —
+- [x] T118 [GREEN] Implement: FakeRunner.launch_returns(handle) makes launch return that handle —
       tests/fakes/runner.py (FR-008b) (pairs: T117)
-- [ ] T119 [RED] Write failing test: FakeRunner.hook runs synchronously inside launch, before it
+- [x] T119 [RED] Write failing test: FakeRunner.hook runs synchronously inside launch, before it
       returns — tests/unit/test_fake_runner.py::test_hook_runs_inside_launch (FR-008b)
-- [ ] T120 [GREEN] Implement: FakeRunner.hook runs synchronously inside launch, before it returns —
+- [x] T120 [GREEN] Implement: FakeRunner.hook runs synchronously inside launch, before it returns —
       tests/fakes/runner.py (FR-008b) (pairs: T119)
-- [ ] T121 [SKIP-TDD: guard on existing default; passes on first run by design] FakeRunner.launch
+- [x] T121 [SKIP-TDD: guard on existing default; passes on first run by design] FakeRunner.launch
       still returns {'order_id': order_id} when no handle is configured —
       tests/unit/test_fake_runner.py::test_default_launch_return_unchanged (FR-008b)
 

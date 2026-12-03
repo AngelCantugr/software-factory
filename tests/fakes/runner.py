@@ -17,15 +17,21 @@ class FakeRunner:
         self._exit_code: int | None = None
         self._lookup_handle = None
         self._raise_on_lookup: Exception | None = None
+        self._launch_handle = None
+        self.hook = None
 
     def launch(self, order_id, launch_description):
         self._record(order_id, "launch")
+        if self.hook is not None:
+            self.hook()
         if self._exit_code is not None:
             os._exit(self._exit_code)
         if self._raise_on_launch is not None:
             raise self._raise_on_launch
         if self._gate is not None:
             self._gate.wait()
+        if self._launch_handle is not None:
+            return self._launch_handle
         return {"order_id": order_id}
 
     def lookup(self, order_id):
@@ -42,6 +48,9 @@ class FakeRunner:
 
     def raise_on_launch(self, exc) -> None:
         self._raise_on_launch = exc
+
+    def launch_returns(self, handle) -> None:
+        self._launch_handle = handle
 
     def lookup_returns(self, handle) -> None:
         self._lookup_handle = handle

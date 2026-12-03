@@ -145,3 +145,10 @@ def test_hook_runs_inside_launch(tmp_path):
     )
     assert seen[0][1] == 1, "FR-008b: hook must run after the launch call is recorded"
     assert seen[0][2] is threading.current_thread(), "FR-008b: hook must run synchronously"
+
+
+def test_default_launch_return_unchanged(tmp_path):
+    # Without a configured handle, launch keeps returning {"order_id": order_id}.
+    runner = FakeRunner(tmp_path / "default.jsonl")
+
+    assert runner.launch("order-d", {"cmd": "x"}) == {"order_id": "order-d"}
