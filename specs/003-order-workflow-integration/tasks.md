@@ -217,33 +217,33 @@ Base layer. Depends on nothing; PRs 2 to 4 depend only on this one. Owns FR-001,
 
 ### Book journey and file inspection
 
-- [ ] T060 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a and b and d (spec FR-010)] six-order book on a fixed clock and
+- [x] T060 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a and b and d (spec FR-010)] six-order book on a fixed clock and
       ids: O1 draft, O2 sealed then cancelled, O3 running then cancelled, O4 first dispatched with
       no approval (APPROVAL_REQUIRED, one dispatch_refused event) then dispatched, O5 and O6 launch
       raises a marker error (LAUNCH_OUTCOME_UNKNOWN) then resolve finds a handle (running) or
       nothing (failed, LAUNCH_NOT_FOUND); store reopened before every operation; listings repo-a 3,
       repo-b 2, repo-c 1 and by status draft 1, cancelled 2, running 2, failed 1; ends with
       assert_clean — tests/journeys/test_book.py::test_six_order_book (FR-001, FR-002)
-- [ ] T061 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] launch and lookup marker strings are absent from audit output, every event field and
+- [x] T061 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] launch and lookup marker strings are absent from audit output, every event field and
       the raw database text after O5 and O6 —
       tests/journeys/test_book.py::test_runner_marker_never_stored (FR-012)
-- [ ] T062 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect d (spec FR-010)] unknown status filter is INVALID_FILTER, a repo
+- [x] T062 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect d (spec FR-010)] unknown status filter is INVALID_FILTER, a repo
       with no orders lists empty, and a refused dispatch on a draft leaves order and request byte-
       identical — tests/journeys/test_book.py::test_refusals_inside_the_book (FR-001)
-- [ ] T063 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect f (spec FR-010)] opening the store never appends an event: total
+- [x] T063 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect f (spec FR-010)] opening the store never appends an event: total
       event count identical before and after every reopen of the book —
       tests/journeys/test_book.py::test_reopen_never_appends_an_event (FR-009)
-- [ ] T064 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
+- [x] T064 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
       book also passes with the real clock and the real id source —
       tests/journeys/test_book.py::test_book_with_real_clock_and_ids (FR-011)
-- [ ] T065 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] two
+- [x] T065 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] two
       runs of the book on two empty stores in one session give the same statuses and event-type
       sequences — tests/journeys/test_book.py::test_two_runs_give_same_sequences (FR-011, SC-005)
-- [ ] T066 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
+- [x] T066 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
       store directory 0700, database file 0600, -wal and -shm 0600, journal mode wal, files in the
       store directory are a subset of factory.db, -wal and -shm —
       tests/journeys/test_file_inspection.py::test_modes_journal_and_file_set (FR-006)
-- [ ] T067 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect g (spec FR-010)] a connection the store itself opened reports
+- [x] T067 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect g (spec FR-010)] a connection the store itself opened reports
       synchronous FULL, foreign keys on and the configured busy timeout —
       tests/journeys/test_file_inspection.py::test_store_connection_settings (FR-006a)
 
