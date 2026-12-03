@@ -105,6 +105,15 @@ ITEMS += (
     "defect c",
 )
 
+ITEMS += (
+    "tamper 1",
+    "tamper 2",
+    "unsafe symlinked path",
+    "unsafe group-readable file",
+    "late handle",
+    "defect e",
+)
+
 
 def _collected_node_ids() -> set[str]:
     result = subprocess.run(
