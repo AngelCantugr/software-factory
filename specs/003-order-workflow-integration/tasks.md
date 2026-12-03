@@ -217,42 +217,33 @@ Base layer. Depends on nothing; PRs 2 to 4 depend only on this one. Owns FR-001,
 
 ### Book journey and file inspection
 
-- [ ] T060 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect a and b and d (spec FR-010)] six-order book on a fixed clock and
+- [ ] T060 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a and b and d (spec FR-010)] six-order book on a fixed clock and
       ids: O1 draft, O2 sealed then cancelled, O3 running then cancelled, O4 first dispatched with
       no approval (APPROVAL_REQUIRED, one dispatch_refused event) then dispatched, O5 and O6 launch
       raises a marker error (LAUNCH_OUTCOME_UNKNOWN) then resolve finds a handle (running) or
       nothing (failed, LAUNCH_NOT_FOUND); store reopened before every operation; listings repo-a 3,
       repo-b 2, repo-c 1 and by status draft 1, cancelled 2, running 2, failed 1; ends with
       assert_clean — tests/journeys/test_book.py::test_six_order_book (FR-001, FR-002)
-- [ ] T061 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] launch and lookup marker strings are absent from audit output, every event field and
+- [ ] T061 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] launch and lookup marker strings are absent from audit output, every event field and
       the raw database text after O5 and O6 —
       tests/journeys/test_book.py::test_runner_marker_never_stored (FR-012)
-- [ ] T062 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect d (spec FR-010)] unknown status filter is INVALID_FILTER, a repo
+- [ ] T062 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect d (spec FR-010)] unknown status filter is INVALID_FILTER, a repo
       with no orders lists empty, and a refused dispatch on a draft leaves order and request byte-
       identical — tests/journeys/test_book.py::test_refusals_inside_the_book (FR-001)
-- [ ] T063 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect f (spec FR-010)] opening the store never appends an event: total
+- [ ] T063 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect f (spec FR-010)] opening the store never appends an event: total
       event count identical before and after every reopen of the book —
       tests/journeys/test_book.py::test_reopen_never_appends_an_event (FR-009)
-- [ ] T064 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
+- [ ] T064 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
       book also passes with the real clock and the real id source —
       tests/journeys/test_book.py::test_book_with_real_clock_and_ids (FR-011)
-- [ ] T065 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] two
+- [ ] T065 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] two
       runs of the book on two empty stores in one session give the same statuses and event-type
       sequences — tests/journeys/test_book.py::test_two_runs_give_same_sequences (FR-011, SC-005)
-- [ ] T066 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
+- [ ] T066 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
       store directory 0700, database file 0600, -wal and -shm 0600, journal mode wal, files in the
       store directory are a subset of factory.db, -wal and -shm —
       tests/journeys/test_file_inspection.py::test_modes_journal_and_file_set (FR-006)
-- [ ] T067 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect g (spec FR-010)] a connection the store itself opened reports
+- [ ] T067 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect g (spec FR-010)] a connection the store itself opened reports
       synchronous FULL, foreign keys on and the configured busy timeout —
       tests/journeys/test_file_inspection.py::test_store_connection_settings (FR-006a)
 
@@ -309,62 +300,40 @@ Depends on PR 1 only. Owns FR-003 and the lookup half of FR-012.
 
 ### Crash and recover journeys
 
-- [ ] T084 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect a (spec FR-010)] dispatch killed before the commit: sealed, no
+- [ ] T084 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed before the commit: sealed, no
       approval, 0 launches; survivor dispatches, 1 launch, running —
       tests/journeys/test_crash_recover.py::test_dispatch_killed_before_commit (FR-003, SC-002)
-- [ ] T085 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect a (spec FR-010)] dispatch killed after the commit and before the
+- [ ] T085 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed after the commit and before the
       runner call: launching with one dispatched event, 0 launches —
       tests/journeys/test_crash_recover.py::test_dispatch_killed_after_commit (FR-003, SC-002)
-- [ ] T086 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect a (spec FR-010)] dispatch killed after the runner call and before
+- [ ] T086 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect a (spec FR-010)] dispatch killed after the runner call and before
       the handle is stored (exit_after_launch): launching, one dispatched event, 1 launch —
       tests/journeys/test_crash_recover.py::test_dispatch_killed_after_runner_call (FR-003, SC-002)
-- [ ] T087 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] seal killed before the commit: draft, no sealed event; survivor seals then dispatches
+- [ ] T087 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] seal killed before the commit: draft, no sealed event; survivor seals then dispatches
       — tests/journeys/test_crash_recover.py::test_seal_killed_before_commit (FR-003)
-- [ ] T088 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] seal killed after the commit: sealed with one sealed event; survivor dispatches —
+- [ ] T088 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] seal killed after the commit: sealed with one sealed event; survivor dispatches —
       tests/journeys/test_crash_recover.py::test_seal_killed_after_commit (FR-003)
-- [ ] T089 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] cancel killed before the commit: still sealed; survivor cancels —
+- [ ] T089 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] cancel killed before the commit: still sealed; survivor cancels —
       tests/journeys/test_crash_recover.py::test_cancel_killed_before_commit (FR-003)
-- [ ] T090 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] cancel killed after the commit: cancelled with one cancelled event; survivor's
+- [ ] T090 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] cancel killed after the commit: cancelled with one cancelled event; survivor's
       dispatch gets ORDER_CANCELLED —
       tests/journeys/test_crash_recover.py::test_cancel_killed_after_commit (FR-003)
-- [ ] T091 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] survivor clock at least 61 s past the marker, lookup finds a handle: running, launches
+- [ ] T091 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock at least 61 s past the marker, lookup finds a handle: running, launches
       stay at 0 or 1 — tests/journeys/test_crash_recover.py::test_resolve_found_after_kill (FR-003)
-- [ ] T092 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] survivor clock past the grace, lookup finds nothing: failed with LAUNCH_NOT_FOUND —
+- [ ] T092 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock past the grace, lookup finds nothing: failed with LAUNCH_NOT_FOUND —
       tests/journeys/test_crash_recover.py::test_resolve_not_found_after_kill (FR-003)
-- [ ] T093 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] survivor clock past the grace, lookup raises a marker error: launching with a
+- [ ] T093 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock past the grace, lookup raises a marker error: launching with a
       resolution_inconclusive event, and a later resolve finishes it; marker absent from audit
       output, events and raw database text —
       tests/journeys/test_crash_recover.py::test_resolve_lookup_error_after_kill (FR-003, FR-012)
-- [ ] T094 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] survivor clock 5 s past the marker: launching, one resolution_inconclusive event and 0
+- [ ] T094 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] survivor clock 5 s past the marker: launching, one resolution_inconclusive event and 0
       lookups — tests/journeys/test_crash_recover.py::test_resolve_within_grace_is_inconclusive
       (FR-003)
-- [ ] T095 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
+- [ ] T095 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
       resolve on an order that is not launching is refused with INVALID_TRANSITION and writes
       nothing — tests/journeys/test_crash_recover.py::test_resolve_refused_when_not_launching
       (FR-003)
-- [ ] T096 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] after every kill row, -wal and -shm are 0600 and reopening appended no event; each row
+- [ ] T096 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] after every kill row, -wal and -shm are 0600 and reopening appended no event; each row
       ends with assert_clean —
       tests/journeys/test_crash_recover.py::test_modes_and_event_count_after_each_kill (FR-009,
       FR-002, FR-006)
@@ -404,30 +373,24 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 
 ### Swarm and lock journeys
 
-- [ ] T107 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect c (spec FR-010)] 4 processes each dispatch all 20 sealed orders:
+- [ ] T107 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect c (spec FR-010)] 4 processes each dispatch all 20 sealed orders:
       each order has one dispatched event and one launch (20 of 20) and every other dispatch got
       ALREADY_DISPATCHED; ends with assert_clean —
       tests/journeys/test_swarm_dispatch.py::test_dispatch_swarm_one_launch_each (FR-004, SC-002)
-- [ ] T108 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit
-      pairs)] mixed swarm of 10 rounds over 4 processes with 3 cancels before dispatch and 3 cancel-
+- [ ] T108 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: the audit self-tests plant each violation its final assert_clean checks (T-audit pairs)] mixed swarm of 10 rounds over 4 processes with 3 cancels before dispatch and 3 cancel-
       versus-dispatch races, each race ending in cancel-first, cancel-while-launching
       (INVALID_TRANSITION) or cancel-after-running; launches per order at most 1; resolve outcomes
       limited to INVALID_TRANSITION or resolution_inconclusive with 0 lookups —
       tests/journeys/test_swarm_mixed.py::test_mixed_swarm_and_races (FR-005, SC-002)
-- [ ] T109 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
+- [ ] T109 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] the
       observer, with the parent holding one store connection open, takes at least 1 snapshot and
       never sees a status differing from the last event's to-status —
       tests/journeys/test_swarm_mixed.py::test_observer_sees_consistent_snapshots (FR-005)
-- [ ] T110 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
+- [ ] T110 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble]
       writer core built before the holder signals; holder keeps the lock 3 s, writer with a 1 s wait
       is refused STORE_BUSY from the write call and the event count is unchanged —
       tests/journeys/test_busy_and_lock.py::test_store_busy_refuses_and_writes_nothing (FR-008a)
-- [ ] T111 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] a
+- [ ] T111 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; no planted defect of FR-010 trips it, an accepted gap recorded in the task list preamble] a
       writer killed with Process.kill after its ready file while another holds the lock: its change
       is absent or complete, survivors (waiting longer than the hold) finish and the audit is clean
       — tests/journeys/test_busy_and_lock.py::test_kill_while_locked (FR-008a)
@@ -470,22 +433,17 @@ Depends on PR 1 only. Owns FR-008, 008b and defect e.
 
 ### Tamper, unsafe paths and late handle
 
-- [ ] T122 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own
-      red proof] outsider drops requests_sealed_no_update and edits one request field: dispatch is
+- [ ] T122 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider drops requests_sealed_no_update and edits one request field: dispatch is
       refused HASH_MISMATCH and the audit reports no violation —
       tests/journeys/test_tamper_journey.py::test_edited_request_is_refused (FR-008)
-- [ ] T123 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own
-      red proof] outsider inserts a dispatched event with the next free seq and no approval row: the
+- [ ] T123 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] outsider inserts a dispatched event with the next free seq and no approval row: the
       audit reports exactly (id, approval_match), (id, unapproved_dispatches) and (id, replay) —
       tests/journeys/test_tamper_journey.py::test_planted_dispatch_event_is_reported (FR-008)
-- [ ] T124 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own
-      red proof] a symlinked store path is refused UNSAFE_STORE_PATH and nothing is written —
+- [ ] T124 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a symlinked store path is refused UNSAFE_STORE_PATH and nothing is written —
       tests/journeys/test_tamper_journey.py::test_symlinked_store_path_refused (FR-008)
-- [ ] T125 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own
-      red proof] a group-readable database file is refused UNSAFE_STORE_PATH and nothing is written
+- [ ] T125 [SKIP-TDD: journey that plants the violation itself, so its expected result is its own red proof] a group-readable database file is refused UNSAFE_STORE_PATH and nothing is written
       — tests/journeys/test_tamper_journey.py::test_group_readable_db_refused (FR-008)
-- [ ] T126 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design;
-      red proof: planted defect e (spec FR-010)] launch hook commits running with H1 through the
+- [ ] T126 [SKIP-TDD: journey over behaviour 001/002 already built; passes on first run by design; red proof: planted defect e (spec FR-010)] launch hook commits running with H1 through the
       store, the launch returns H2: one late_handle event keeping H1 in extra, order running with
       H2, clock advanced between commits; ends with assert_clean —
       tests/journeys/test_late_handle.py::test_late_handle_keeps_earlier_handle (FR-008b)
@@ -516,8 +474,7 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
       SC-005)
 - [ ] T132 [GREEN] Implement: tree snapshot ignores __pycache__, .venv and .pytest_cache and detects
       an added, changed or removed file — tests/support/tree.py (FR-011, SC-005) (pairs: T131)
-- [ ] T133 [SKIP-TDD: red proof: tests/unit/test_tree_snapshot.py plants added, changed and removed
-      files; passes on first run by design] a child run of the journeys (SF_NESTED=1, -p
+- [ ] T133 [SKIP-TDD: red proof: tests/unit/test_tree_snapshot.py plants added, changed and removed files; passes on first run by design] a child run of the journeys (SF_NESTED=1, -p
       no:cacheprovider, --basetemp under the outer tmp_path) leaves the repository tree unchanged —
       tests/journeys/test_tree_unchanged.py::test_journeys_leave_tree_unchanged (FR-011, SC-005)
 
