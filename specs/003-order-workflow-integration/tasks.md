@@ -341,8 +341,9 @@ Depends on PR 1 only. Owns FR-003 and the lookup half of FR-012.
 - [x] T097 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       each FR-003 row, the three lookup outcomes, the grace row, the not-launching refusal, kill
       modes and event count — tests/contract/test_journey_coverage.py (FR-014, SC-006)
-- [ ] T098 [VERIFY: check] PR 2 suite is green with no skips (SC-001)
+- [x] T098 [VERIFY: check] PR 2 suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=9cb95f2bf8d4b8753c8a4566dcbfa40526044da9 log-sha256=ea01b0afec547450a959898c23a3fd9750b75c0c8af69d044a7a598404483bbe at=2026-12-03T02:00:15Z
 
 ## PR 3: Swarms, lock and observer
 
