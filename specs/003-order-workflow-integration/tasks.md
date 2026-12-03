@@ -399,7 +399,7 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 
 ### Planted defect c
 
-- [ ] T112 [RED] Write failing test: defect c (OrderCore.dispatch calls runner.launch again on an
+- [x] T112 [RED] Write failing test: defect c (OrderCore.dispatch calls runner.launch again on an
       ALREADY_DISPATCHED refusal) turns the dispatch swarm red on launches —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[c] (FR-010, SC-003)
 - [x] T113 [GREEN] Implement: defect c (OrderCore.dispatch calls runner.launch again on an
