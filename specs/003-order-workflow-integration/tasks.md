@@ -412,8 +412,9 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 - [x] T115 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       the dispatch swarm, mixed swarm, observer, STORE_BUSY, kill-while-locked and defect c —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
-- [ ] T116 [VERIFY: check] PR 3 suite is green with no skips (SC-001)
+- [x] T116 [VERIFY: check] PR 3 suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=d5ad3cc3fceeb8777f6e428d52419db3f4f0a8a6 log-sha256=d8cfd4af11623c0ffc6f4b9d50d540c9d3f9dc96e645ccc7af44db50bbfe620a at=2026-12-03T02:17:48Z
 
 ## PR 4: Tamper, unsafe paths, late handle
 
