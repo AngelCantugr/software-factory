@@ -499,5 +499,6 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
 - [x] T138 [VERIFY: check] quickstart journeys-only command passes (SC-001)
       check: `uv run pytest tests/journeys -q`
       evidence: check exit=0 tree=89d5df928f8af36fb5c82cc11d063c3a0fbeeded log-sha256=db2d61baa5bfb3cec64b47c39188b1977062881976420afaa33a500e1aea1059 at=2026-12-03T02:36:32Z
-- [ ] T139 [VERIFY: check] full suite is green with no skips (SC-001)
+- [x] T139 [VERIFY: check] full suite is green with no skips (SC-001)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=b5911babdd68067a17eeff345c69573ea1054801 log-sha256=ba514de6668866f64960ee5b36b97827c8670d921ae42236408c214443a4f0ff at=2026-12-03T02:37:11Z
