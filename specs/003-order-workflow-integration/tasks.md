@@ -405,10 +405,11 @@ Depends on PR 1 only. Owns FR-004, 005, 008a and defect c. First timing measurem
 - [x] T113 [GREEN] Implement: defect c (OrderCore.dispatch calls runner.launch again on an
       ALREADY_DISPATCHED refusal) turns the dispatch swarm red on launches —
       tests/support/defects.py (FR-010, SC-003) (pairs: T112)
-- [ ] T114 [VERIFY: attest] first timing measurement (SC-004)
+- [x] T114 [VERIFY: attest] first timing measurement (SC-004)
       attest: Record in the PR description the wall time of `uv run pytest -q` and of `uv run pytest
         tests/journeys -q` on the 4-core environment. If the projection for the finished feature
         exceeds 120 s, stop and raise a spec amendment for Angel; never shrink the swarm sizes.
+      evidence: attest at=2026-12-03T04:27:00Z — Angel, 2026-12-02 8:26 PM Pacific, replying to the timing measurements (full suite 26.9 s, tests/journeys 13 s, projection under 120 s): "That's good. Proceed"
 - [x] T115 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       the dispatch swarm, mixed swarm, observer, STORE_BUSY, kill-while-locked and defect c —
       tests/contract/test_journey_coverage.py (FR-014, SC-006)
@@ -490,10 +491,11 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
 - [x] T135 [VERIFY: check] three timed runs complete and write timings.md (SC-004, SC-005)
       check: `task journeys:time`
       evidence: check exit=0 tree=804bfe55197fb8d93cb301b1efa6755893391fdb log-sha256=cd9b1ce1e3aacdf96dd9161781835d5a0b618bfec25409d04772a3436b5102e3 at=2026-12-03T04:22:08Z
-- [ ] T136 [VERIFY: attest] timings.md shows each of the three runs under 120 s with exit status 0
+- [x] T136 [VERIFY: attest] timings.md shows each of the three runs under 120 s with exit status 0
       and a clean tree (SC-004, SC-005)
       attest: Open specs/003-order-workflow-integration/timings.md and confirm all three rows; if
         any is over 120 s, stop and raise a spec amendment.
+      evidence: attest at=2026-12-03T04:27:00Z — Angel, 2026-12-02 8:26 PM Pacific, replying to the timings table (runs 1-3: exit 0, 39.6 s, 38.6 s, 38.3 s, tree clean): "That's good. Proceed"
 - [x] T137 [VERIFY: check] coverage map is complete and every entry collects (SC-006)
       check: `uv run pytest tests/contract/test_journey_coverage.py -q`
       evidence: check exit=0 tree=3082310862c52dd747ad2728c9aac86ef1a1ef23 log-sha256=167b26d8001b918a87ef1dc64fdcd2456410d551d5fde787f84371284ef5f7cb at=2026-12-03T02:36:07Z
