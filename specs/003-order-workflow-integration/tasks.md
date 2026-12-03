@@ -496,7 +496,8 @@ Depends on PR 1 only (adds its meta test to the sensitivity harness). Owns FR-01
 - [x] T137 [VERIFY: check] coverage map is complete and every entry collects (SC-006)
       check: `uv run pytest tests/contract/test_journey_coverage.py -q`
       evidence: check exit=0 tree=3082310862c52dd747ad2728c9aac86ef1a1ef23 log-sha256=167b26d8001b918a87ef1dc64fdcd2456410d551d5fde787f84371284ef5f7cb at=2026-12-03T02:36:07Z
-- [ ] T138 [VERIFY: check] quickstart journeys-only command passes (SC-001)
+- [x] T138 [VERIFY: check] quickstart journeys-only command passes (SC-001)
       check: `uv run pytest tests/journeys -q`
+      evidence: check exit=0 tree=89d5df928f8af36fb5c82cc11d063c3a0fbeeded log-sha256=db2d61baa5bfb3cec64b47c39188b1977062881976420afaa33a500e1aea1059 at=2026-12-03T02:36:32Z
 - [ ] T139 [VERIFY: check] full suite is green with no skips (SC-001)
       check: `uv run pytest -q`
