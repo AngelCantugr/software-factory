@@ -19,6 +19,19 @@ COVERAGE_MAP = {
     "sensitivity runner": "tests/unit/test_sensitivity_runner.py::test_only_exit_code_1_counts_as_caught",
     "nested deselection": "tests/unit/test_nested_deselect.py::test_nested_run_deselects_meta_tests",
     "coverage-map checker": "tests/unit/test_coverage_map_checker.py::test_flags_unmapped_and_uncollectable",
+    "book journey": "tests/journeys/test_book.py::test_six_order_book",
+    "reopen check": "tests/journeys/test_book.py::test_reopen_never_appends_an_event",
+    "runner marker": "tests/journeys/test_book.py::test_runner_marker_never_stored",
+    "edge cases": "tests/journeys/test_book.py::test_refusals_inside_the_book",
+    "real clock": "tests/journeys/test_book.py::test_book_with_real_clock_and_ids",
+    "two-run comparison": "tests/journeys/test_book.py::test_two_runs_give_same_sequences",
+    "file modes": "tests/journeys/test_file_inspection.py::test_modes_journal_and_file_set",
+    "settings check": "tests/journeys/test_file_inspection.py::test_store_connection_settings",
+    "defect a": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[a]",
+    "defect b": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[b]",
+    "defect d": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[d]",
+    "defect f": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[f]",
+    "defect g": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[g]",
 }
 
 ITEMS = tuple(COVERAGE_MAP)

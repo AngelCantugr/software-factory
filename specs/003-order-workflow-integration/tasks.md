@@ -249,32 +249,32 @@ Base layer. Depends on nothing; PRs 2 to 4 depend only on this one. Owns FR-001,
 
 ### Planted defects a, b, d, f, g
 
-- [ ] T068 [RED] Write failing test: defect a (SqliteStore.commit drops the event row) turns at
+- [x] T068 [RED] Write failing test: defect a (SqliteStore.commit drops the event row) turns at
       least one journey red, named by its check —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[a] (FR-010, SC-003)
-- [ ] T069 [GREEN] Implement: defect a (SqliteStore.commit drops the event row) turns at least one
+- [x] T069 [GREEN] Implement: defect a (SqliteStore.commit drops the event row) turns at least one
       journey red, named by its check — tests/support/defects.py (FR-010, SC-003) (pairs: T068)
-- [ ] T070 [RED] Write failing test: defect b (OrderCore._check_dispatchable skips
+- [x] T070 [RED] Write failing test: defect b (OrderCore._check_dispatchable skips
       APPROVAL_REQUIRED) turns the book journey red —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[b] (FR-010, SC-003)
-- [ ] T071 [GREEN] Implement: defect b (OrderCore._check_dispatchable skips APPROVAL_REQUIRED) turns
+- [x] T071 [GREEN] Implement: defect b (OrderCore._check_dispatchable skips APPROVAL_REQUIRED) turns
       the book journey red — tests/support/defects.py (FR-010, SC-003) (pairs: T070)
-- [ ] T072 [RED] Write failing test: defect d (OrderCore.list_orders ignores status) turns the book
+- [x] T072 [RED] Write failing test: defect d (OrderCore.list_orders ignores status) turns the book
       journey red — tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[d] (FR-010,
       SC-003)
-- [ ] T073 [GREEN] Implement: defect d (OrderCore.list_orders ignores status) turns the book journey
+- [x] T073 [GREEN] Implement: defect d (OrderCore.list_orders ignores status) turns the book journey
       red — tests/support/defects.py (FR-010, SC-003) (pairs: T072)
-- [ ] T074 [RED] Write failing test: defect f (SqliteStore._ensure_ready appends an event on open)
+- [x] T074 [RED] Write failing test: defect f (SqliteStore._ensure_ready appends an event on open)
       turns the reopen check red —
       tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[f] (FR-010, SC-003)
-- [ ] T075 [GREEN] Implement: defect f (SqliteStore._ensure_ready appends an event on open) turns
+- [x] T075 [GREEN] Implement: defect f (SqliteStore._ensure_ready appends an event on open) turns
       the reopen check red — tests/support/defects.py (FR-010, SC-003) (pairs: T074)
-- [ ] T076 [RED] Write failing test: defect g (SqliteStore._connect sets synchronous NORMAL) turns
+- [x] T076 [RED] Write failing test: defect g (SqliteStore._connect sets synchronous NORMAL) turns
       the settings check red — tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[g]
       (FR-010, SC-003)
-- [ ] T077 [GREEN] Implement: defect g (SqliteStore._connect sets synchronous NORMAL) turns the
+- [x] T077 [GREEN] Implement: defect g (SqliteStore._connect sets synchronous NORMAL) turns the
       settings check red — tests/support/defects.py (FR-010, SC-003) (pairs: T076)
-- [ ] T078 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
+- [x] T078 [SKIP-TDD: coverage-map data, no behaviour] add this layer's entries to the coverage map:
       the book journey, reopen check, runner marker, edge cases, real clock, two-run comparison,
       file modes, settings check and defects a, b, d, f, g — tests/contract/test_journey_coverage.py
       (FR-014, SC-006)
