@@ -46,6 +46,12 @@ COVERAGE_MAP = {
     "launch grace": "tests/journeys/test_crash_recover.py::test_resolve_within_grace_is_inconclusive",
     "not-launching refusal": "tests/journeys/test_crash_recover.py::test_resolve_refused_when_not_launching",
     "kill modes and event count": "tests/journeys/test_crash_recover.py::test_modes_and_event_count_after_each_kill",
+    "dispatch swarm": "tests/journeys/test_swarm_dispatch.py::test_dispatch_swarm_one_launch_each",
+    "mixed swarm and races": "tests/journeys/test_swarm_mixed.py::test_mixed_swarm_and_races",
+    "observer": "tests/journeys/test_swarm_mixed.py::test_observer_sees_consistent_snapshots",
+    "STORE_BUSY": "tests/journeys/test_busy_and_lock.py::test_store_busy_refuses_and_writes_nothing",
+    "kill while locked": "tests/journeys/test_busy_and_lock.py::test_kill_while_locked",
+    "defect c": "tests/journeys/test_defect_sensitivity.py::test_defect_is_caught[c]",
 }
 
 ITEMS = (
