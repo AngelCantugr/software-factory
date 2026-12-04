@@ -165,8 +165,9 @@
 - [x] T074 [VERIFY: check] Three timed runs each pass with 0 skipped and add under 30 s (SC-004)
       check: `task runner:time`
       evidence: check exit=0 tree=7531227de2e93d07dbbdcab8ae65f624fa6b0c6d log-sha256=1fa6fed0626dc643a042b3ba8dc06314a2e557155926f31a6e64cbe1abc44a88 at=2026-12-04T08:03:14Z
-- [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004) (amended: A-010)
+- [x] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004) (amended: A-010)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=462d33fa9d7c9195b6d5fb9d409f8b41f274208e log-sha256=01725f45a3b39f6eea38103e35affabdf4ed74527aa62bae537cb6b98f2d4da7 at=2026-12-04T08:04:38Z
 
 ---
 
