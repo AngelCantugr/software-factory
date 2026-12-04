@@ -430,7 +430,7 @@
     "T073": {
       "depends_on_packages": [],
       "expected_files": [
-        "specs/004-claude-local-runner/timings.md"
+        "Taskfile.yml"
       ]
     },
     "T074": {

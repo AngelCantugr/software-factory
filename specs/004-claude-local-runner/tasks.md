@@ -161,7 +161,7 @@
 
 ### Timings
 
-- [ ] T073 [SKIP-TDD: Taskfile wiring only; the timing logic is exercised by T074] Add `runner:time` (three timed full-suite runs, as 003's `journeys:time`) writing `specs/004-claude-local-runner/timings.md` — `Taskfile.yml`
+- [x] T073 [SKIP-TDD: Taskfile wiring only; the timing logic is exercised by T074] Add `runner:time` (three timed full-suite runs, as 003's `journeys:time`) writing `specs/004-claude-local-runner/timings.md` — `Taskfile.yml`
 - [ ] T074 [VERIFY: check] Three timed runs each pass with 0 skipped and add under 30 s (SC-004)
       check: `task runner:time`
 - [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004) (amended: A-010)
