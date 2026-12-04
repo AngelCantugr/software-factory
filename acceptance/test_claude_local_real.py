@@ -26,6 +26,7 @@ from pathlib import Path
 
 from acceptance.teardown import teardown
 from software_factory.core import OrderCore
+from software_factory.errors import FactoryError, ReasonCode
 from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
 from software_factory.sqlite_store import SqliteStore
 
@@ -237,12 +238,14 @@ def test_real_claude_local_launch(tmp_path):
     suffix = secrets.token_hex(8)
     order_id = f"ord_{suffix}"
     texts: list[str] = []
+    next_ids = [suffix]
 
     def build_core():
         runner = ClaudeLocalRunner(root=runner_root, claude=claude, env=env)
-        core = OrderCore(store_root, {RUNNER_ID: runner}, ids=lambda: suffix)
+        core = OrderCore(store_root, {RUNNER_ID: runner}, ids=lambda: next_ids.pop(0))
         return runner, core
 
+    order_ids = [order_id]
     try:
         runner, core = build_core()
         created = core.create_order("model", _fields(repo, sha, order_id, model))
@@ -294,6 +297,56 @@ def test_real_claude_local_launch(tmp_path):
             "lookup must not start a second session"
         )
 
+        # Interrupted persistence: a second order whose launch really starts a session, but the
+        # process "dies" before core stores the handle. A fresh core must settle it through
+        # OrderCore.resolve, store the recovered handle and leave exactly one session.
+        suffix2 = secrets.token_hex(8)
+        order_id2 = f"ord_{suffix2}"
+        order_ids.append(order_id2)
+        next_ids.append(suffix2)
+        runner3, core3 = build_core()
+        created2 = core3.create_order("model", _fields(repo, sha, order_id2, model))
+        assert created2 == order_id2
+        hash2 = core3.seal_order("operator", order_id2)
+        real_launch3 = runner3.launch
+
+        def crashing_launch(oid, description):
+            real_launch3(
+                oid, description
+            )  # the session starts; the handle is never stored
+            raise RuntimeError("process died before the handle was stored")
+
+        runner3.launch = crashing_launch
+        try:
+            core3.dispatch("operator", order_id2, {"request_hash": hash2})
+        except FactoryError as exc:
+            assert exc.code == ReasonCode.LAUNCH_OUTCOME_UNKNOWN, exc.code
+        else:
+            raise AssertionError(
+                "an interrupted launch must raise LAUNCH_OUTCOME_UNKNOWN"
+            )
+        with SqliteStore(store_root) as store:
+            assert store.read_order(order_id2)["status"] == "launching", (
+                "the interrupted order must be left launching"
+            )
+        name2 = f"factory/{order_id2}"
+        listed2 = _listed(claude, repo, name2)
+        assert len(listed2) == 1, (
+            f"the interrupted launch must have one session, saw {listed2}"
+        )
+        _, core4 = build_core()
+        settled = core4.resolve("operator", order_id2)
+        assert settled == "running", (
+            f"resolve must settle the order running, got {settled!r}"
+        )
+        with SqliteStore(store_root) as store:
+            assert (
+                store.read_order(order_id2)["response"]["handle"] == listed2[0]["id"]
+            ), "core recovery must store the recovered handle"
+        assert len(_listed(claude, repo, name2)) == 1, (
+            "recovery must not start a second session"
+        )
+
         # The canary (in the brief) must not reach what the runner could leak into.
         export = io.StringIO()
         with SqliteStore(store_root) as store:
@@ -314,6 +367,7 @@ def test_real_claude_local_launch(tmp_path):
 
         session = _wait_done(claude, repo, name)
         tokens = _tokens(_transcript(session))
+        tokens += _tokens(_transcript(_wait_done(claude, repo, name2)))
         Path(result_path).write_text(
             json.dumps(
                 {
@@ -324,11 +378,12 @@ def test_real_claude_local_launch(tmp_path):
             )
         )
     finally:
-        teardown(claude=claude, order_ids=[order_id], root=runner_root, repo=repo)
+        teardown(claude=claude, order_ids=order_ids, root=runner_root, repo=repo)
 
-    assert _listed(claude, repo, f"factory/{order_id}") == [], (
-        "0 sessions must remain after teardown"
-    )
+    for oid in order_ids:
+        assert _listed(claude, repo, f"factory/{oid}") == [], (
+            "0 sessions must remain after teardown"
+        )
     assert _git(repo, "status", "--porcelain") == status_before, (
         "the sealed repository's status must be unchanged"
     )
