@@ -193,7 +193,7 @@ if {rendezvous} and "worktree" in sys.argv and "add" in sys.argv:
     gate = {gate!r}
     os.makedirs(gate, exist_ok=True)
     open(os.path.join(gate, str(os.getpid())), "w").close()
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 0.25
     while len(os.listdir(gate)) < {rendezvous} and time.monotonic() < deadline:
         time.sleep(0.005)
 os.execv({git!r}, [{git!r}] + sys.argv[1:])
@@ -203,7 +203,7 @@ os.execv({git!r}, [{git!r}] + sys.argv[1:])
 def make_git_logger(tmp_path: Path, rendezvous: int = 0) -> tuple[Path, Path]:
     """A `git` stand-in that records its argv then runs the real git; return (executable, log).
 
-    With `rendezvous=N`, each `git worktree add` waits (at most 2 s) until N such calls have arrived,
+    With `rendezvous=N`, each `git worktree add` waits (at most 0.25 s) until N such calls have arrived,
     so N concurrent launches really do reach git at the same moment.
     """
     import shutil
