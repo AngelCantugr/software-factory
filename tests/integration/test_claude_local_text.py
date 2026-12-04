@@ -166,3 +166,113 @@ def test_launch_failures_never_carry_runner_text(tmp_path):
             f"{case}: the canary must occur 0 times in the runner root and the temporary tree, "
             "file names and contents (FR-009, SC-002; no order store is opened at launch)"
         )
+
+
+# `claude` stand-in for lookup: every call runs the shared stub (sharing the launched sessions through
+# `log`) in `mode`; a listing additionally carries the canary on stderr and inside its stdout, so the
+# text the runner reads back is the canary-bearing text FR-009 says must never leave the runner.
+_LISTING_CLAUDE = """#!{python}
+import json, subprocess, sys
+env = {{"PATH": {path!r}, "HOME": {home!r}, "USER": "tester",
+       "STUB_MODE": {mode!r}, "STUB_LOG": {log!r}}}
+done = subprocess.run([{python!r}, {stub!r}] + sys.argv[1:], env=env, capture_output=True, text=True)
+out = done.stdout
+if sys.argv[1:2] == ["agents"]:
+    print({canary!r}, file=sys.stderr)
+    if {mode!r} == "badjson":
+        out = {canary!r} + "\\n" + out
+    else:
+        out = json.dumps([{{**e, "note": {canary!r}}} for e in json.loads(out)])
+sys.stdout.write(out)
+sys.stderr.write(done.stderr)
+sys.exit(done.returncode)
+"""
+
+
+def _lookup_claude(base, log, mode):
+    path = base / "lookup-bin" / "claude"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        _LISTING_CLAUDE.format(
+            python=sys.executable,
+            path=os.environ["PATH"],
+            home=str(base),
+            mode=mode,
+            log=str(log),
+            stub=str(STUB),
+            canary=CANARY,
+        )
+    )
+    path.chmod(0o755)
+    return path
+
+
+def test_lookup_failures_never_carry_runner_text(tmp_path):
+    """FR-009, SC-002: 0 canary occurrences in a lookup failure's exception, chain and leftovers.
+
+    No order store is opened by `lookup` (it only reads the runner root and the CLI listing), so the
+    store directory and its export are not involved; the on-disk check covers the runner root and the
+    whole per-case temporary tree, file names and contents alike (stand-ins in `bin/` and
+    `lookup-bin/` excluded, as they must hold the canary to print it).
+    """
+    import json
+
+    from software_factory.runners.claude_local import ClaudeLocalRunner
+
+    for case, mode in (("invalid_listing", "badjson"), ("two_sessions", "dup")):
+        base = tmp_path / case
+        base.mkdir()
+        repo, sha = make_repo(base)
+        env = {"PATH": os.environ["PATH"], "HOME": str(base), "USER": "tester"}
+        wrapper, log, _ = make_wrapper(base)
+        make_runner(base, wrapper, env).launch(ORDER_ID, launch_description(repo, sha))
+        assert len(json.loads((base / "stub.log.sessions").read_text())) == 1
+        runner = ClaudeLocalRunner(
+            root=base / "runner-root",
+            claude=str(_lookup_claude(base, log, mode)),
+            env=env,
+            sleep=lambda _seconds: None,
+        )
+
+        try:
+            handle, exc = runner.lookup(ORDER_ID), None
+        except Exception as raised:  # noqa: BLE001 - the test inspects what was raised
+            handle, exc = None, raised
+
+        assert exc is not None and isinstance(exc, RunnerError), (
+            f"{case}: lookup must fail with RunnerError, returned {handle!r} (FR-009)"
+        )
+        text = _exception_text(exc)
+        assert text.count(CANARY) == 0, (
+            f"{case}: the canary in the listing must occur 0 times in the exception message, args, "
+            f"cause, context and traceback (FR-009, SC-002); found {text.count(CANARY)}"
+        )
+        assert exc.args == (), (
+            f"{case}: the failure must be a bare exception carrying no runner text (FR-009)"
+        )
+
+        leaked = [
+            p
+            for p in _walk_files(base)
+            if CANARY.encode() in p[0] or CANARY.encode() in p[1]
+        ]
+        assert leaked == [], (
+            f"{case}: the canary must occur 0 times in the runner root and the temporary tree, file "
+            "names and contents (FR-009, SC-002; lookup opens no order store)"
+        )
+
+
+def _walk_files(base):
+    """(name, content) of every entry under `base` except the stand-in executable directories."""
+    found = []
+    for dirpath, dirnames, filenames in os.walk(base):
+        if dirpath == str(base):
+            dirnames[:] = [d for d in dirnames if d not in ("bin", "lookup-bin")]
+        for name in dirnames + filenames:
+            path = os.path.join(dirpath, name)
+            content = b""
+            if name in filenames and os.path.isfile(path) and not os.path.islink(path):
+                with open(path, "rb") as handle:
+                    content = handle.read()
+            found.append((name.encode(), content))
+    return found
