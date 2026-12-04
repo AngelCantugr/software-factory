@@ -1,6 +1,6 @@
 # S4 findings: what the local Claude Code CLI exposes
 
-Status: **partial**. Rows marked `[verified: help]` come from `claude --help` and the subcommands'
+Status: **round 1 of the live spike done** (Angel's Mac, macOS, 2026-12-03); round 2 pending (see the end of this file). Rows marked `[verified: help]` come from `claude --help` and the subcommands'
 `--help` on CLI 2.1.336 (Linux cloud container, 2026-12-04). Rows marked `[verified: run]` come from a
 command that was actually run. Everything else is `[unverified]` until task T001 runs the live spike
 on Angel's machine. Per spec User Story 1 scenario 3 and SC-006, no `[unverified]` row may be relied
@@ -48,3 +48,41 @@ CLI under test: `claude --version` printed `2.1.336 (Claude Code)` `[verified: r
 
 Where a session's spend is reported (`--output-format json` result? `claude agents --json`? the
 transcript?): [unverified]. FR-014 and SC-005 need it; T001 answers it.
+
+
+## Round 1 results (live, CLI 2.1.336 on macOS arm64, login method `claude.ai`)
+
+Spike script: `s4-spike.sh` (project files). Every row below is `[verified: run]`.
+
+| # | Observation | Consequence for the plan |
+|---|---|---|
+| 1 | `claude -p --output-format json` reports spend in `total_cost_usd` and per-model `modelUsage[...].costUSD`; `terminal_reason: budget_exhausted`, `subtype: error_max_budget_usd`, `is_error: true`, `errors: ["Reached maximum budget ($0.05)"]` | Spend source for print mode is known. |
+| 2 | A single trivial turn cost **$0.1227** (about 42k cache tokens of fixed context), so a $0.05 cap stopped the call at the first turn. The cap is checked after a call, so it can be overshot by one turn. | Caps below roughly $0.15 are useless; the acceptance default of 100 cents is above one turn but not by much. The ceiling check is advisory, not a hard stop. |
+| 3 | `--model haiku` produced `modelUsage` for `claude-sonnet-5-5` | The alias did not give haiku. Round 2 checks a full model id; the runner must verify the sealed model is what ran (spec US2 scenario 3). |
+| 4 | A `-p` run with `--session-id` and `-n` did **not** appear in `claude agents --json --all`; only interactive sessions are listed | Print mode has no verifiable post-start lookup source: **print mode is disallowed** (R1 rule). |
+| 5 | `claude --bg` in a fresh git repo fails: `Workspace not trusted. Run claude in <dir> once and accept the trust prompt, then retry.` (exit not recorded) | **New blocker.** Every order's worktree is a new directory. See "Trust" below. |
+| 6 | `claude agents --json --all` entry keys: `pid, cwd, kind, startedAt, sessionId, name, status` | Listing parser keys confirmed. |
+| 7 | `--setting-sources ""` together with `--strict-mcp-config` ran and answered `ok` | The flags are accepted. That they exclude user hooks, allow rules and the settings `env` block is **not yet shown**. |
+| 8 | `-- <brief starting with --permission-mode=bypassPermissions ...>` was accepted as the prompt (the run reached the budget error, not an option error) | `--` works as the separator in `-p`; its effect on `--bg` and on the permission mode is not yet shown. |
+| 9 | `claude stop <id>` and `claude rm <id>` on an id that was never started: `No session matching ...` | Their behaviour on a real session is not yet shown. |
+| 10 | `claude auth status` reports `authMethod: claude.ai` (OAuth), not an API key | `ANTHROPIC_API_KEY` stays out of the allowlist; the login is stored by the OS (macOS Keychain). Whether a stripped environment still logs in is not yet shown. |
+
+### Trust (blocker from row 5)
+
+`--bg` refuses to start in a directory the operator has not trusted. The runner cannot answer the
+prompt, and writing the trust flag into the operator's `~/.claude.json` is a change to their state
+that the factory should not make silently. Candidate resolutions, to be checked in round 2:
+
+1. Angel trusts the factory root (`~/.software-factory/runners`) once, by running `claude` there and
+   accepting; if trust is inherited by child directories, every order's worktree is covered. The
+   runner checks for the trust failure and refuses with the `workspace_not_trusted` stage word.
+2. Worktrees of an already-trusted repository are trusted (Angel's own `.claude/worktrees/*` sessions
+   suggest it); then the factory root could live inside the trusted repo. Rejected for 004: it puts
+   factory state in the repository.
+3. Pre-write the trust flag: rejected unless 1 fails.
+
+### Still `[unverified]` after round 1 (round 2 script)
+
+`--bg` prompt unattended; `--bg` and the cap; same-id twice; retention in `--all`; stop and rm on a
+real session; whether `rm` touches a runner-made worktree; trust inheritance; haiku alias; env-allowlist
+login on macOS; settings exclusion effect.
