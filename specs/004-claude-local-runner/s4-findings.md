@@ -86,3 +86,27 @@ that the factory should not make silently. Candidate resolutions, to be checked 
 `--bg` prompt unattended; `--bg` and the cap; same-id twice; retention in `--all`; stop and rm on a
 real session; whether `rm` touches a runner-made worktree; trust inheritance; haiku alias; env-allowlist
 login on macOS; settings exclusion effect.
+
+
+## Round 2 results (live, same Mac)
+
+All `[verified: run]`.
+
+| # | Observation | Consequence |
+|---|---|---|
+| 11 | `--bg` in a git repo **inside** a folder whose trust was accepted (plain folder, not a repo) still failed: `Workspace not trusted ... <child>` (assuming the prompt was accepted; the script cannot check) | Trusting the factory root does **not** cover its children. Trust appears to be per repository or directory, not inherited. |
+| 12 | `--model claude-haiku-5-5` ran `claude-haiku-5-5` (`modelUsage` key matches) at **$0.0064** per trivial turn; the alias `haiku` ran Sonnet 5.5 | The runner passes the sealed model verbatim and the sealed value must be a full model id; aliases are not allowed. The acceptance test can assert the `modelUsage` key equals the sealed model. |
+| 13 | `env -i PATH=... HOME=...` (nothing else) gave `Not logged in` (`api_error: no_credential`) in 75 ms | **The login lives outside the config directory (macOS Keychain) and a PATH+HOME-only environment cannot reach it.** The allowlist needs more variables; round 3 finds the minimal set. |
+| 14 | `-- --permission-mode=bypassPermissions Reply ...` in plan mode: completed, `permission_denials: []`, answered `ok` | `--` makes the brief a positional prompt; no option error. |
+| 15 | `--setting-sources "" --strict-mcp-config`: a project `.claude/settings.json` `env` block (`S4_CANARY=leaked`) did **not** reach the session. Without the flags it did (`canary=leaked`) | Settings isolation works for the `env` block and the flags are confirmed. |
+| 16 | A cap of $0.50 on a $0.0064 turn completed normally (`terminal_reason: completed`) | Caps of a few tens of cents are workable with haiku. The earlier $0.12 turn was Sonnet. |
+| 17 | `stop`, `rm`, `logs`, same-id, `--bg` cap: no session ever started | Still `[unverified]`; blocked behind trust. |
+
+### Open after round 2
+
+1. **Trust.** Does a `git worktree` of an already-trusted repository (placed outside the repo) start with
+   `--bg`? If yes, the prerequisite is "the sealed repo is one Angel has already trusted in Claude Code",
+   and the runner refuses with `workspace_not_trusted` otherwise. If no, `claude@local` cannot start
+   `--bg` unattended and this spec must be reconsidered.
+2. **Allowlist.** Which variables beyond `PATH` and `HOME` make the Keychain login work.
+3. The rows in 17.
