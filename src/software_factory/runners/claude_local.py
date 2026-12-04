@@ -292,6 +292,20 @@ class ClaudeLocalRunner:
         branch = self._git_out("-C", str(worktree), "symbolic-ref", "--short", "HEAD")
         if head != args.base_sha or branch != args.branch:
             raise RunnerError()
+        # The checkout must belong to the sealed repository, not another clone with the same
+        # SHA and branch name.
+        common = self._git_out(
+            "-C",
+            str(worktree),
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        )
+        sealed = self._git_out(
+            "-C", args.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"
+        )
+        if os.path.realpath(common) != os.path.realpath(sealed):
+            raise RunnerError()
 
     def _create_worktree(self, args: LaunchArgs, worktree: Path) -> None:
         self._git_run("-C", args.repo, "rev-parse", "--git-dir")

@@ -131,3 +131,30 @@ def test_relative_runner_root_is_made_absolute(tmp_path, monkeypatch):
     assert (work_dir / "relative-root" / ORDER_ID / "work").is_dir()
     assert not (tmp_path / "source-repo" / "relative-root").exists()
     assert len(start_calls(log)) == 1
+
+
+def test_checkout_from_another_clone_is_refused(tmp_path):
+    """A matching SHA and branch in a checkout of a different clone must not be reused."""
+    import subprocess
+
+    repo, sha = make_repo(tmp_path)
+    other = tmp_path / "other-clone"
+    subprocess.run(["git", "clone", "-q", repo, str(other)], check=True)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+    order_dir = tmp_path / "runner-root" / ORDER_ID
+    order_dir.mkdir(parents=True, mode=0o700)
+    git_out(
+        str(other),
+        "worktree",
+        "add",
+        "-b",
+        f"factory/{ORDER_ID}",
+        str(order_dir / "work"),
+        sha,
+    )
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert handle is None and exc is not None
+    assert start_calls(log) == [], "no session may start in another clone's checkout"
