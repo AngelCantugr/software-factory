@@ -63,7 +63,7 @@ class ClaudeLocalRunner:
             root = os.environ.get("SF_RUNNER_ROOT") or (
                 Path.home() / ".software-factory" / "runners"
             )
-        self._root = Path(root)
+        self._root = Path(os.path.abspath(root))
         self._claude = claude
         self._git = git
         self._env = build_env(os.environ if env is None else env)
@@ -87,6 +87,12 @@ class ClaudeLocalRunner:
         self._root.parent.mkdir(parents=True, exist_ok=True)
         self._ensure_private_dir(self._root)
         self._ensure_private_dir(order_dir)
+        with self._order_lock(order_id):
+            return self._launch_locked(args, order_id, order_dir, worktree)
+
+    def _launch_locked(
+        self, args: LaunchArgs, order_id: str, order_dir: Path, worktree: Path
+    ) -> str:
         listed = self._listed_ids(order_id, worktree)
         if len(listed) > 1:
             raise RunnerError()
@@ -168,23 +174,33 @@ class ClaudeLocalRunner:
         if failed:
             raise RunnerError()
 
-    @contextlib.contextmanager
-    def _repo_lock(self, repo: str) -> Iterator[None]:
-        """Hold an exclusive flock, kept under the runner root, for one repository.
+    def _repo_lock(self, repo: str) -> contextlib.AbstractContextManager[None]:
+        """Exclusive lock for one repository's worktree/branch mutations.
 
-        Concurrent worktree/branch mutations in one repository can corrupt each other
-        (git: "failed to read .git/worktrees/<name>/commondir"). The lock file is keyed by
-        the hash of realpath(repo) and never lives in the repository; a symlink at the
-        lock directory or file is refused and any failure to lock is a bare RunnerError.
+        Concurrent mutations in one repository can corrupt each other (git: "failed to read
+        .git/worktrees/<name>/commondir"). Keyed by the hash of realpath(repo).
+        """
+        return self._lock("repo", os.path.realpath(repo))
+
+    def _order_lock(self, order_id: str) -> contextlib.AbstractContextManager[None]:
+        """Exclusive lock held across one order's whole launch decision (one session per order)."""
+        return self._lock("order", order_id)
+
+    @contextlib.contextmanager
+    def _lock(self, kind: str, name: str) -> Iterator[None]:
+        """Hold an exclusive flock, kept under the runner root and never in the repository.
+
+        A symlink at the lock directory or file is refused and any failure to lock is a bare
+        RunnerError.
         """
         fd = -1
         failed = False
         try:
             locks = self._root / ".locks"
             self._ensure_private_dir(locks)
-            key = hashlib.sha256(os.fsencode(os.path.realpath(repo))).hexdigest()
+            key = hashlib.sha256(os.fsencode(name)).hexdigest()
             fd = os.open(
-                locks / f"{key}.lock",
+                locks / f"{kind}-{key}.lock",
                 os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
                 0o600,
             )
@@ -283,16 +299,50 @@ class ClaudeLocalRunner:
         if self._is_refused(worktree, must_exist=False):
             raise RunnerError()
         with self._repo_lock(args.repo):
+            branch_existed = self._branch_exists(args)
+            try:
+                self._git_run(
+                    "-C",
+                    args.repo,
+                    "worktree",
+                    "add",
+                    "-b",
+                    args.branch,
+                    str(worktree),
+                    args.base_sha,
+                )
+            except RunnerError:
+                # Remove only what this attempt may have created; the CLI never started.
+                self._discard_partial(args, worktree, branch_existed)
+                raise
+
+    def _branch_exists(self, args: LaunchArgs) -> bool:
+        try:
             self._git_run(
                 "-C",
                 args.repo,
-                "worktree",
-                "add",
-                "-b",
-                args.branch,
-                str(worktree),
-                args.base_sha,
+                "rev-parse",
+                "--verify",
+                "-q",
+                f"refs/heads/{args.branch}",
             )
+        except RunnerError:
+            return False
+        return True
+
+    def _discard_partial(
+        self, args: LaunchArgs, worktree: Path, branch_existed: bool
+    ) -> None:
+        """Best-effort cleanup after a failed ``worktree add`` (caller holds the repo lock)."""
+        steps = [
+            ("worktree", "remove", "--force", str(worktree)),
+            ("worktree", "prune"),
+        ]
+        if not branch_existed:
+            steps.append(("branch", "-D", args.branch))
+        for argv in steps:
+            with contextlib.suppress(RunnerError):
+                self._git_run("-C", args.repo, *argv)
 
     def _cli_startable(self) -> bool:
         """True if ``claude`` resolves to an executable file, so that starting it can begin."""
