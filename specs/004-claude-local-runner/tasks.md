@@ -26,8 +26,8 @@
 
 - [ ] T004 [RED] Write failing test: a timeout and a non-zero exit each raise a bare `RunnerError` with `args == ()`, no `__cause__`, no `__context__`, and no runner text anywhere in `repr(exc)` — `tests/unit/test_claude_local_proc.py::test_failure_raises_bare_runner_error` (FR-009, FR-010)
 - [ ] T005 [GREEN] Implement `RunnerError` and a minimal `run_bounded(argv, *, timeout, env, cwd=None) -> bytes` that kills the child on timeout and raises the bare error on timeout or non-zero exit (raise outside `except`) — `src/software_factory/runners/_proc.py` (pairs: T004)
-- [ ] T006 [RED] Write failing test: stdout is read through an anonymous temporary file and truncated at 64 KiB; a child printing 1 MiB returns at most 64 KiB; stderr never appears in the return — `tests/unit/test_claude_local_proc.py::test_stdout_bounded_and_stderr_discarded` (FR-009, FR-010)
-- [ ] T007 [GREEN] Add the 64 KiB bound, anonymous stdout capture and `stderr=DEVNULL` to `run_bounded` — `src/software_factory/runners/_proc.py` (pairs: T006)
+- [ ] T006 [RED] Write failing test: stdout is read through an anonymous temporary file; with the default `max_bytes` (64 KiB) a child printing 1 MiB returns at most 64 KiB, with `max_bytes=1 MiB` a 200 KiB child output comes back whole; stderr never appears in the return — `tests/unit/test_claude_local_proc.py::test_stdout_bounded_and_stderr_discarded` (FR-009, FR-010)
+- [ ] T007 [GREEN] Add a per-call `max_bytes` bound (default 64 KiB), anonymous stdout capture and `stderr=DEVNULL` to `run_bounded` — `src/software_factory/runners/_proc.py` (pairs: T006)
 - [ ] T008 [RED] Write failing test: arguments are passed verbatim with no shell, so an argument of `; echo pwned` or `$(id)` reaches the child unchanged — `tests/unit/test_claude_local_proc.py::test_args_are_not_interpreted_by_a_shell` (FR-010)
 - [ ] T009 [GREEN] Make `run_bounded` pass argv as a list with `shell=False` and an explicit `env`, so metacharacters in an argument are never interpreted — `src/software_factory/runners/_proc.py` (pairs: T008)
 
@@ -84,7 +84,7 @@
 ### Exactly one session
 
 - [ ] T035 [RED] Write failing test: `launch` returns the stub's short `id` as the handle, the stub records exactly one start, and (via one shared helper used by every launching test) the source repository's `git status --porcelain`, `git rev-parse HEAD` and tree snapshot (`tests/support/tree.py`) are unchanged and its `git branch --list` equals the prior list plus exactly `factory/<order_id>` — `tests/integration/test_claude_local_launch.py::test_launch_starts_one_session_and_returns_short_id` (FR-003, FR-004, SC-003)
-- [ ] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, 1 MiB bound) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035)
+- [ ] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, called with `max_bytes=1 MiB` so a listing above 64 KiB still parses) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035)
 - [ ] T037 [RED] Write failing test: a second `launch` for the same order returns the same handle and the stub records still one start, because a session named `factory/<order_id>` with the order's `realpath(cwd)` is already listed — `tests/integration/test_claude_local_launch.py::test_second_launch_starts_nothing` (FR-003; S4 row 23)
 - [ ] T038 [GREEN] Check the listing before starting and return the listed session's `id` — `src/software_factory/runners/claude_local.py` (pairs: T037)
 - [ ] T039 [RED] Write failing test: receipt present but no listed session raises `RunnerError` and starts nothing; two listed sessions for the order (`dup`) raises `RunnerError` — `tests/integration/test_claude_local_launch.py::test_receipt_without_session_and_duplicates_refused` (FR-003, FR-008)
