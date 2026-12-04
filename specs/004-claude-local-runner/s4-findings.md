@@ -151,9 +151,7 @@ Not run: the spend grep for a `--bg` transcript (below). Not tried: retention le
 
 | 36 | The `--bg` transcript's assistant messages carry `"usage":{"input_tokens":2,"cache_creation_input_tokens":65224,"cache_read_input_tokens":0,"output_tokens":78,...}` (haiku, one "ok" turn). No dollar field was seen in the grep | A `--bg` session's spend is readable as **tokens**, not dollars. The acceptance wrapper can record summed token counts and an estimate from a checked-in price constant; a dollar cap check is an estimate, not a measurement. |
 
-Still `[unverified]`: `--bg` cap enforcement (needs a deliberately tiny cap such as `--max-budget-usd 0.0001`),
-and whether the transcript carries any dollar figure. Both are tested in T002 and gate only the cap claim
-and the acceptance gate, not the launch path.
+| 37 | `--bg --max-budget-usd 0.0001` with a prompt asking for a 300-word explanation: the session ran to `state: done` and produced a full answer (**941 output tokens**), far past a $0.0001 cap. No `budget` message in the transcript; no dollar field (`costUSD`, `total_cost`) either | **`--bg` does not enforce `--max-budget-usd`.** The cap is advisory in this mode. FR-007 and US5 cannot claim a hard cap with `--bg`; see the decision recorded in `plan.md`. Spend is readable only as tokens (row 36). |
 
 ### Open: spend of a `--bg` session
 
