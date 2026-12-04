@@ -139,11 +139,19 @@ All `[verified: run]` unless marked.
 
 Not run: the spend grep for a `--bg` transcript (below). Not tried: retention length (needs time).
 
-### Round 4 (small, free except cents)
+## Round 4 results (live, same Mac)
 
-One short script: launch one `--bg` session, then `claude stop <short id>`, `claude rm <short id>`, list
-`--all` again and `git worktree list`; repeat the env bisect twice with `USER` alone and then `USER`
-plus `LOGNAME`; run the spend grep.
+| # | Observation | Consequence |
+|---|---|---|
+| 31 | `claude stop <short id>` printed `stopped 9c686aa8`; the listing then showed `state: done`, no `status` key | `stop` by short `id` works and is idempotent-looking; teardown uses the short id. |
+| 32 | `claude rm <short id>` printed `removed 9c686aa8`; `agents --json --all --cwd` then returned `[]` | After `rm`, `lookup` returns `None`: retention is until `rm`, not a timer (a finished session stays listed until removed). The runner never calls `rm` itself. |
+| 33 | After `rm`, `git worktree list` still listed the worktree (`factory/spike4`) | **Confirmed**: `rm` does not touch worktrees. Teardown order is stop, rm, `git worktree remove`, `git branch -D`. |
+| 34 | Env bisect twice: `PATH`+`HOME`+`USER` logged in both times (result `ok`/`Ok`, ~$0.005-0.006); adding `LOGNAME` gave `Not logged in` both times | **Deterministic**: `LOGNAME` must not be in the allowlist (row 30 is explained: the variable after `USER` breaks the login). The allowlist is `PATH`, `HOME`, `USER`; any addition needs a live check before it is added. |
+| 35 | A transcript exists for a `--bg` session at `~/.claude/projects/<cwd with / and . replaced by ->/<sessionId>.jsonl` | A possible spend source. The grep failed (`maximum repetition exceeds 255`), so whether it holds `usage` is `[unverified]`. |
+
+Still `[unverified]`: `--bg` cap enforcement (needs a deliberately tiny cap such as `--max-budget-usd 0.0001`),
+the transcript `usage` content. Both are tested in the same acceptance spike (T001b) and gate only the
+cap claim and the acceptance gate, not the launch path.
 
 ### Open: spend of a `--bg` session
 

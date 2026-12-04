@@ -106,11 +106,11 @@ Each spec FR and Edge Case gets its own [RED] task citing it, including: unsafe 
 Resolved: mode `--bg` only (print mode is not listed); handle is the CLI-assigned short `id`, lookup by
 name and cwd; `launch` checks the listing first because the CLI does not deduplicate; the sealed repo
 must already be trusted; isolation flags, `--`, `--max-budget-usd` and a full model id are accepted by
-`--bg`; finished sessions stay listed; `stop`/`rm` by the full uuid fail (short `id` only, untested);
-the CLI leaves the worktree in place, so teardown removes it; allowlist is `PATH`, `HOME`, `USER`.
-Still open for a short round 4 (`s4-findings.md`): `stop`/`rm` by short `id`, the env bisect repeated
-(row 30 is unexplained), `--bg` cap enforcement, spend source, retention length. PR 1 (stub, args,
-env allowlist) does not depend on these; PR 2 and later do.
+`--bg`; `stop` and `rm` work by short `id` (not the uuid) and `rm` leaves the worktree, so teardown is
+stop, rm, `git worktree remove`, `git branch -D`; a session stays listed until removed; the allowlist is
+exactly `PATH`, `HOME`, `USER` (`LOGNAME` breaks the login, twice). Still open, none of it blocking
+PR 2: `--bg` cap enforcement and whether the transcript carries spend (both gate only the cap claim and
+the acceptance gate, tested in T001b).
 
 ## S4 decision rules
 
