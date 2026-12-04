@@ -1,9 +1,20 @@
 """Shared fixtures. The session hook fails the run if any test was skipped."""
 
 import itertools
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
+
+# Meta tests that start nested pytest runs; a nested run (SF_NESTED set) must not run them again.
+NESTED_DESELECTED = ("test_defect_sensitivity.py", "test_tree_unchanged.py")
+
+if os.environ.get("SF_DEFECT"):
+    # Lazy and guarded: only a planted-defect run needs the hook, so a conftest copied into a
+    # bare tmp tree still imports without tests.support.
+    from tests.support import defects
+
+    defects.apply_from_env()
 
 
 class FixedClock:
@@ -61,6 +72,17 @@ class StubRunner:
 @pytest.fixture
 def stub_runner():
     return StubRunner()
+
+
+def pytest_collection_modifyitems(config, items):
+    if not os.environ.get("SF_NESTED"):
+        return
+    kept, dropped = [], []
+    for item in items:
+        (dropped if item.path.name in NESTED_DESELECTED else kept).append(item)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
 
 
 def pytest_sessionfinish(session, exitstatus):

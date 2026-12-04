@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "Matches 001 and 002: the repo is spec-kit, work lands as stacked PRs, and test-first RED/GREEN with a tasks stage suits a test-only feature whose journeys must be shown to fail on planted defects.",
+  "explored_from": null
+}

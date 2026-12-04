@@ -44,14 +44,14 @@ class HookRunner(FakeRunner):
     def __init__(self, log_path):
         super().__init__(log_path)
         self.calls = []
-        self.hook = None
+        self.mid_launch_hook = None
         self.forced_handle = None
         self.returned = None
 
     def launch(self, order_id, launch_description):
         self.calls.append((order_id, launch_description))
-        if self.hook is not None:
-            self.hook(order_id)
+        if self.mid_launch_hook is not None:
+            self.mid_launch_hook(order_id)
         handle = super().launch(order_id, launch_description)
         if self.forced_handle is not None:
             handle = self.forced_handle
@@ -139,7 +139,7 @@ def test_in_flight_marker_lifecycle(core, store, runner):
     def hook(oid):
         seen["order"] = store.read_order(oid)
 
-    runner.hook = hook
+    runner.mid_launch_hook = hook
 
     core.dispatch("operator", order_id, {"request_hash": sealed_hash})
 
@@ -220,7 +220,7 @@ def test_same_handle_already_stored_is_noop(core, store, runner):
         seen["events"] = store.read_events(oid)
         seen["order"] = store.read_order(oid)
 
-    runner.hook = hook
+    runner.mid_launch_hook = hook
 
     core.dispatch("operator", order_id, {"request_hash": sealed_hash})
 
@@ -254,7 +254,7 @@ def test_late_handle_recorded_without_transition(core, store, runner, status, st
         _race(store, oid, status, stored_response, status if status == "failed" else "launched", status)
         seen["events"] = store.read_events(oid)
 
-    runner.hook = hook
+    runner.mid_launch_hook = hook
 
     core.dispatch("operator", order_id, {"request_hash": sealed_hash})
 
@@ -304,7 +304,7 @@ def test_unknown_outcome_error_is_clean_and_covers_non_launching(core, store, ru
         _race(store, oid, "cancelled", None, "cancelled", "cancelled")
         seen["events"] = store.read_events(oid)
 
-    runner.hook = hook
+    runner.mid_launch_hook = hook
 
     with pytest.raises(FactoryError) as again:
         core.dispatch("operator", cancelled_id, {"request_hash": cancelled_hash})
