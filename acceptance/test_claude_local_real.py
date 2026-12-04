@@ -201,15 +201,15 @@ def _source_repo() -> tuple[str, str]:
     return repo, sha
 
 
-def _leaks(runner_root: Path, order_id: str) -> list[str]:
-    """Files under the runner root, outside the order's work/ checkout, that hold the canary."""
-    work = (runner_root / order_id / "work").resolve()
+def _leaks(runner_root: Path, order_ids: list[str]) -> list[str]:
+    """Files under the runner root, outside every order's work/ checkout, that hold the canary."""
+    works = [(runner_root / oid / "work").resolve() for oid in order_ids]
     found = []
     for path in runner_root.rglob("*"):
         if (
             path.is_symlink()
             or not path.is_file()
-            or path.resolve().is_relative_to(work)
+            or any(path.resolve().is_relative_to(work) for work in works)
         ):
             continue
         if CANARY.encode() in path.read_bytes():
@@ -361,7 +361,7 @@ def test_real_claude_local_launch(tmp_path):
         assert all(CANARY not in t for t in texts), (
             "the canary must not appear in exceptions"
         )
-        assert _leaks(runner_root, order_id) == [], (
+        assert _leaks(runner_root, order_ids) == [], (
             "the canary must not appear in the receipt or any runner file outside work/"
         )
 
