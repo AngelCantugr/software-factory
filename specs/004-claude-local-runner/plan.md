@@ -82,16 +82,24 @@ src/software_factory/runners/
 └── claude_local.py            # PR 2 launch + worktree + receipt; PR 3 lookup
 
 tests/
-├── fakes/claude_stub.py       # PR 1: the stand-in `claude` (modes ok/fail/hang/canary/dup/badjson)
+├── fakes/claude_stub.py       # PR 1: the stand-in `claude` (modes ok/fail/hang/canary/dup/badjson/delay); PR 4 adds stop/rm
 ├── unit/test_claude_local_args.py          # PR 1
 ├── unit/test_claude_local_proc.py          # PR 1
 ├── integration/test_claude_local_launch.py # PR 2
 ├── integration/test_claude_local_lookup.py # PR 3
-├── integration/test_claude_local_text.py   # PR 3 (canary sweep, six cases)
+├── unit/test_claude_stub.py                # PR 1
+├── integration/test_claude_local_text.py   # PR 2 launch cases, PR 3 lookup cases (canary sweep, six cases)
 ├── integration/test_claude_local_crash.py  # PR 3 (kill between launch and commit, injected clock)
-└── acceptance/test_claude_local_real.py    # PR 4 (top level, outside testpaths)
+├── unit/test_acceptance_wrapper.py         # PR 4
+├── unit/test_acceptance_teardown.py        # PR 4
+├── contract/test_acceptance_excluded.py    # PR 4
+└── contract/test_sc_coverage.py            # PR 4 (extended with 004)
 
-Taskfile.yml                   # PR 4: acceptance:claude-local (confirmation, wrapper appends the line)
+acceptance/                    # top level, outside testpaths = ["tests"]
+├── test_claude_local_real.py  # PR 4
+└── teardown.py                # PR 4
+scripts/acceptance_claude_local.py   # PR 4
+Taskfile.yml                   # PR 3: runner:time (timings.md); PR 4: acceptance:claude-local
 ```
 
 **Structure Decision**: a small `runners/` package beside the core (not inside it), one module per
