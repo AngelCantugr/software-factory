@@ -1,11 +1,15 @@
 """Claude-local runner: launch of a background Claude Code session (FR-004 to FR-007).
 
-Only the launch path lives here so far: worktree creation, ``claude --bg`` start and the
-returned handle. Receipt, idempotency and refusal behaviour arrive with later slices.
+Launch path: private worktree layout, ``claude --bg`` start, the returned handle, the
+receipt and symlink refusal. Idempotency and the remaining refusals arrive with later slices.
 """
 
+import contextlib
+import json
 import os
 import re
+import stat
+import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -61,12 +65,77 @@ class ClaudeLocalRunner:
 
     def launch(self, order_id: str, launch_description: dict) -> str:
         args = parse_launch_args(order_id, launch_description)
-        worktree = self._root / order_id / "work"
+        order_dir = self._root / order_id
+        worktree = order_dir / "work"
+        self._root.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_private_dir(self._root)
+        self._ensure_private_dir(order_dir)
+        if self._is_refused(worktree, must_exist=False):
+            raise RunnerError()
         self._create_worktree(args, worktree)
-        return self._start(args, order_id, worktree)
+        handle = self._start(args, order_id, worktree)
+        self._write_receipt(order_dir, order_id, handle, args.base_sha)
+        return handle
 
     def lookup(self, order_id: str) -> str | None:
         raise RunnerError()
+
+    @staticmethod
+    def _is_refused(path: Path, *, must_exist: bool) -> bool:
+        """True unless ``path`` is (or, when absent is allowed, is not) a real directory.
+
+        Uses lstat, so a symlink is never followed; any OSError counts as a refusal.
+        """
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            return must_exist
+        except OSError:
+            return True
+        return not stat.S_ISDIR(mode)
+
+    def _ensure_private_dir(self, path: Path) -> None:
+        """Create ``path`` with plain mkdir (or reuse a real directory) at mode 0700.
+
+        FR-011: a symlink at ``path`` makes mkdir fail with FileExistsError and the lstat
+        re-check then refuses it; nothing is created or followed through it.
+        """
+        failed = False
+        try:
+            try:
+                os.mkdir(path, 0o700)
+            except FileExistsError:
+                pass
+            if self._is_refused(path, must_exist=True):
+                failed = True
+            else:
+                os.chmod(path, 0o700)
+        except OSError:
+            failed = True
+        if failed:
+            raise RunnerError()
+
+    @staticmethod
+    def _write_receipt(
+        order_dir: Path, order_id: str, handle: str, base_sha: str
+    ) -> None:
+        """Write ``receipt.json`` (mode 0600) atomically once the handle is known."""
+        receipt = {"order_id": order_id, "handle": handle, "base_sha": base_sha}
+        failed = False
+        try:
+            fd, tmp = tempfile.mkstemp(dir=order_dir, prefix=".receipt-")
+            try:
+                with os.fdopen(fd, "w") as fh:
+                    json.dump(receipt, fh)
+                os.replace(tmp, order_dir / "receipt.json")
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                raise
+        except OSError:
+            failed = True
+        if failed:
+            raise RunnerError()
 
     def _git_run(self, *argv: str) -> None:
         run_bounded(
@@ -84,7 +153,8 @@ class ClaudeLocalRunner:
 
     def _create_worktree(self, args: LaunchArgs, worktree: Path) -> None:
         self._git_run("-C", args.repo, "cat-file", "-e", f"{args.base_sha}^{{commit}}")
-        worktree.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        if self._is_refused(worktree, must_exist=False):
+            raise RunnerError()
         self._git_run(
             "-C",
             args.repo,

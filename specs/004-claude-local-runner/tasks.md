@@ -79,10 +79,10 @@
 
 ### Worktree and receipt
 
-- [ ] T031 [RED] Write failing test: after `launch` the worktree `<root>/<order_id>/work` is a checkout at `base_sha` on `factory/<order_id>`, `<root>` and the order directory are mode 0700, and `receipt.json` is mode 0600 holding `{"order_id","handle","base_sha"}` — `tests/integration/test_claude_local_launch.py::test_worktree_and_receipt_layout` (FR-004; data-model)
-- [ ] T032 [GREEN] Implement root resolution (`SF_RUNNER_ROOT`, default `~/.software-factory/runners`), `git worktree add` with `-c core.hooksPath=/dev/null`, and the receipt write — `src/software_factory/runners/claude_local.py` (pairs: T031)
-- [ ] T033 [RED] Write failing test: a symlinked order directory, a symlinked `work` path, and a root that is a symlink are each refused with a bare `RunnerError` and nothing is created or followed — `tests/integration/test_claude_local_launch.py::test_symlinked_paths_refused` (FR-011)
-- [ ] T034 [GREEN] Refuse symlinks when creating or reusing a checkout directory — `src/software_factory/runners/claude_local.py` (pairs: T033)
+- [x] T031 [RED] Write failing test: after `launch` the worktree `<root>/<order_id>/work` is a checkout at `base_sha` on `factory/<order_id>`, `<root>` and the order directory are mode 0700, and `receipt.json` is mode 0600 holding `{"order_id","handle","base_sha"}` — `tests/integration/test_claude_local_launch.py::test_worktree_and_receipt_layout` (FR-004; data-model)
+- [x] T032 [GREEN] Implement root resolution (`SF_RUNNER_ROOT`, default `~/.software-factory/runners`), `git worktree add` with `-c core.hooksPath=/dev/null`, and the receipt write — `src/software_factory/runners/claude_local.py` (pairs: T031)
+- [x] T033 [RED] Write failing test: a symlinked order directory, a symlinked `work` path, and a root that is a symlink are each refused with a bare `RunnerError` and nothing is created or followed — `tests/integration/test_claude_local_launch.py::test_symlinked_paths_refused` (FR-011)
+- [x] T034 [GREEN] Refuse symlinks when creating or reusing a checkout directory — `src/software_factory/runners/claude_local.py` (pairs: T033)
 
 ### Exactly one session
 
