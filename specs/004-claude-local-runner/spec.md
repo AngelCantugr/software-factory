@@ -161,20 +161,20 @@ canary; it appears nowhere.
 
 ---
 
-### User Story 5 - A run is contained and capped, by what was sealed (Priority: P1)
+### User Story 5 - A run is contained, by what was sealed (Priority: P1)
 
 The session starts with a bounded environment and the limits that were sealed: only an allowlist of
-environment variables reaches it, its permission mode and spend cap are the sealed values, and its
+environment variables reaches it, its permission mode is the sealed value, and its
 working area is a directory the factory owns. A model that is told to do something else in the brief
 cannot widen any of these, because they come from the launch description, not from the brief.
 
-**Why this priority**: R6 (local runners run with Angel's full permissions), R10 (cost runaway) and
+**Why this priority**: R6 (local runners run with Angel's full permissions) and
 constitution V (environment allowlist is a MUST). It ships in the same pull request layer as User
 Story 2: no real session may start without it.
 
 **Independent Test**: Launch through the stand-in executable (FR-012) with a polluted environment and
-read back its recorded argv and environment: only allowlisted variables, the sealed mode and cap. The
-S4 findings (not a paid run) establish that the real CLI honours the mode and cap.
+read back its recorded argv and environment: only allowlisted variables and the sealed mode. The
+S4 findings (not a paid run) establish that the real CLI honours the mode.
 
 **Acceptance Scenarios**:
 
@@ -183,11 +183,11 @@ S4 findings (not a paid run) establish that the real CLI honours the mode and ca
    allowlisted variables (at least `PATH` and `HOME`, and whatever S4 records the CLI needs to stay
    logged in) and none of the three. Whether `ANTHROPIC_API_KEY` is allowlisted follows S4's finding
    on how the CLI authenticates; the plan states it and a test asserts it both ways.
-2. **Given** a launch description that sets a spend cap of C whole cents and a permission mode P,
-   **When** the session starts, **Then** it runs with cap C and mode P; a launch description with no
-   cap is refused at launch (the core records an unknown outcome and no session starts; resolve then
-   gives `failed` with `LAUNCH_NOT_FOUND`, 0 starts, no checkout), because an uncapped real run is
-   never allowed.
+2. **Given** a launch description that sets a permission mode P, **When** the session starts, **Then**
+   it runs with mode P and no spend cap is passed (S4 row 37: `--bg` does not enforce one, and orders
+   may run full development cycles); a launch description with a permission mode outside the allowed
+   set is refused at launch (the core records an unknown outcome and no session starts; resolve then
+   gives `failed` with `LAUNCH_NOT_FOUND`, 0 starts, no checkout).
 3. **Given** a launch description that names a permission mode `bypassPermissions`, **When**
    dispatch is called, **Then** it is refused at launch the same way (same end state), since bypass is
    not permitted for `claude@local` in this feature.
@@ -202,7 +202,7 @@ launch; handle stored; lookup after a simulated crash; `late_handle`; no runner 
 is run on demand by Angel, not by the default suite, because it takes minutes and costs money. It is
 a paid real dispatch performed without a prompt answered for that exact order, so it extends the
 deviation from constitution II that 001 FR-018 recorded for a fake runner; the plan MUST justify the
-extension (a model with Bash can already run `claude` directly, R5, and spend is capped) and the
+extension (a model with Bash can already run `claude` directly, R5) and the
 mitigation below.
 
 **Why this priority**: It is issue #16's "done when", and the only proof that the fake and the real
@@ -215,28 +215,27 @@ starts no session; the default `uv run pytest -q` never collects it.
 
 **Acceptance Scenarios**:
 
-1. **Given** the opt-in is set, Angel has answered the task's interactive confirmation (which shows the
-   cap), the Claude Code CLI is logged in, and a spend cap is configured, **When** the acceptance task
+1. **Given** the opt-in is set, Angel has answered the task's interactive confirmation (which names the
+   model and says the run is paid), and the Claude Code CLI is logged in, **When** the acceptance task
    runs, **Then** it drives the six steps above against the real CLI, passes, and the task wrapper
    (not the test) appends one line to `specs/004-claude-local-runner/acceptance-runs.md` with the
-   date, the CLI version, the spend recorded by the CLI, the duration, and pass or fail from the exit
+   date, the CLI version, the token usage read from the session transcript, the duration, and pass or fail from the exit
    code.
 2. **Given** the opt-in is set but no confirmation is given (no terminal, or answered no), **When** the
    task runs, **Then** no session starts, it exits non-zero, and no line is appended.
 3. **Given** the opt-in is not set, **When** `uv run pytest -q` runs, **Then** the acceptance test is
    neither collected nor skipped (no skipped test in the baseline, constitution VII) and no session
    starts.
-4. **Given** the run has finished and torn down, **When** the recorded spend exceeds the configured
-   cap, **Then** the run fails naming the cap, never silently passing. That the CLI honours the cap is
-   established by S4's findings and the stand-in's recorded argv (US5), not by a second paid run.
+4. **Given** the run has finished and torn down, **When** the token usage cannot be read from the
+   session transcript, **Then** the run fails rather than recording an empty figure.
 
 ---
 
 ### Edge Cases
 
 - Launch description missing `model`: already refused at seal with `MISSING_FIELD` (001); unchanged.
-- Launch description with an unknown key or a value of the wrong type in `args` (for example a
-  negative or non-numeric spend cap, or an unknown permission mode): sealing is unaffected (the core
+- Launch description with an unknown key or a value of the wrong type in `args` (for example an
+  unknown key or an unknown permission mode): sealing is unaffected (the core
   does not know runner args); launch refuses it as an unknown outcome and starts no session. Moving
   this validation to seal time, so Angel never approves a launch that is certain to be refused, is out
   of scope here and noted for the plan.
@@ -300,12 +299,14 @@ starts no session; the default `uv run pytest -q` never collects it.
   variables, defined in one place and listed in the plan; every other variable of the factory's own
   process MUST be absent. The factory runs no supervisor process of its own (the CLI's `--bg` owns the session);
   if the plan adds one, it MUST be launched with `-I -P` (constitution V).
-- **FR-007**: The session MUST run with the permission mode and the spend cap, an integer number of cents (the core refuses floats at seal), taken from the sealed
-  launch description's `args`. A launch description whose cap is absent, non-numeric, zero or negative,
-  or above 500 cents, MUST be refused at launch. A permission mode of `bypassPermissions`, or any value outside the set the
-  plan allows, MUST be refused at launch. Refused at launch means: no session and no checkout is
-  created, the source repository's `git branch --list` is unchanged, and the core sees an exception (its unknown-outcome path); the order then reaches `failed`
-  with `LAUNCH_NOT_FOUND` through resolve after the launch grace.
+- **FR-007**: The session MUST run with the permission mode taken from the sealed launch description's (amended: A-001)
+  `args`. A permission mode of `bypassPermissions`, or any value outside the set the plan allows, MUST be
+  refused at launch. No per-order spend cap is sealed, passed or enforced: orders may run full
+  development cycles, and cost is bounded by the context an order carries, by limits chosen per flow,
+  and by a model and effort policy, all of which are follow-up work (FR-015). Refused at launch means:
+  no session and no checkout is created, the source repository's `git branch --list` is unchanged, and
+  the core sees an exception (its unknown-outcome path); the order then reaches `failed` with
+  `LAUNCH_NOT_FOUND` through resolve after the launch grace.
 - **FR-008**: `lookup(order_id)` MUST return the handle of the session started for that order id if
   exactly one exists, `None` if none exists, and MUST raise (the core's inconclusive path) if the
   session listing cannot be read within its timeout, is not valid, or lists more than one session for
@@ -322,19 +323,21 @@ starts no session; the default `uv run pytest -q` never collects it.
 - **FR-012**: The default test suite (`uv run pytest -q`) MUST cover FR-003 to FR-011 with a stand-in
   `claude` executable (a script that records how it was invoked and its environment, and can be told to
   fail, hang or print a canary), starting no real session and spending nothing.
-- **FR-013**: The acceptance task MUST ask Angel for an interactive confirmation that shows the cap before
-  it starts any session, and MUST refuse to run without one. The acceptance test MUST then drive create, approve, seal, dispatch, lookup after a simulated
-  crash, `late_handle`, and the canary check against the real CLI on a real `factory.db`. It MUST run
-  only when an explicit opt-in is set, MUST be excluded from the default collection (not skipped), and
-  MUST fail rather than pass when the CLI is missing or not logged in under the opt-in. Teardown is part
-  of the test: it MUST stop every session it started with the stop method S4 records, assert 0 sessions
-  remain for its order ids, and remove its worktrees; a teardown failure fails the run.
+- **FR-013**: The acceptance task MUST ask Angel for an interactive confirmation that names the model and
+  states that the run is a paid real session before it starts any session, and MUST refuse to run
+  without one. The acceptance test MUST then drive create, approve, seal, dispatch, lookup after a
+  simulated crash, `late_handle`, and the canary check against the real CLI on a real `factory.db`. It
+  MUST run only when an explicit opt-in is set, MUST be excluded from the default collection (not
+  skipped), and MUST fail rather than pass when the CLI is missing or not logged in under the opt-in.
+  Teardown is part of the test: it MUST stop every session it started with the stop method S4 records,
+  assert 0 sessions remain for its order ids, and remove its worktrees; a teardown failure fails the run.
 - **FR-014**: The task wrapper, after pytest actually ran against the real CLI, MUST append one line to
-  `specs/004-claude-local-runner/acceptance-runs.md`: date, CLI version, recorded spend, duration, and
+  `specs/004-claude-local-runner/acceptance-runs.md`: date, CLI version, token usage, duration, and
   pass or fail. A declined confirmation or a missing opt-in runs no pytest and writes no line. The file is the checked-in gate for issue #16.
 - **FR-015**: Issue #16 MUST be closed by this feature's final pull request, and the follow-ups it
   cannot cover MUST each have a GitHub issue linked from that pull request: Codex, pi and Kimi
-  harness runners, the sandbox placement, cloud runners, and validating runner args at seal time.
+  harness runners, the sandbox placement, cloud runners, validating runner args at seal time, per-flow
+  turn and time limits, and a model and effort escalation policy.
 
 ### Key Entities
 
@@ -345,8 +348,8 @@ starts no session; the default `uv run pytest -q` never collects it.
   order's `response`; looked up again by order id.
 - **Order checkout**: the isolated git checkout for one order, at the sealed base SHA on
   `factory/<order-id>`, under the factory-owned directory.
-- **Launch args**: the runner-specific part of the sealed launch description: permission mode, spend
-  cap, and any further keys the plan names.
+- **Launch args**: the runner-specific part of the sealed launch description: permission mode and any
+  further keys the plan names.
 - **S4 findings**: the checked-in record of what the CLI does; the plan cites it.
 - **Acceptance run record**: one line per run of the real-runner acceptance test.
 
@@ -367,8 +370,9 @@ starts no session; the default `uv run pytest -q` never collects it.
   exactly `factory/<order-id>`, in every test that launches.
 - **SC-004**: The default suite adds the new tests, passes, has 0 skipped and 0 expected-to-fail
   tests, and adds under 30 seconds of wall-clock time on the 4-core cloud environment 003 uses as its reference.
-- **SC-005**: One on-demand acceptance run against the real CLI passes, with 0 sessions left after
-  teardown, recorded spend not above its cap, and a line appended to `acceptance-runs.md`; issue #16 is closed by the final pull request.
+- **SC-005**: One on-demand acceptance run against the real CLI passes, with 0 sessions left after (amended: A-002)
+  teardown and a line appended to `acceptance-runs.md` recording the token usage read from the session
+  transcript; issue #16 is closed by the final pull request.
 - **SC-006**: Before PR 2 begins, `s4-findings.md` exists and every S4 row the plan relies on is
   either verified or resolved by a decision rule in `plan.md`; any outcome outside those rules amends
   this spec first. (Amended 2026-12-04: the plan was written on partial findings, with the live spike
@@ -391,8 +395,9 @@ starts no session; the default `uv run pytest -q` never collects it.
   environment provides them is decided in the plan.
 - The acceptance test runs on demand on Angel's machine (spend and login are his), not in CI; a CI
   run is a later decision.
-- Spend for one acceptance run is capped at a small configured amount (the plan names the default, on
-  the order of a few US dollars), enforced by the CLI's own cap.
+- No spend cap is applied to any order: S4 row 37 shows `--bg` ignores `--max-budget-usd`, and orders
+  are meant to do real work. The acceptance run uses a small model and a tiny brief, and its token
+  usage is recorded, not limited.
 - A branch push or pull request is not part of launching: the session may commit on its checkout's
   branch, and anything beyond that is Delivery.
 - Out of scope: polling, status, cancel, timeout enforcement and result collection (Observation, the

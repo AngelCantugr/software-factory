@@ -1,0 +1,124 @@
+# Amendments — 
+started: 2026-12-04
+
+## Applied
+
+### A-001 · amend · FR-007
+date: 2026-12-04
+issue: S4 row 37
+impact: Tasks T010-T015, T029-T030, T049-T054 (PR 1 and 2) and T078-T092 (PR 4) cite FR-007/FR-013/SC-005; none started, all regenerable; PR 2-4 rebase.
+
+#### was
+```markdown
+- **FR-007**: The session MUST run with the permission mode and the spend cap, an integer number of cents (the core refuses floats at seal), taken from the sealed
+  launch description's `args`. A launch description whose cap is absent, non-numeric, zero or negative,
+  or above 500 cents, MUST be refused at launch. A permission mode of `bypassPermissions`, or any value outside the set the
+  plan allows, MUST be refused at launch. Refused at launch means: no session and no checkout is
+  created, the source repository's `git branch --list` is unchanged, and the core sees an exception (its unknown-outcome path); the order then reaches `failed`
+  with `LAUNCH_NOT_FOUND` through resolve after the launch grace.
+- **FR-008**: `lookup(order_id)` MUST return the handle of the session started for that order id if
+  exactly one exists, `None` if none exists, and MUST raise (the core's inconclusive path) if the
+  session listing cannot be read within its timeout, is not valid, or lists more than one session for
+  the order id. `lookup` MUST NOT start, stop, resume or modify any session or checkout.
+- **FR-009**: The runner MUST NOT copy any text produced by the CLI, git, or the operating system
+  (stdout, stderr, exit message, path, exception message) into a return value, a raised exception's
+  message or chain, a log the model can read, or any store file. Failures surface only as a bare
+  exception carrying no runner text; the core maps it to its fixed reason codes.
+- **FR-010**: Every external command the runner runs (the CLI, git) MUST have an enforced timeout, run
+  without a shell, and receive arguments as a list; a timeout is a failure under FR-009.
+- **FR-011**: The runner MUST only touch paths inside the factory-owned directory and the sealed
+  repository's git metadata; it MUST refuse an order id that is not a safe single path component, and
+  MUST NOT follow a symlink when creating or reusing a checkout directory.
+- **FR-012**: The default test suite (`uv run pytest -q`) MUST cover FR-003 to FR-011 with a stand-in
+  `claude` executable (a script that records how it was invoked and its environment, and can be told to
+  fail, hang or print a canary), starting no real session and spending nothing.
+- **FR-013**: The acceptance task MUST ask Angel for an interactive confirmation that shows the cap before
+  it starts any session, and MUST refuse to run without one. The acceptance test MUST then drive create, approve, seal, dispatch, lookup after a simulated
+  crash, `late_handle`, and the canary check against the real CLI on a real `factory.db`. It MUST run
+  only when an explicit opt-in is set, MUST be excluded from the default collection (not skipped), and
+  MUST fail rather than pass when the CLI is missing or not logged in under the opt-in. Teardown is part
+  of the test: it MUST stop every session it started with the stop method S4 records, assert 0 sessions
+  remain for its order ids, and remove its worktrees; a teardown failure fails the run.
+- **FR-014**: The task wrapper, after pytest actually ran against the real CLI, MUST append one line to
+  `specs/004-claude-local-runner/acceptance-runs.md`: date, CLI version, recorded spend, duration, and
+  pass or fail. A declined confirmation or a missing opt-in runs no pytest and writes no line. The file is the checked-in gate for issue #16.
+- **FR-015**: Issue #16 MUST be closed by this feature's final pull request, and the follow-ups it
+  cannot cover MUST each have a GitHub issue linked from that pull request: Codex, pi and Kimi
+  harness runners, the sandbox placement, cloud runners, and validating runner args at seal time.
+```
+
+#### now
+```markdown
+- **FR-007**: The session MUST run with the permission mode taken from the sealed launch description's
+  `args`. A permission mode of `bypassPermissions`, or any value outside the set the plan allows, MUST be
+  refused at launch. No per-order spend cap is sealed, passed or enforced: orders may run full
+  development cycles, and cost is bounded by the context an order carries, by limits chosen per flow,
+  and by a model and effort policy, all of which are follow-up work (FR-015). Refused at launch means:
+  no session and no checkout is created, the source repository's `git branch --list` is unchanged, and
+  the core sees an exception (its unknown-outcome path); the order then reaches `failed` with
+  `LAUNCH_NOT_FOUND` through resolve after the launch grace.
+- **FR-008**: `lookup(order_id)` MUST return the handle of the session started for that order id if
+  exactly one exists, `None` if none exists, and MUST raise (the core's inconclusive path) if the
+  session listing cannot be read within its timeout, is not valid, or lists more than one session for
+  the order id. `lookup` MUST NOT start, stop, resume or modify any session or checkout.
+- **FR-009**: The runner MUST NOT copy any text produced by the CLI, git, or the operating system
+  (stdout, stderr, exit message, path, exception message) into a return value, a raised exception's
+  message or chain, a log the model can read, or any store file. Failures surface only as a bare
+  exception carrying no runner text; the core maps it to its fixed reason codes.
+- **FR-010**: Every external command the runner runs (the CLI, git) MUST have an enforced timeout, run
+  without a shell, and receive arguments as a list; a timeout is a failure under FR-009.
+- **FR-011**: The runner MUST only touch paths inside the factory-owned directory and the sealed
+  repository's git metadata; it MUST refuse an order id that is not a safe single path component, and
+  MUST NOT follow a symlink when creating or reusing a checkout directory.
+- **FR-012**: The default test suite (`uv run pytest -q`) MUST cover FR-003 to FR-011 with a stand-in
+  `claude` executable (a script that records how it was invoked and its environment, and can be told to
+  fail, hang or print a canary), starting no real session and spending nothing.
+- **FR-013**: The acceptance task MUST ask Angel for an interactive confirmation that names the model and
+  states that the run is a paid real session before it starts any session, and MUST refuse to run
+  without one. The acceptance test MUST then drive create, approve, seal, dispatch, lookup after a
+  simulated crash, `late_handle`, and the canary check against the real CLI on a real `factory.db`. It
+  MUST run only when an explicit opt-in is set, MUST be excluded from the default collection (not
+  skipped), and MUST fail rather than pass when the CLI is missing or not logged in under the opt-in.
+  Teardown is part of the test: it MUST stop every session it started with the stop method S4 records,
+  assert 0 sessions remain for its order ids, and remove its worktrees; a teardown failure fails the run.
+- **FR-014**: The task wrapper, after pytest actually ran against the real CLI, MUST append one line to
+  `specs/004-claude-local-runner/acceptance-runs.md`: date, CLI version, token usage, duration, and
+  pass or fail. A declined confirmation or a missing opt-in runs no pytest and writes no line. The file is the checked-in gate for issue #16.
+- **FR-015**: Issue #16 MUST be closed by this feature's final pull request, and the follow-ups it
+  cannot cover MUST each have a GitHub issue linked from that pull request: Codex, pi and Kimi
+  harness runners, the sandbox placement, cloud runners, validating runner args at seal time, per-flow
+  turn and time limits, and a model and effort escalation policy.
+```
+
+#### why
+S4 row 37 (2026-12-03 spike): --bg ignored a $0.0001 --max-budget-usd and finished a 941-token answer, so a sealed cap cannot be enforced in the only mode that is listable. Angel ruled that orders must do real work, including full development cycles, and that cost is bounded by context, per-flow turn limits and model/effort policy, not a strict per-order spend cap.
+
+### A-002 · amend · SC-005
+date: 2026-12-04
+issue: S4 row 37
+impact: Tasks T010-T015, T029-T030, T049-T054 (PR 1 and 2) and T078-T092 (PR 4) cite FR-007/FR-013/SC-005; none started, all regenerable; PR 2-4 rebase.
+
+#### was
+```markdown
+- **SC-005**: One on-demand acceptance run against the real CLI passes, with 0 sessions left after
+  teardown, recorded spend not above its cap, and a line appended to `acceptance-runs.md`; issue #16 is closed by the final pull request.
+- **SC-006**: Before PR 2 begins, `s4-findings.md` exists and every S4 row the plan relies on is
+  either verified or resolved by a decision rule in `plan.md`; any outcome outside those rules amends
+  this spec first. (Amended 2026-12-04: the plan was written on partial findings, with the live spike
+  gated before PR 2.)
+```
+
+#### now
+```markdown
+- **SC-005**: One on-demand acceptance run against the real CLI passes, with 0 sessions left after
+  teardown and a line appended to `acceptance-runs.md` recording the token usage read from the session
+  transcript; issue #16 is closed by the final pull request.
+- **SC-006**: Before PR 2 begins, `s4-findings.md` exists and every S4 row the plan relies on is
+  either verified or resolved by a decision rule in `plan.md`; any outcome outside those rules amends
+  this spec first. (Amended 2026-12-04: the plan was written on partial findings, with the live spike
+  gated before PR 2.)
+```
+
+#### why
+S4 row 37 (2026-12-03 spike): --bg ignored a $0.0001 --max-budget-usd and finished a 941-token answer, so a sealed cap cannot be enforced in the only mode that is listable. Angel ruled that orders must do real work, including full development cycles, and that cost is bounded by context, per-flow turn limits and model/effort policy, not a strict per-order spend cap.
+

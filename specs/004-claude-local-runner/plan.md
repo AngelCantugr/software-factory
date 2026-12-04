@@ -9,8 +9,8 @@
 Add the first real runner behind the unchanged `Runner` interface: `ClaudeLocalRunner`, registered as
 `claude@local`. `launch` validates the sealed launch args, creates a git worktree on
 `factory/<order-id>` at the sealed base SHA under a factory-owned 0700 root, writes a receipt, and
-starts one Claude Code session with a deterministic session id, an environment allowlist and a spend
-cap. `lookup` finds that session by id in the CLI's own listing and never starts anything. Runner text
+starts one Claude Code session with an environment allowlist and the sealed permission mode, no spend
+cap. `lookup` finds that session by name and worktree in the CLI's own listing and never starts anything. Runner text
 never leaves the module: one argument-less exception class, bounded subprocesses with stderr discarded.
 The default suite proves all of it against a stand-in `claude` executable; one opt-in, confirmation-gated
 acceptance test proves the real CLI and closes issue #16. The live S4 spike is the first task, and its
@@ -46,8 +46,8 @@ no runner text anywhere (FR-009); no core change.
 
 | Principle | Status | How the plan meets it |
 |---|---|---|
-| I. Sealed order is what runs | Pass, with a recorded duplicate | Brief, repo, base SHA, branch, model, mode and cap all arrive in the hashed `launch_description`; the runner reads nothing else (R7). `brief`, `repo` and `base_sha` also exist as top-level sealed fields, so two hashed copies can differ; the order builder fills both from one value and a seal-time equality check is a follow-up (R4b). Operator settings are excluded (R4a). |
-| II. Human approves every dispatch | **Deviation, justified** | The core is unchanged and still requires its approval. The paid acceptance run extends 001 FR-018's recorded deviation; justification and mitigation (typed confirmation showing the cap) in research R9. See Complexity Tracking. |
+| I. Sealed order is what runs | Pass, with a recorded duplicate | Brief, repo, base SHA, branch, model and mode all arrive in the hashed `launch_description`; the runner reads nothing else (R7). `brief`, `repo` and `base_sha` also exist as top-level sealed fields, so two hashed copies can differ; the order builder fills both from one value and a seal-time equality check is a follow-up (R4b). Operator settings are excluded (R4a). |
+| II. Human approves every dispatch | **Deviation, justified** | The core is unchanged and still requires its approval. The paid acceptance run extends 001 FR-018's recorded deviation; justification and mitigation (typed confirmation naming the model) in research R9. See Complexity Tracking. |
 | III. Done decided by the core | Not touched | A finished session is not "delivered"; evaluation is out of scope. |
 | IV. Ports and adapters | Pass | A second adapter behind the existing port; no new port, no core branch on runner kind. |
 | V. Runner output untrusted | Pass | stderr discarded, stdout parsed only for a UUID and a bounded JSON listing, one text-free exception (R6); env allowlist (R5); worktree under a 0700 root, no symlink following; any supervisor would use `-I -P` (none planned). |
@@ -107,7 +107,7 @@ concern, so adding `claude@sbx` later reuses `claude_local_args` and `_proc` wit
 
 ## Outcome tests (for `tasks`)
 
-Each spec FR and Edge Case gets its own [RED] task citing it, including: unsafe `order_id`, symlinked checkout path, wrong branch, non-absolute or non-git `repo`, bad `base_sha`, unknown key or non-object `args`, each cap and mode refusal ending with 0 starts and an unchanged branch list, allowlist both ways, `model` beating an environment `ANTHROPIC_MODEL`, two orders concurrently, lookup for an unknown order, lookup after reboot, lookup never mutating (tree snapshot), listing error, hang and bad JSON as three inconclusive cases, and a test that default collection does not include `acceptance/`.
+Each spec FR and Edge Case gets its own [RED] task citing it, including: unsafe `order_id`, symlinked checkout path, wrong branch, non-absolute or non-git `repo`, bad `base_sha`, unknown key or non-object `args`, each mode refusal ending with 0 starts and an unchanged branch list, allowlist both ways, `model` beating an environment `ANTHROPIC_MODEL`, two orders concurrently, lookup for an unknown order, lookup after reboot, lookup never mutating (tree snapshot), listing error, hang and bad JSON as three inconclusive cases, and a test that default collection does not include `acceptance/`.
 
 ## S4 outcome (rounds 1-3, 2026-12-04)
 
@@ -116,19 +116,17 @@ name and cwd; `launch` checks the listing first because the CLI does not dedupli
 must already be trusted; isolation flags, `--`, `--max-budget-usd` and a full model id are accepted by
 `--bg`; `stop` and `rm` work by short `id` (not the uuid) and `rm` leaves the worktree, so teardown is
 stop, rm, `git worktree remove`, `git branch -D`; a session stays listed until removed; the allowlist is
-exactly `PATH`, `HOME`, `USER` (`LOGNAME` breaks the login, twice). Still open: `--bg` cap
-enforcement (the CLI help says `--max-budget-usd` works only with `--print`; row 29 never exercised it).
-**This blocks the merge of PR 2**, not its code: PR 2 is built against the stand-in, and nothing in the
-repository registers `claude@local` for real use, but no layer that can start a paid session merges
-until T002 shows what `--bg` does with a tiny cap. If it is not enforced, the spec is amended first
-(FR-007 and US5 say the cap is a soft limit checked after the fact, or `--bg` is dropped for a detached
-`-p` run, R1) and `launch` refuses what the amended spec does not guarantee.
+exactly `PATH`, `HOME`, `USER` (`LOGNAME` breaks the login, twice). `--bg` does not enforce `--max-budget-usd` (row 37), and by Angel's ruling (2026-12-03) orders carry no
+spend cap: the flag is not passed and `max_budget_cents` is not a launch arg. Cost is bounded by context,
+per-flow turn and time limits, and a model and effort policy, which are follow-up issues (FR-015). A
+`--bg` session's spend is readable only as token usage in its transcript (row 36); the acceptance run
+records it and does not compare it to a limit. Nothing is still open that blocks PR 2.
 
 ## S4 decision rules
 
 | S4 row | If verified | Fallback (spec amended) |
 |---|---|---|
-| cap applies to `--bg` | mode `bg` | mode `print` only if S4 names a verifiable post-start lookup source; else `--bg` only and the spec is amended (R1) |
+| cap applies to `--bg` | (not applicable) | resolved by row 37: `--bg` only, no cap (R1) |
 | `--session-id` honoured by `--bg` | handle = deterministic id | handle = printed id, lookup by `name` (R2) |
 | login is OAuth in the config dir | key stays out of the allowlist | add `ANTHROPIC_API_KEY` to the constant (R5) |
 | settings isolation flags exclude user/project/local settings and MCP | pass them, assert in argv (R4a) | refuse to launch, amend the spec |
@@ -136,7 +134,7 @@ until T002 shows what `--bg` does with a tiny cap. If it is not enforced, the sp
 | same session id started twice | refused or reuses: relaunch with the same id is safe | `launch` never relaunches a receipt without a listed session: `RunnerError()` |
 | a `-p` session is listed in `agents` | print mode allowed | print mode disallowed (R1) |
 | `agents --all` keeps finished and stopped sessions | `lookup` None means never launched | amend the spec (reboot edge case) |
-| where spend is reported | acceptance records it | acceptance fails closed, no pass recorded |
+| where spend is reported | acceptance records token usage | acceptance fails closed when usage cannot be read |
 | each allowed permission mode runs without a terminal | keep it | drop it from the allowed set |
 | `claude rm` removes a worktree the runner made | not used for worktrees | `git worktree remove` only |
 
@@ -149,11 +147,11 @@ PRs depend on the one below. Each layer is green and mergeable on its own (AGENT
 | PR | Branch | Contents | Spec |
 |---|---|---|---|
 | 1 | `004-claude-local-runner-1-spike-args` | T001 live spike (human-gated, paid, SKIP-TDD, blocks every PR 2+ task; PR 2 and 3 tasks are generated after it returns) -> `s4-findings.md`; stub `delay` mode; `claude_stub.py`; `_proc.py`; `claude_local_args.py` with validation and env allowlist; unit tests | FR-001, 006, 007 (validation), 009, 010, 012 (stub) |
-| 2 | `004-claude-local-runner-2-launch` | worktree + receipt + launch, the `agents --json` listing parser with its `badjson` and `dup` stub modes (needed by idempotent relaunch; `lookup` here raises `RunnerError()` until PR 3), idempotent relaunch, refusals leave no branch or checkout, env, cap, mode and isolation flags in the stub's recorded argv, source repo untouched (reusing `tests/support/tree.py`), launch-side canary cases (missing executable, non-zero exit, hang, bad SHA), `RUNNER_ID` wiring test through `OrderCore` | FR-002 to 007, 011, 012 (US2, US5) |
+| 2 | `004-claude-local-runner-2-launch` | worktree + receipt + launch, the `agents --json` listing parser with its `badjson` and `dup` stub modes (needed by idempotent relaunch; `lookup` here raises `RunnerError()` until PR 3), idempotent relaunch, refusals leave no branch or checkout, env, mode and isolation flags in the stub's recorded argv, source repo untouched (reusing `tests/support/tree.py`), launch-side canary cases (missing executable, non-zero exit, hang, bad SHA), `RUNNER_ID` wiring test through `OrderCore` | FR-002 to 007, 011, 012 (US2, US5) |
 | 3 | `004-claude-local-runner-3-lookup-text` | lookup, crash/recover (real kill, reusing `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the launch grace), `late_handle`, lookup-side canary cases, `task runner:time` and `timings.md` | FR-008, 009, 012 (US3, US4) |
 | 4 | `004-claude-local-runner-4-acceptance` | `scripts/acceptance_claude_local.py` and its tests (R8a), real-CLI acceptance test, `task acceptance:claude-local`, teardown, `acceptance-runs.md` with header, follow-up issues (SKIP-TDD), `tests/contract/test_sc_coverage.py` extended with 004. Merge waits for one real paid run, which needs Angel; `Closes #16` | FR-013 to 015 (US6) |
 
-FR-006 (allowlist) and FR-007 (cap, mode) ship in PR 2 with the first real start, as the spec requires.
+FR-006 (allowlist) and FR-007 (mode) ship in PR 2 with the first real start, as the spec requires.
 
 SC to artifact: SC-001 `test_claude_local_crash.py`; SC-002 `test_claude_local_text.py`; SC-003
 `test_claude_local_launch.py`; SC-004 `specs/004-claude-local-runner/timings.md` written by `task runner:time` (three timed suite runs, as 003's `journeys:time`); SC-005
@@ -163,7 +161,7 @@ SC to artifact: SC-001 `test_claude_local_crash.py`; SC-002 `test_claude_local_t
 
 | Risk | Handling |
 |---|---|
-| `--bg` does not honour the cap | R1 fallback to detached `-p`; decided in T001, before PR 2 |
+| An order runs without a spend limit | by ruling; context, per-flow turn and time limits and a model and effort policy are follow-up issues |
 | Listing slow to show a fresh session, so `lookup` says `None` and the order is marked `failed` for a running session | a short bounded retry in `lookup` (3 tries, 1 s, injectable sleep) and the core's launch grace; tested with the stub's `delay` mode. `lookup` filters the listing by `--cwd <root>/<order_id>/work` and reads at most 1 MiB |
 | Orphan worktrees and branches after a failed order | manual removal in the quickstart: `git -C <repo> worktree remove <root>/<id>/work`, `git -C <repo> branch -D factory/<id>`, `rm -r <root>/<id>`; automation out of scope |
 | Angel approves an order whose args are certain to be refused | known limitation; seal-time validation is a follow-up issue (FR-015) |
@@ -174,5 +172,5 @@ SC to artifact: SC-001 `test_claude_local_crash.py`; SC-002 `test_claude_local_t
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Constitution II: a paid real dispatch from an acceptance test without a gateway prompt | Issue #16 asks for proof against the real CLI; the gateway does not exist yet | A fake-only proof is what 003 already did. A CI run has no way to ask. The typed confirmation showing the cap slows a model that can allocate a pseudo-terminal but does not stop it; the cap and teardown are the real limits, and the task is a new command a model session can reach (R9). |
+| Constitution II: a paid real dispatch from an acceptance test without a gateway prompt | Issue #16 asks for proof against the real CLI; the gateway does not exist yet | A fake-only proof is what 003 already did. A CI run has no way to ask. The typed confirmation naming the model slows a model that can allocate a pseudo-terminal but does not stop it; the teardown is the real limit, and the task is a new command a model session can reach (R9). |
 | Plan written on partial S4 findings (spec SC-006 amended) | The live spike needs Angel's machine and login | Spending his quota from a cloud container, whose CLI may differ, gives less trustworthy facts. |

@@ -116,13 +116,13 @@
     },
     "T020": {
       "expected_files": [
-        "tests/unit/test_claude_local_args.py"
+        "tests/unit/test_claude_stub.py"
       ],
       "depends_on_packages": []
     },
     "T021": {
       "expected_files": [
-        "src/software_factory/runners/claude_local_args.py"
+        "tests/fakes/claude_stub.py"
       ],
       "depends_on_packages": []
     },
@@ -151,19 +151,19 @@
       "depends_on_packages": []
     },
     "T026": {
-      "expected_files": [
-        "tests/unit/test_claude_stub.py"
-      ],
+      "expected_files": [],
       "depends_on_packages": []
     },
     "T027": {
       "expected_files": [
-        "tests/fakes/claude_stub.py"
+        "tests/integration/test_claude_local_launch.py"
       ],
       "depends_on_packages": []
     },
     "T028": {
-      "expected_files": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ],
       "depends_on_packages": []
     },
     "T029": {
@@ -204,6 +204,7 @@
     },
     "T035": {
       "expected_files": [
+        "tests/support/tree.py",
         "tests/integration/test_claude_local_launch.py"
       ],
       "depends_on_packages": []
@@ -216,7 +217,6 @@
     },
     "T037": {
       "expected_files": [
-        "tests/support/tree.py",
         "tests/integration/test_claude_local_launch.py"
       ],
       "depends_on_packages": []
@@ -337,7 +337,7 @@
     },
     "T057": {
       "expected_files": [
-        "tests/integration/test_claude_local_launch.py"
+        "tests/integration/test_claude_local_text.py"
       ],
       "depends_on_packages": []
     },
@@ -349,42 +349,42 @@
     },
     "T059": {
       "expected_files": [
-        "tests/integration/test_claude_local_text.py"
-      ],
-      "depends_on_packages": []
-    },
-    "T060": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local.py"
-      ],
-      "depends_on_packages": []
-    },
-    "T061": {
-      "expected_files": [
         "tests/integration/test_claude_local_launch.py"
       ],
       "depends_on_packages": []
     },
-    "T062": {
+    "T060": {
       "expected_files": [
         "src/software_factory/runners/claude_local.py",
         "src/software_factory/runners/__init__.py"
       ],
       "depends_on_packages": []
     },
+    "T061": {
+      "expected_files": [],
+      "depends_on_packages": []
+    },
+    "T062": {
+      "expected_files": [],
+      "depends_on_packages": []
+    },
     "T063": {
-      "expected_files": [],
-      "depends_on_packages": []
-    },
-    "T064": {
-      "expected_files": [],
-      "depends_on_packages": []
-    },
-    "T065": {
       "expected_files": [
         "tests/support/procs_kill.py",
         "tests/integration/_crash_helpers.py",
         "tests/integration/test_claude_local_crash.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T064": {
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T065": {
+      "expected_files": [
+        "tests/integration/test_claude_local_lookup.py"
       ],
       "depends_on_packages": []
     },
@@ -420,7 +420,7 @@
     },
     "T071": {
       "expected_files": [
-        "tests/integration/test_claude_local_lookup.py"
+        "tests/integration/test_claude_local_text.py"
       ],
       "depends_on_packages": []
     },
@@ -432,28 +432,28 @@
     },
     "T073": {
       "expected_files": [
-        "tests/integration/test_claude_local_text.py"
-      ],
-      "depends_on_packages": []
-    },
-    "T074": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local.py"
-      ],
-      "depends_on_packages": []
-    },
-    "T075": {
-      "expected_files": [
         "specs/004-claude-local-runner/timings.md"
       ],
       "depends_on_packages": []
     },
-    "T076": {
+    "T074": {
       "expected_files": [],
       "depends_on_packages": []
     },
-    "T077": {
+    "T075": {
       "expected_files": [],
+      "depends_on_packages": []
+    },
+    "T076": {
+      "expected_files": [
+        "tests/unit/test_acceptance_wrapper.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T077": {
+      "expected_files": [
+        "scripts/acceptance_claude_local.py"
+      ],
       "depends_on_packages": []
     },
     "T078": {
@@ -470,6 +470,7 @@
     },
     "T080": {
       "expected_files": [
+        "specs/004-claude-local-runner/acceptance-runs.md",
         "tests/unit/test_acceptance_wrapper.py"
       ],
       "depends_on_packages": []
@@ -482,60 +483,55 @@
     },
     "T082": {
       "expected_files": [
-        "specs/004-claude-local-runner/acceptance-runs.md",
-        "tests/unit/test_acceptance_wrapper.py"
-      ],
-      "depends_on_packages": []
-    },
-    "T083": {
-      "expected_files": [
-        "scripts/acceptance_claude_local.py"
-      ],
-      "depends_on_packages": []
-    },
-    "T084": {
-      "expected_files": [
         "tests/unit/test_acceptance_teardown.py"
       ],
       "depends_on_packages": []
     },
-    "T085": {
+    "T083": {
       "expected_files": [
         "acceptance/teardown.py",
         "tests/fakes/claude_stub.py"
       ],
       "depends_on_packages": []
     },
-    "T086": {
+    "T084": {
       "expected_files": [
         "acceptance/test_claude_local_real.py",
         "tests/contract/test_acceptance_excluded.py"
       ],
       "depends_on_packages": []
     },
-    "T087": {
+    "T085": {
       "expected_files": [
         "acceptance/test_claude_local_real.py"
       ],
       "depends_on_packages": []
     },
-    "T088": {
+    "T086": {
       "expected_files": [
         "scripts/acceptance_claude_local.py",
         "specs/004-claude-local-runner/acceptance-runs.md"
       ],
       "depends_on_packages": []
     },
-    "T089": {
+    "T087": {
       "expected_files": [
         "tests/contract/test_sc_coverage.py"
       ],
       "depends_on_packages": []
     },
-    "T090": {
+    "T088": {
       "expected_files": [
         "tests/contract/test_sc_coverage.py"
       ],
+      "depends_on_packages": []
+    },
+    "T089": {
+      "expected_files": [],
+      "depends_on_packages": []
+    },
+    "T090": {
+      "expected_files": [],
       "depends_on_packages": []
     },
     "T091": {
@@ -543,14 +539,6 @@
       "depends_on_packages": []
     },
     "T092": {
-      "expected_files": [],
-      "depends_on_packages": []
-    },
-    "T093": {
-      "expected_files": [],
-      "depends_on_packages": []
-    },
-    "T094": {
       "expected_files": [
         "specs/004-claude-local-runner/quickstart.md"
       ],

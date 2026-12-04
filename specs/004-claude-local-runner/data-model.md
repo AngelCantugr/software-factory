@@ -13,7 +13,6 @@ No new store table, no schema change. Everything below is either a value inside 
 | `args.base_sha` | string | 40 lowercase hex, an existing commit of `repo` |
 | `args.branch` | string | MUST equal `factory/<order_id>` |
 | `args.permission_mode` | string | one of `acceptEdits`, `dontAsk`, `plan` (each confirmed by T001 to run without a terminal); never `bypassPermissions`, `auto` or `manual` |
-| `args.max_budget_cents` | integer (not a bool, never a float: the core's `check_sealed_values` refuses every float) | 1 to 500; the adapter converts to dollars for `--max-budget-usd` |
 
 Any other key, a non-object `args`, a `bool` where a number is expected: refused at launch.
 

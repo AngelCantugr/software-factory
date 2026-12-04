@@ -3,8 +3,7 @@
 > **Amended 2026-12-04 after S4 rounds 1-3 (see `s4-findings.md`).** These supersede the text below
 > where they differ:
 > - **Mode is `--bg` only.** `-p` sessions are not listed, so print mode is disallowed (R1 fallback
->   removed). The cap is passed to `--bg`; enforcement there is unverified, so spend is checked after
->   the fact and the cap is described as a soft limit.
+>   removed). No spend cap is passed: `--bg` does not enforce one (S4 row 37) and orders carry none by ruling.
 > - **Handle (R2).** `--bg` ignores `--session-id`, so the handle is the short `id` the CLI prints and
 >   the listing shows. `lookup` matches `name == "factory/<order_id>"` and `realpath(cwd)` equal to the
 >   order's worktree; one match returns its `id`, none returns `None`, more than one is inconclusive.
@@ -30,28 +29,19 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 
 ## R1. Launch mode: detached `--bg` versus detached `-p`
 
-- **Decision**: Prefer `claude --bg` (S4: it returns immediately, prints a session id, and is listed by
-  `claude agents --json`). Use `claude -p` run as a detached child only if T001 shows the spend cap does
-  not apply to `--bg` sessions (the help says `--max-budget-usd` is print-only).
-- **Rationale**: An uncapped real run is never allowed (spec FR-007). Findability is the other half of
-  the guarantee, and `agents --json` is the one listing the CLI documents.
-- **Alternatives**: always `-p` (cap guaranteed, but a `-p` session may not appear in `agents`, so lookup
-  would rest on transcript files, which are an undocumented layout); a factory-written supervisor
-  (rejected: constitution VIII, more code defending the environment than doing the job).
-- **Decision rule** (applied in T001, recorded in `s4-findings.md`): cap honoured with `--bg` -> mode
-  `bg`. Otherwise -> mode `print` is allowed **only if** S4 also names a verifiable post-start source for
-  `lookup` (the session appears in `claude agents --json --all`, or a documented transcript path exists
-  for the session id). The pre-start receipt alone is never evidence of a launch (a crash after writing
-  it and before starting the CLI would look like a success). If neither exists, `claude@local` ships
-  with `--bg` only, a capless `--bg` is refused, and the spec is amended.
-
-- **S4 rows with rules** (also in plan.md): `--bg` prompt unattended; same id started twice; whether a
-  `-p` session is listed; `agents --all` retention; where spend is reported. Spend fails closed: if it
-  cannot be read, the acceptance run fails and records no pass.
-- **Print-mode spawn**: a detached child (`start_new_session=True`, stdout and stderr to the null
-  device, no wait). The 60 s bound covers only the start handshake that the mode's lookup source
-  allows; the cap is the CLI's own. Stop method for a detached print session: `claude stop` with the
-  id if it is listed; if it is not listed, print mode is not allowed.
+- **Decision (amended 2026-12-04)**: `claude --bg` only. It returns immediately, prints a session id, and
+  is listed by `claude agents --json`. S4 row 37 shows `--bg` does not enforce `--max-budget-usd`
+  (the help says it is print-only), and Angel ruled that orders carry no per-order spend cap: they are
+  meant to do real work, including full development cycles. Cost is bounded by the context an order
+  carries, by limits chosen per flow (turns, time) and by a model and effort policy, all follow-up
+  work (spec FR-015).
+- **Rationale**: Findability is the guarantee that matters here, and `agents --json` is the one
+  listing the CLI documents; a `-p` session is not listed (S4).
+- **Alternatives**: always `-p` (enforced cap, not listed, so lookup would rest on undocumented
+  transcript files); a factory-written supervisor or watchdog (rejected: constitution VIII, more code
+  than the job).
+- **S4 rows with rules** (also in plan.md): `--bg` prompt unattended; same name started twice;
+  `agents --all` retention; where spend is reported (token usage in the transcript, row 36).
 
 ## R2. Handle and session id
 
@@ -147,8 +137,7 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 
 ## R7. Where sealed inputs live
 
-- **Decision**: `launch_description` is `{"model": str, "args": {"permission_mode": str, "max_budget_cents":
-  number, "brief": str, "repo": str, "base_sha": str, "branch": str}}`. The caller that builds the order
+- **Decision**: `launch_description` is `{"model": str, "args": {"permission_mode": str, "brief": str, "repo": str, "base_sha": str, "branch": str}}`. The caller that builds the order
   copies the sealed values into `args` (they are covered by the request hash and secret-scanned at
   seal as part of `launch_description`). The runner refuses any other shape, any unknown key, and a
   `branch` other than `factory/<order_id>`.
@@ -171,9 +160,8 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
   `task acceptance:claude-local`. Order: no `SF_ACCEPTANCE=1` -> print why, exit 0, no pytest, no line;
   opt-in but no TTY or answer other than `yes` -> exit 2, no pytest, no line; else run
   `pytest acceptance -p no:cacheprovider` with `SF_ACCEPTANCE_RESULT=<tmp json>`; the test writes
-  `{cli_version, spend_usd, seconds}` there; the wrapper appends one line (date, CLI version, spend,
-  seconds, pass or fail from the exit code) to `acceptance-runs.md`. Default cap: 100 cents
-  (`SF_ACCEPTANCE_CAP_CENTS`), shown in the prompt. Tested against the stand-in `claude` with stdin
+  `{cli_version, tokens, seconds}` there; the wrapper appends one line (date, CLI version, token usage,
+  seconds, pass or fail from the exit code) to `acceptance-runs.md`. The prompt names the model and says the run is paid; there is no cap. Tested against the stand-in `claude` with stdin
   controlled.
 - **Teardown**: `claude stop <id>`, then `claude rm <id>` (T001 confirms what `rm` does to a
   worktree the runner made; then `git worktree prune` replaces `remove`), then `git branch -D`;
@@ -185,9 +173,8 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 - **Decision**: The deviation is the same one 001 FR-018 recorded, now for a real runner. Its
   justification (R5 of the exploration): a model with Bash can already run `claude` directly, so the
   factory's gate adds nothing against a model that has Bash; what the acceptance task can still
-  guarantee is that **no run happens without Angel typing yes to a prompt that shows the cap**, which
+  guarantee is that **no run happens without Angel typing yes to a prompt that names the model and says the run is paid**, which
   a model must allocate a pseudo-terminal to answer, which slows it but does not stop it; the real
-  limits are the cap and the teardown. The task is a new command reachable from a model session and is
-  listed as such in Complexity Tracking. Spend is capped by the CLI, and the run tears
-  its sessions down.
+  limit is the teardown. The task is a new command reachable from a model session and is
+  listed as such in Complexity Tracking. The run uses a small model and a tiny brief, and tears its sessions down.
 - **Alternatives**: running it only in CI (no confirmation possible; rejected, spec Assumptions).
