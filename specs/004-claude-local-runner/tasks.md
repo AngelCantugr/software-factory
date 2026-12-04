@@ -193,9 +193,9 @@
 
 ### Wiring and gate
 
-- [ ] T086 [SKIP-TDD: Taskfile wiring and an empty result file; the logic is tested by T076-T081] Add `task acceptance:claude-local` calling `scripts/acceptance_claude_local.py` and create `specs/004-claude-local-runner/acceptance-runs.md` with its header — `Taskfile.yml`, `specs/004-claude-local-runner/acceptance-runs.md`
-- [ ] T087 [RED] Write failing test: `tests/contract/test_sc_coverage.py` holds `004/SC-001` to `004/SC-006`, each mapped to the artifact `plan.md` names, and every listed node id exists in real collection — `tests/contract/test_sc_coverage.py::test_every_004_success_criterion_has_named_tests` (004/SC-001..004/SC-006)
-- [ ] T088 [GREEN] Add the `004/SC-nnn` mapping (SC-004 to `timings.md`, SC-005 to `acceptance-runs.md`, SC-006 to `s4-findings.md`) — `tests/contract/test_sc_coverage.py` (pairs: T087)
+- [x] T086 [SKIP-TDD: Taskfile wiring and an empty result file; the logic is tested by T076-T081] Add `task acceptance:claude-local` calling `scripts/acceptance_claude_local.py` and create `specs/004-claude-local-runner/acceptance-runs.md` with its header — `Taskfile.yml`, `specs/004-claude-local-runner/acceptance-runs.md`
+- [x] T087 [RED] Write failing test: `tests/contract/test_sc_coverage.py` holds `004/SC-001` to `004/SC-006`, each mapped to the artifact `plan.md` names, and every listed node id exists in real collection — `tests/contract/test_sc_coverage.py::test_every_004_success_criterion_has_named_tests` (004/SC-001..004/SC-006)
+- [x] T088 [GREEN] Add the `004/SC-nnn` mapping (SC-004 to `timings.md`, SC-005 to `acceptance-runs.md`, SC-006 to `s4-findings.md`) — `tests/contract/test_sc_coverage.py` (pairs: T087)
 - [ ] T089 [VERIFY: check] PR 4 suite is green with 0 skipped (FR-012, SC-004) (amended: A-011)
       check: `uv run pytest -q`
 - [ ] T090 [VERIFY: attest] One real paid acceptance run passes (SC-005, FR-013, FR-014)
