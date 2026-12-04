@@ -14,7 +14,10 @@ the wrapper additionally dumps the environment it was started with.
 
 import json
 import os
+import stat
+import subprocess
 
+from software_factory.runners._proc import RunnerError
 from tests.integration._claude_local_helpers import (
     BRIEF,
     MODEL,
@@ -116,3 +119,113 @@ def test_sealed_model_beats_environment_and_env_is_allowlisted(tmp_path, monkeyp
         "the process the runner starts must receive only PATH, HOME, USER; "
         "ANTHROPIC_MODEL, ANTHROPIC_API_KEY and LOGNAME must be absent (FR-006)"
     )
+
+
+def _git(cwd, *argv):
+    env = {"PATH": os.environ["PATH"], "HOME": str(cwd)}
+    return subprocess.run(
+        ["git", *argv], cwd=cwd, env=env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _mode(path):
+    return stat.S_IMODE(os.lstat(path).st_mode)
+
+
+def test_worktree_and_receipt_layout(tmp_path):
+    """FR-004: checkout at base_sha on factory/<order_id> under a 0700 root; receipt per data-model."""
+    repo, sha = make_repo(tmp_path)
+    wrapper, _, _ = make_wrapper(tmp_path)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    runner = make_runner(tmp_path, wrapper, env)
+    old_umask = os.umask(
+        0
+    )  # a permissive umask: modes must be set explicitly, not inherited
+    try:
+        handle = runner.launch(ORDER_ID, launch_description(repo, sha))
+    finally:
+        os.umask(old_umask)
+
+    root = tmp_path / "runner-root"
+    order_dir = root / ORDER_ID
+    work = order_dir / "work"
+    assert work.is_dir() and not work.is_symlink(), (
+        "the worktree must be the directory <root>/<order_id>/work (FR-004)"
+    )
+    assert _git(work, "rev-parse", "HEAD") == sha, (
+        "the worktree must be checked out at the sealed base_sha (FR-004)"
+    )
+    assert _git(work, "symbolic-ref", "--short", "HEAD") == f"factory/{ORDER_ID}", (
+        "the worktree must have branch factory/<order_id> checked out (FR-004)"
+    )
+    assert _mode(root) == 0o700, (
+        f"the factory-owned root must be mode 0700, got {_mode(root):04o} (FR-004)"
+    )
+    assert _mode(order_dir) == 0o700, (
+        f"the order directory must be mode 0700, got {_mode(order_dir):04o} (FR-004, data-model)"
+    )
+    receipt = order_dir / "receipt.json"
+    assert receipt.is_file(), (
+        "launch must write <root>/<order_id>/receipt.json (FR-004, data-model)"
+    )
+    assert _mode(receipt) == 0o600, (
+        f"receipt.json must be mode 0600, got {_mode(receipt):04o} (data-model)"
+    )
+    assert json.loads(receipt.read_text()) == {
+        "order_id": ORDER_ID,
+        "handle": handle,
+        "base_sha": sha,
+    }, (
+        "receipt.json must hold exactly order_id, the returned handle and base_sha (data-model)"
+    )
+
+
+def _symlink_to_victim(case: str, base):
+    """Prepare a runner root where one path component is a symlink to `victim`."""
+    victim = base / "victim"
+    victim.mkdir()
+    root = base / "runner-root"
+    if case == "root":
+        root.symlink_to(victim, target_is_directory=True)
+    else:
+        root.mkdir(mode=0o700)
+        if case == "order_dir":
+            (root / ORDER_ID).symlink_to(victim, target_is_directory=True)
+        else:
+            (root / ORDER_ID).mkdir(mode=0o700)
+            (root / ORDER_ID / "work").symlink_to(victim, target_is_directory=True)
+    return victim, root
+
+
+def test_symlinked_paths_refused(tmp_path):
+    """FR-011: a symlinked root, order directory or work path is refused, never followed."""
+    for case in ("root", "order_dir", "work"):
+        base = tmp_path / case
+        base.mkdir()
+        repo, sha = make_repo(base)
+        wrapper, log, _ = make_wrapper(base)
+        env = {"PATH": os.environ["PATH"], "HOME": str(base), "USER": "tester"}
+        runner = make_runner(base, wrapper, env)
+        victim, _root = _symlink_to_victim(case, base)
+        branches_before = _git(repo, "branch", "--list")
+
+        caught = None
+        try:
+            runner.launch(ORDER_ID, launch_description(repo, sha))
+        except RunnerError as exc:
+            caught = exc
+        assert caught is not None, (
+            f"a symlinked {case} must be refused with RunnerError, but launch succeeded (FR-011)"
+        )
+        assert caught.args == () and caught.__cause__ is None, (
+            f"the refusal for a symlinked {case} must be a bare RunnerError (FR-011, FR-009)"
+        )
+        assert list(victim.iterdir()) == [], (
+            f"nothing may be created through the symlinked {case}: {list(victim.iterdir())} (FR-011)"
+        )
+        assert start_calls(log) == [], (
+            f"no session may be started for a symlinked {case} (FR-011)"
+        )
+        assert _git(repo, "branch", "--list") == branches_before, (
+            f"the source repository must gain no branch for a symlinked {case} (FR-011)"
+        )
