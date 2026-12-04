@@ -177,14 +177,14 @@
 
 ### Wrapper
 
-- [ ] T076 [RED] Write failing test: without `SF_ACCEPTANCE=1` the wrapper prints why, exits 0, runs no pytest and appends no line — `tests/unit/test_acceptance_wrapper.py::test_no_opt_in_runs_nothing` (FR-013, FR-014)
-- [ ] T077 [GREEN] Implement the opt-in check — `scripts/acceptance_claude_local.py` (pairs: T076)
-- [ ] T078 [RED] Write failing test: with opt-in but no TTY, or an answer other than `yes`, the wrapper exits 2, runs no pytest, appends no line, and the prompt shown names the model and says the run is paid — `tests/unit/test_acceptance_wrapper.py::test_confirmation_required_and_shows_the_cap` (FR-013)
-- [ ] T079 [GREEN] Implement the typed `yes` confirmation naming the model — `scripts/acceptance_claude_local.py` (pairs: T078)
-- [ ] T080 [RED] Write failing test: after `yes`, the wrapper runs pytest on `acceptance/`, appends exactly one line (date, CLI version, token usage, duration, `pass` or `fail`) to `specs/004-claude-local-runner/acceptance-runs.md`, exits with pytest's code, and a missing or logged-out CLI exits 1 with a `fail` line — `tests/unit/test_acceptance_wrapper.py::test_run_appends_one_line_and_propagates_exit` (FR-014)
-- [ ] T081 [GREEN] Implement the run, token usage read from the transcript (row 36), failing closed when unreadable, line append and exit codes — `scripts/acceptance_claude_local.py` (pairs: T080)
-- [ ] T082 [RED] Write failing test (against the stub, which gains `stop` and `rm` verbs addressed by short `id`): teardown stops then removes every session it started, runs `git worktree remove` and `git branch -D`, asserts 0 sessions remain for its order ids, and a failing `stop` makes the teardown raise — `tests/unit/test_acceptance_teardown.py::test_teardown_stops_removes_and_asserts_zero_remain` (FR-013; S4 rows 31-33)
-- [ ] T083 [GREEN] Add the `stop` and `rm` verbs to the stand-in and implement the teardown helper — `acceptance/teardown.py`, `tests/fakes/claude_stub.py` (pairs: T082)
+- [x] T076 [RED] Write failing test: without `SF_ACCEPTANCE=1` the wrapper prints why, exits 0, runs no pytest and appends no line — `tests/unit/test_acceptance_wrapper.py::test_no_opt_in_runs_nothing` (FR-013, FR-014)
+- [x] T077 [GREEN] Implement the opt-in check — `scripts/acceptance_claude_local.py` (pairs: T076)
+- [x] T078 [RED] Write failing test: with opt-in but no TTY, or an answer other than `yes`, the wrapper exits 2, runs no pytest, appends no line, and the prompt shown names the model and says the run is paid — `tests/unit/test_acceptance_wrapper.py::test_confirmation_required_and_shows_the_cap` (FR-013)
+- [x] T079 [GREEN] Implement the typed `yes` confirmation naming the model — `scripts/acceptance_claude_local.py` (pairs: T078)
+- [x] T080 [RED] Write failing test: after `yes`, the wrapper runs pytest on `acceptance/`, appends exactly one line (date, CLI version, token usage, duration, `pass` or `fail`) to `specs/004-claude-local-runner/acceptance-runs.md`, exits with pytest's code, and a missing or logged-out CLI exits 1 with a `fail` line — `tests/unit/test_acceptance_wrapper.py::test_run_appends_one_line_and_propagates_exit` (FR-014)
+- [x] T081 [GREEN] Implement the run, token usage read from the transcript (row 36), failing closed when unreadable, line append and exit codes — `scripts/acceptance_claude_local.py` (pairs: T080)
+- [x] T082 [RED] Write failing test (against the stub, which gains `stop` and `rm` verbs addressed by short `id`): teardown stops then removes every session it started, runs `git worktree remove` and `git branch -D`, asserts 0 sessions remain for its order ids, and a failing `stop` makes the teardown raise — `tests/unit/test_acceptance_teardown.py::test_teardown_stops_removes_and_asserts_zero_remain` (FR-013; S4 rows 31-33)
+- [x] T083 [GREEN] Add the `stop` and `rm` verbs to the stand-in and implement the teardown helper — `acceptance/teardown.py`, `tests/fakes/claude_stub.py` (pairs: T082)
 
 ### Real-CLI test
 
