@@ -149,9 +149,11 @@ Not run: the spend grep for a `--bg` transcript (below). Not tried: retention le
 | 34 | Env bisect twice: `PATH`+`HOME`+`USER` logged in both times (result `ok`/`Ok`, ~$0.005-0.006); adding `LOGNAME` gave `Not logged in` both times | **Deterministic**: `LOGNAME` must not be in the allowlist (row 30 is explained: the variable after `USER` breaks the login). The allowlist is `PATH`, `HOME`, `USER`; any addition needs a live check before it is added. |
 | 35 | A transcript exists for a `--bg` session at `~/.claude/projects/<cwd with / and . replaced by ->/<sessionId>.jsonl` | A possible spend source. The grep failed (`maximum repetition exceeds 255`), so whether it holds `usage` is `[unverified]`. |
 
+| 36 | The `--bg` transcript's assistant messages carry `"usage":{"input_tokens":2,"cache_creation_input_tokens":65224,"cache_read_input_tokens":0,"output_tokens":78,...}` (haiku, one "ok" turn). No dollar field was seen in the grep | A `--bg` session's spend is readable as **tokens**, not dollars. The acceptance wrapper can record summed token counts and an estimate from a checked-in price constant; a dollar cap check is an estimate, not a measurement. |
+
 Still `[unverified]`: `--bg` cap enforcement (needs a deliberately tiny cap such as `--max-budget-usd 0.0001`),
-the transcript `usage` content. Both are tested in the same acceptance spike (T001b) and gate only the
-cap claim and the acceptance gate, not the launch path.
+and whether the transcript carries any dollar figure. Both are tested in T002 and gate only the cap claim
+and the acceptance gate, not the launch path.
 
 ### Open: spend of a `--bg` session
 

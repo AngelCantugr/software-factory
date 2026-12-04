@@ -27,8 +27,8 @@ touch nothing. A non-zero exit from `claude --bg` is an uncertain outcome (check
 relaunch is refused or reuses the session.
 
 Calls made, in order: `claude agents --json --all` (idempotency check), `git cat-file`, `git worktree
-add` (hooks disabled), receipt write, `claude --bg ...` (or detached `claude -p ...` per R1). Each
-bounded (R6); piped stdout is read up to 64 KiB.
+add` (hooks disabled), `claude --bg ...`, then the receipt write (the handle is known only after the
+CLI prints it). Each bounded (R6); piped stdout is read up to 64 KiB.
 
 ## `lookup(order_id) -> handle | None`
 

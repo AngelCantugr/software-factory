@@ -10,14 +10,15 @@
 >   order's worktree; one match returns its `id`, none returns `None`, more than one is inconclusive.
 >   The deterministic uuid5 is dropped.
 > - **Idempotency (R3).** The CLI starts a second session for a repeated name, so `launch` first lists
->   and refuses (`RunnerError`) if a session for the order already exists; the receipt records the
->   handle after a successful start.
+>   and, for exactly one session matching the order's name and cwd, returns its `id` and starts nothing
+>   (FR-003); more than one match is `RunnerError`. The receipt records the handle after a successful
+>   start.
 > - **Trust (new).** The sealed repo must already be trusted in Claude Code; a worktree of it inherits
 >   that. The runner never writes trust. Trusting a parent folder does not help.
 > - **Model.** The sealed `model` must be a full model id; aliases (`haiku`) can resolve to a different
 >   model and are refused at launch.
-> - **Environment (R5).** `PATH`+`HOME` alone cannot reach the macOS login; the allowlist is extended
->   with the variables round 3 identifies (`USER`, `LOGNAME`, `SHELL`, `TMPDIR` are the candidates).
+> - **Environment (R5).** `PATH`+`HOME` alone cannot reach the macOS login; the allowlist is
+>   `PATH`, `HOME`, `USER` (rounds 3-4: `USER` alone logs in; adding `LOGNAME` breaks it, twice).
 > - **Spend.** `-p --output-format json` reports `total_cost_usd`, but a `-p` call does not measure the
 >   `--bg` sessions under test. The acceptance gate (FR-014, SC-005) therefore needs a spend source
 >   attributable to the background session itself; S4 has not found one (candidate: the session
