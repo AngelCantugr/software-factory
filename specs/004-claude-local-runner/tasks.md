@@ -124,8 +124,9 @@
 - [x] T061 [VERIFY: check] The core and the `Runner` protocol are unchanged by this feature (FR-002)
       check: `git diff --exit-code origin/main -- src/software_factory/core.py src/software_factory/runner.py`
       evidence: check exit=0 tree=6dd82830cc04b9a676a798752d2d8f08813cf921 log-sha256=96a8eb1b916ec6b0c88d65c1d4de216f4b4bd743b903a89de6e83509f863c63c at=2026-12-04T07:28:36Z
-- [ ] T062 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-012, SC-004) (amended: A-009)
+- [x] T062 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-012, SC-004) (amended: A-009)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=eafed5f5921f43fab6a226752d3f1a08c68575b5 log-sha256=d5ae3091f4998a41313eabfe160f308268ced7aa4e0750ae6a29730676b30867 at=2026-12-04T07:35:56Z
 
 ---
 
