@@ -15,7 +15,21 @@
       "Edit(tests/**)",
       "Bash(uv run pytest:*)",
       "Bash(python3 /root/.claude/plugins/synced/*/spec-kit-dev*/scripts/*:*)",
-      "Bash(git -C /home/user/software-factory:*)"
+      "Bash(git -C /home/user/software-factory:*)",
+      "Bash(git add -- *)",
+      "Bash(git commit -F *)",
+      "Bash(gh stack submit *)",
+      "Bash(gh stack init *)",
+      "Bash(gh stack checkout *)",
+      "Bash(git fetch origin)",
+      "Bash(gh stack view *)",
+      "Bash(gh pr view *)",
+      "Bash(gh api repos/{owner}/{repo} --jq .squash_merge_commit_message)",
+      "Bash(python3 \"/root/.claude/plugins/synced/2ff1ee63-4fd4-41ff-9053-69dbccb3acf8_01031f82-ece4-423d-9dbf-94b75790550c/spec-kit-dev~g2/scripts/implement_ledger.py\" *)",
+      "Bash(python3 \"/root/.claude/plugins/synced/2ff1ee63-4fd4-41ff-9053-69dbccb3acf8_01031f82-ece4-423d-9dbf-94b75790550c/spec-kit-dev~g2/scripts/conventional.py\" *)",
+      "Bash(python3 \"/root/.claude/plugins/synced/2ff1ee63-4fd4-41ff-9053-69dbccb3acf8_01031f82-ece4-423d-9dbf-94b75790550c/spec-kit-dev~g2/scripts/preflight_check.py\" *)",
+      "Bash(python3 \"/root/.claude/plugins/synced/2ff1ee63-4fd4-41ff-9053-69dbccb3acf8_01031f82-ece4-423d-9dbf-94b75790550c/spec-kit-dev~g2/scripts/pair_package.py\" *)",
+      "Bash(python3 \"/root/.claude/plugins/synced/2ff1ee63-4fd4-41ff-9053-69dbccb3acf8_01031f82-ece4-423d-9dbf-94b75790550c/spec-kit-dev~g2/scripts/run_check.py\" *)"
     ]
   },
   "enabledPlugins": {
