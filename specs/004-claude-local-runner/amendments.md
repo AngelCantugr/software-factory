@@ -292,3 +292,20 @@ issue: implement audit --strict
 #### why
 The strict pre-submit audit refuses a [VERIFY] task that cites no FR or SC; the quickstart walks US2 and US6, which SC-001 and SC-005 measure.
 
+### A-013 · amend · | `model` | string |
+date: 2026-12-04
+issue: Codex review P2 on PR 23
+
+#### was
+```markdown
+| `model` | string | existing core rule (non-empty); passed as `--model` |
+```
+
+#### now
+```markdown
+| `model` | string | a full model id of the form `claude-<name>-<version>` (for example `claude-sonnet-5-5`); an alias such as `haiku` is refused because it can resolve to a different model than sealed (S4 rows 3 and 12); passed as `--model`
+```
+
+#### why
+S4 rows 3 and 12 showed the alias haiku ran Sonnet 5.5, so a sealed non-empty model string does not guarantee the model that runs and the cost; research.md R5 already requires a full id but the argument contract only required non-empty.
+
