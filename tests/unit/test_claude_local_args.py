@@ -91,6 +91,8 @@ def test_permission_mode_allowlist(tmp_path, mode):
         pytest.param(lambda d: d["args"].update(brief=None), id="brief-none"),
         pytest.param(lambda d: d["args"].update(brief=["x"]), id="brief-list"),
         pytest.param(lambda d: d.update(model=""), id="model-empty"),
+        pytest.param(lambda d: d["args"].update(permission_mode=["plan"]), id="mode-list"),
+        pytest.param(lambda d: d["args"].update(permission_mode={"plan": 1}), id="mode-dict"),
     ],
 )
 def test_shape_refusals(tmp_path, mutate):
