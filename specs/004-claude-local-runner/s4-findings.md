@@ -130,3 +130,10 @@ All `[verified: run]` unless marked.
 Not seen (log truncated): `claude stop`/`claude rm` on a real session, whether `rm` removes a
 runner-made worktree, and the environment bisect. Angel is asked to paste the rest of
 `s4-spike-round3.log` (`sed -n '/== 5/,$p' s4-spike-round3.log`).
+
+### Open: spend of a `--bg` session
+
+A `-p` call's `total_cost_usd` does not measure a `--bg` session. Where the background session's spend
+can be read is `[unverified]`; the acceptance gate fails closed until it is. Candidate check (Angel's
+Mac): `grep -l <sessionId> ~/.claude/projects/*/*.jsonl` for a finished `--bg` session, then look for
+`usage` or `costUSD` in that transcript. Not yet run.

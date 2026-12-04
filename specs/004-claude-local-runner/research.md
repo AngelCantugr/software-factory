@@ -18,8 +18,11 @@
 >   model and are refused at launch.
 > - **Environment (R5).** `PATH`+`HOME` alone cannot reach the macOS login; the allowlist is extended
 >   with the variables round 3 identifies (`USER`, `LOGNAME`, `SHELL`, `TMPDIR` are the candidates).
-> - **Spend** is read from the acceptance test's own `claude -p --output-format json` calls
->   (`total_cost_usd`, `modelUsage`), not from `--bg`.
+> - **Spend.** `-p --output-format json` reports `total_cost_usd`, but a `-p` call does not measure the
+>   `--bg` sessions under test. The acceptance gate (FR-014, SC-005) therefore needs a spend source
+>   attributable to the background session itself; S4 has not found one (candidate: the session
+>   transcript's usage records under the CLI's projects directory, undocumented). Until S4 does, the
+>   acceptance run **fails closed**: it cannot record a pass.
 
 Decisions that resolve the plan's unknowns. S4 facts cite `s4-findings.md`; a decision that rests on
 an `[unverified]` row has a decision rule that T001 applies once the live spike has run.

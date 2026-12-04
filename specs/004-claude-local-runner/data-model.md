@@ -19,15 +19,16 @@ Any other key, a non-object `args`, a `bool` where a number is expected: refused
 
 ## Handle
 
-A string: `uuid5(NAMESPACE_URL, "software-factory:order:" + order_id)` as text (R2). Stored by the core
-in the order's `response.handle`; compared for equality only.
+The short `id` (8 hex characters) the CLI assigns to the `--bg` session, as printed by `claude --bg` and
+shown in `claude agents --json`. Stored by the core in the order's `response.handle`; compared for
+equality only. The session name is `factory/<order_id>`.
 
 ## Factory-owned root
 
 `<SF_RUNNER_ROOT>` (default `~/.software-factory/runners`, mode 0700, outside the store directory).
 
 ```
-<root>/<order_id>/receipt.json   mode 0600: {"order_id", "session_id", "base_sha", "mode"}
+<root>/<order_id>/receipt.json   mode 0600: {"order_id", "handle", "base_sha"}
 <root>/<order_id>/work/          the git worktree on factory/<order_id>
 ```
 

@@ -18,8 +18,8 @@ class ClaudeLocalRunner:
 
 | Input | Outcome |
 |---|---|
-| valid args, no receipt | create worktree, write receipt, start session; return handle |
-| valid args, receipt for the same base SHA and branch, session listed | return the existing handle; start nothing |
+| valid args, no receipt, no listed session for the order | create worktree, start `--bg`, parse the printed `id`, write receipt, return the `id` |
+| a session named `factory/<order_id>` with the order's worktree as `cwd` is already listed | return its `id`; start nothing (the CLI does not deduplicate) |
 | any invalid arg, unsafe `order_id`, bad repo or SHA, CLI missing, non-zero exit, timeout, unparsable output | raise `RunnerError()` (no text); nothing created if the failure precedes any start |
 
 Also: worktree present with no receipt, same SHA and branch -> reuse; different -> `RunnerError()`,
@@ -34,7 +34,7 @@ bounded (R6); piped stdout is read up to 64 KiB.
 
 | Listing state | Outcome |
 |---|---|
-| exactly one entry with the order's session id | return the handle |
+| exactly one entry with `name == factory/<order_id>` and `realpath(cwd)` equal to the order's worktree | return its `id` |
 | none, and no receipt or no checkout | return `None` |
 | none, receipt present | retry 3 times (1 s, injectable `sleep`), then `None` (the core marks `failed`); a session that was only slow to appear is left running and stopped by hand |
 | more than one, unreadable, timeout, invalid JSON | raise `RunnerError()` |
