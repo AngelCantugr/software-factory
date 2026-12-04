@@ -156,8 +156,8 @@
 
 ### Text never leaks (lookup side)
 
-- [ ] T071 [RED] Write failing test (two cases: invalid listing with a canary, two sessions for one order with a canary): 0 occurrences of the canary in the exception message and chain, the store directory and its export — `tests/integration/test_claude_local_text.py::test_lookup_failures_never_carry_runner_text` (FR-009, SC-002)
-- [ ] T072 [GREEN] Remove any runner text from the `lookup` failure path — `src/software_factory/runners/claude_local.py` (pairs: T071)
+- [x] T071 [RED] Write failing test (two cases: invalid listing with a canary, two sessions for one order with a canary): 0 occurrences of the canary in the exception message and chain, the store directory and its export — `tests/integration/test_claude_local_text.py::test_lookup_failures_never_carry_runner_text` (FR-009, SC-002)
+- [x] T072 [GREEN] Remove any runner text from the `lookup` failure path — `src/software_factory/runners/claude_local.py` (pairs: T071)
 
 ### Timings
 
