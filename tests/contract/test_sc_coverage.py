@@ -140,3 +140,44 @@ def test_every_success_criterion_has_a_test():
         for node_id in node_ids:
             exists = node_id in collected or any(c.startswith(node_id + "[") for c in collected)
             assert exists, f"{criterion}: {node_id} is not in the collected suite"
+
+
+# 004 success criteria (spec.md SC-001..SC-006) to the artifact plan.md "SC to artifact" names.
+# The mapping constant ``SC_COVERAGE_004`` (criterion -> list of node ids and artifact paths) is
+# added to this module by the paired GREEN task; this test reads it by name.
+_ARTIFACTS_004 = {
+    "004/SC-001": "tests/integration/test_claude_local_crash.py",
+    "004/SC-002": "tests/integration/test_claude_local_text.py",
+    "004/SC-003": "tests/integration/test_claude_local_launch.py",
+    "004/SC-004": "specs/004-claude-local-runner/timings.md",
+    "004/SC-005": "specs/004-claude-local-runner/acceptance-runs.md",
+    "004/SC-006": "specs/004-claude-local-runner/s4-findings.md",
+}
+
+
+def test_every_004_success_criterion_has_named_tests():
+    # 004/SC-001..SC-006: the module holds the mapping, keyed exactly by the six criteria.
+    mapping = globals().get("SC_COVERAGE_004")
+    assert mapping is not None, "tests/contract/test_sc_coverage.py must define SC_COVERAGE_004"
+    assert sorted(mapping) == sorted(_ARTIFACTS_004), (
+        "SC_COVERAGE_004 must hold exactly 004/SC-001 to 004/SC-006"
+    )
+    collected = _collected_node_ids()
+    for criterion, artifact in _ARTIFACTS_004.items():
+        entries = mapping[criterion]
+        assert entries, f"{criterion} maps to no test or artifact"
+        assert len(set(entries)) == len(entries), f"{criterion} lists an entry twice"
+        # Each criterion is mapped to the artifact plan.md names for it.
+        if artifact.endswith(".py"):
+            assert any(e.startswith(artifact + "::") for e in entries), (
+                f"{criterion} must map to a test in {artifact}"
+            )
+        else:
+            assert artifact in entries, f"{criterion} must map to {artifact}"
+            assert (ROOT / artifact).is_file(), f"{criterion}: {artifact} does not exist"
+        # Every listed node id exists in real collection (artifact paths are checked above).
+        for entry in entries:
+            if "::" not in entry:
+                continue
+            exists = entry in collected or any(c.startswith(entry + "[") for c in collected)
+            assert exists, f"{criterion}: {entry} is not in the collected suite"
