@@ -35,7 +35,7 @@ lives in `acceptance/`, outside `testpaths`.
 
 **Performance Goals**: default suite adds < 30 s on the 4-core reference environment (spec SC-004).
 
-**Constraints**: no shell; every external command bounded (git 20 s, CLI start 60 s, listing 15 s);
+**Constraints**: macOS and Linux are both targets; T001 runs on Angel's actual OS and records the OS per row (macOS keeps OAuth in the Keychain and may need `USER`/`LOGNAME` in the allowlist). No shell; every external command bounded (git 20 s, CLI start 60 s, listing 15 s);
 no runner text anywhere (FR-009); no core change.
 
 **Scale/Scope**: single operator, a few hundred orders, one runner id.
@@ -46,7 +46,7 @@ no runner text anywhere (FR-009); no core change.
 
 | Principle | Status | How the plan meets it |
 |---|---|---|
-| I. Sealed order is what runs | Pass | Brief, repo, base SHA, branch, model, mode and cap all arrive in the hashed `launch_description`; the runner reads nothing else (R7). |
+| I. Sealed order is what runs | Pass, with a recorded duplicate | Brief, repo, base SHA, branch, model, mode and cap all arrive in the hashed `launch_description`; the runner reads nothing else (R7). `brief`, `repo` and `base_sha` also exist as top-level sealed fields, so two hashed copies can differ; the order builder fills both from one value and a seal-time equality check is a follow-up (R4b). Operator settings are excluded (R4a). |
 | II. Human approves every dispatch | **Deviation, justified** | The core is unchanged and still requires its approval. The paid acceptance run extends 001 FR-018's recorded deviation; justification and mitigation (typed confirmation showing the cap) in research R9. See Complexity Tracking. |
 | III. Done decided by the core | Not touched | A finished session is not "delivered"; evaluation is out of scope. |
 | IV. Ports and adapters | Pass | A second adapter behind the existing port; no new port, no core branch on runner kind. |
@@ -126,7 +126,7 @@ PRs depend on the one below. Each layer is green and mergeable on its own (AGENT
 | PR | Branch | Contents | Spec |
 |---|---|---|---|
 | 1 | `004-claude-local-runner-1-spike-args` | T001 live spike (human-gated, paid, SKIP-TDD, blocks every PR 2+ task; PR 2 and 3 tasks are generated after it returns) -> `s4-findings.md`; stub `delay` mode; `claude_stub.py`; `_proc.py`; `claude_local_args.py` with validation and env allowlist; unit tests | FR-001, 006, 007 (validation), 009, 010, 012 (stub) |
-| 2 | `004-claude-local-runner-2-launch` | worktree + receipt + launch, idempotent relaunch, refusals leave no branch or checkout, env, cap, mode and isolation flags in the stub's recorded argv, source repo untouched (reusing `tests/support/tree.py`), launch-side canary cases (missing executable, non-zero exit, hang, bad SHA), `RUNNER_ID` wiring test through `OrderCore` | FR-002 to 007, 011, 012 (US2, US5) |
+| 2 | `004-claude-local-runner-2-launch` | worktree + receipt + launch, the `agents --json` listing parser with its `badjson` and `dup` stub modes (needed by idempotent relaunch; `lookup` here raises `RunnerError()` until PR 3), idempotent relaunch, refusals leave no branch or checkout, env, cap, mode and isolation flags in the stub's recorded argv, source repo untouched (reusing `tests/support/tree.py`), launch-side canary cases (missing executable, non-zero exit, hang, bad SHA), `RUNNER_ID` wiring test through `OrderCore` | FR-002 to 007, 011, 012 (US2, US5) |
 | 3 | `004-claude-local-runner-3-lookup-text` | lookup, crash/recover (real kill, reusing `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the launch grace), `late_handle`, lookup-side canary cases, `task runner:time` and `timings.md` | FR-008, 009, 012 (US3, US4) |
 | 4 | `004-claude-local-runner-4-acceptance` | `scripts/acceptance_claude_local.py` and its tests (R8a), real-CLI acceptance test, `task acceptance:claude-local`, teardown, `acceptance-runs.md` with header, follow-up issues (SKIP-TDD), `tests/contract/test_sc_coverage.py` extended with 004. Merge waits for one real paid run, which needs Angel; `Closes #16` | FR-013 to 015 (US6) |
 
@@ -141,7 +141,7 @@ SC to artifact: SC-001 `test_claude_local_crash.py`; SC-002 `test_claude_local_t
 | Risk | Handling |
 |---|---|
 | `--bg` does not honour the cap | R1 fallback to detached `-p`; decided in T001, before PR 2 |
-| Listing slow to show a fresh session, so `lookup` says `None` and the order is marked `failed` for a running session | the receipt check (R3) plus a short bounded retry in `lookup` (3 tries, 1 s); tested with the stub's `delay` mode |
+| Listing slow to show a fresh session, so `lookup` says `None` and the order is marked `failed` for a running session | a short bounded retry in `lookup` (3 tries, 1 s, injectable sleep) and the core's launch grace; tested with the stub's `delay` mode. `lookup` filters the listing by `--cwd <root>/<order_id>/work` and reads at most 1 MiB |
 | Orphan worktrees and branches after a failed order | manual removal in the quickstart: `git -C <repo> worktree remove <root>/<id>/work`, `git -C <repo> branch -D factory/<id>`, `rm -r <root>/<id>`; automation out of scope |
 | Angel approves an order whose args are certain to be refused | known limitation; seal-time validation is a follow-up issue (FR-015) |
 | The operator's settings widen a session | required isolation flags (R4a) |

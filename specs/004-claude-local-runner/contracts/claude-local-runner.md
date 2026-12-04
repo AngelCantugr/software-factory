@@ -6,7 +6,8 @@ Implements `software_factory.runner.Runner` unchanged.
 class ClaudeLocalRunner:
     RUNNER_ID = "claude@local"
 
-    def __init__(self, *, root=None, claude="claude", git="git", env=None, sleep=time.sleep) -> None: ...
+    def __init__(self, *, root=None, claude="claude", git="git", env=None, sleep=time.sleep,
+                 timeouts=DEFAULT_TIMEOUTS) -> None: ...
     # root defaults to $SF_RUNNER_ROOT, then ~/.software-factory/runners; the caller registers
     # {RUNNER_ID: ClaudeLocalRunner(...)} in the core's runners dict
     def launch(self, order_id: str, launch_description: dict) -> str: ...
@@ -22,7 +23,7 @@ class ClaudeLocalRunner:
 | any invalid arg, unsafe `order_id`, bad repo or SHA, CLI missing, non-zero exit, timeout, unparsable output | raise `RunnerError()` (no text); nothing created if the failure precedes any start |
 
 Also: worktree present with no receipt, same SHA and branch -> reuse; different -> `RunnerError()`,
-touch nothing. Receipt present, session not listed -> `RunnerError()` unless S4 shows a same-id
+touch nothing. A non-zero exit from `claude --bg` is an uncertain outcome (checkout stays); only failures before the CLI is invoked remove what the launch created. Receipt present, session not listed -> `RunnerError()` unless S4 shows a same-id
 relaunch is refused or reuses the session.
 
 Calls made, in order: `claude agents --json --all` (idempotency check), `git cat-file`, `git worktree

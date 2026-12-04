@@ -74,6 +74,28 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 - **Git hooks**: git runs with a minimal env and `-c core.hooksPath=/dev/null` so a source-repo
   `post-checkout` hook never runs during `git worktree add`.
 
+## R4b. Argument hardening
+
+- The brief is passed after a `--` separator (or on stdin if T001 shows `--` is not honoured); the stub
+  test asserts a brief starting with `--permission-mode=bypassPermissions` reaches argv only as the
+  positional prompt. `model` must match `^[A-Za-z0-9][A-Za-z0-9._:/-]*$` (cannot start with `-`) and
+  is passed as `--model=<value>`. Brief length is capped at 100 KiB (below Linux's 128 KiB single-argument
+  limit); a longer brief is refused at launch.
+- `claude` and `git` are resolved to absolute paths with `shutil.which` against the allowlisted PATH
+  before the worktree exists, so a binary committed in the sealed repo is never executed.
+- Git runs with `-c core.hooksPath=/dev/null -c core.fsmonitor=false`.
+- `SF_RUNNER_ROOT` inside `args.repo` or inside the store root is refused. The per-order directory is
+  created through `software_factory.safe_paths.open_root` (existing O_NOFOLLOW walk).
+- `claude --bg` stdout is redirected to a 0600 file under the order directory, read once after the
+  launcher exits; the process, not its group, is killed on timeout (the started session may live in
+  its own group). T001 checks whether the daemon closes inherited stdout.
+- Failure stage: `RunnerError` carries no text, but the runner writes a fixed-enum `last_failure` word
+  (`worktree_add`, `cli_start_timeout`, `cli_exit_nonzero`, `listing_invalid`, ...) to
+  `<root>/<order_id>/last_failure` (0600), so an operator can tell failures apart without runner text.
+- Duplicated sealed inputs: `brief`, `repo` and `base_sha` exist as top-level sealed fields and again
+  in `args` (both hashed). The order builder fills both from one value; a seal-time equality check is a
+  core change and a follow-up issue (FR-015 list).
+
 ## R5. Environment allowlist
 
 - **Decision**: One module constant `ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "LC_ALL", "TERM",
@@ -87,7 +109,7 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 
 ## R6. Bounded subprocesses and no runner text
 
-- **Decision**: One helper `run_bounded(argv, env, cwd, timeout)` using `subprocess.Popen` with
+- **Decision** (timeouts and the retry `sleep` are constructor parameters, defaulting to the constants, so tests inject small values; SC-004): One helper `run_bounded(argv, env, cwd, timeout)` using `subprocess.Popen` with
   `shell=False`, `stdin=DEVNULL`, stdout piped only when the caller needs a bounded parse (the `--bg`
   id, the `agents --json` listing), stderr always `DEVNULL`, `start_new_session=True`, kill on timeout.
   It returns `(returncode, bytes)` and never formats either into an exception. Failures are the single
@@ -126,8 +148,10 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
   seconds, pass or fail from the exit code) to `acceptance-runs.md`. Default cap: 100 cents
   (`SF_ACCEPTANCE_CAP_CENTS`), shown in the prompt. Tested against the stand-in `claude` with stdin
   controlled.
-- **Teardown**: `claude stop <id>`, then `claude rm <id>`, then `git worktree remove` and
-  `git branch -D`; "0 sessions remain" refers to `claude agents --json --all`.
+- **Teardown**: `claude stop <id>`, then `claude rm <id>` (T001 confirms what `rm` does to a
+  worktree the runner made; then `git worktree prune` replaces `remove`), then `git branch -D`;
+  "0 sessions remain" refers to `claude agents --json --all`. The acceptance test uses random order ids
+  and a per-run temporary `SF_RUNNER_ROOT` so deterministic session ids never collide with earlier runs.
 
 ## R9. Constitution II deviation for the paid acceptance run
 
