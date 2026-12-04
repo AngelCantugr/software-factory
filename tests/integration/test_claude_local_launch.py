@@ -800,3 +800,68 @@ def test_cli_failure_after_start_keeps_the_checkout(tmp_path):
         assert branch_names(repo) == [f"factory/{ORDER_ID}", "main"], (
             f"{mode}: the order's branch must be left in place too (Edge Cases)"
         )
+
+
+def test_core_dispatch_records_handle(tmp_path):
+    """FR-002, SC-001: the core drives the registered runner to `running`, storing the stub's id."""
+    from software_factory.core import OrderCore
+    from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
+    from software_factory.sqlite_store import SqliteStore
+
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = ClaudeLocalRunner(
+        root=tmp_path / "runner-root", claude=str(wrapper), env=_env(tmp_path)
+    )
+    store_root = tmp_path / "store"
+    counter = iter(range(1, 100))
+    core = OrderCore(
+        store_root,
+        {RUNNER_ID: runner},
+        ids=lambda: f"{next(counter):016x}",
+    )
+    order_id = "ord_0000000000000001"  # the first id the sequence above hands out
+    fields = {
+        "intent": "Add a health endpoint",
+        "brief": BRIEF,
+        "repo": repo,
+        "base_sha": sha,
+        "runner_id": RUNNER_ID,
+        "launch_description": launch_description(repo, sha, order_id),
+        "deliverable_predicate": {
+            "branch": f"factory/{order_id}",
+            "min_commits_past_base": 1,
+            "verify": [{"cmd": "pytest", "expect": "0"}],
+            "tasks": ["T1"],
+            "pr": "optional",
+            "report_path": "report.md",
+        },
+        "memories": [],
+        "conventions": "",
+    }
+
+    created = core.create_order("model", fields)
+    assert created == order_id, (
+        f"the test's id sequence must yield {order_id}, got {created}"
+    )
+    sealed_hash = core.seal_order("operator", order_id)
+    status = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+
+    assert status == "running", (
+        f"dispatch of an approved order through the claude@local runner must end running, got {status!r} (FR-002)"
+    )
+    assert core.get_order("operator", order_id)["status"] == "running", (
+        "the stored order must be running after dispatch (FR-002)"
+    )
+    printed = json.loads((tmp_path / "stub.log.sessions").read_text())
+    assert len(printed) == 1, (
+        f"the stand-in must have started one session, saw {printed} (SC-001)"
+    )
+    stored = SqliteStore(store_root).read_order(order_id)["response"]["handle"]
+    assert stored == printed[0]["id"], (
+        f"the handle stored on the order must be the id the stand-in printed ({printed[0]['id']!r}), "
+        f"got {stored!r} (FR-002, SC-001)"
+    )
+    assert len(start_calls(log)) == 1, (
+        f"the stand-in must record exactly one start for the order, saw {len(start_calls(log))} (SC-001)"
+    )
