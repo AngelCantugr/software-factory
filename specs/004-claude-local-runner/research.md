@@ -14,8 +14,11 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
   would rest on transcript files, which are an undocumented layout); a factory-written supervisor
   (rejected: constitution VIII, more code defending the environment than doing the job).
 - **Decision rule** (applied in T001, recorded in `s4-findings.md`): cap honoured with `--bg` -> mode
-  `bg`. Otherwise -> mode `print`, handle still the session id, and R3's receipt becomes the lookup
-  source (the receipt is then required, not belt and braces).
+  `bg`. Otherwise -> mode `print` is allowed **only if** S4 also names a verifiable post-start source for
+  `lookup` (the session appears in `claude agents --json --all`, or a documented transcript path exists
+  for the session id). The pre-start receipt alone is never evidence of a launch (a crash after writing
+  it and before starting the CLI would look like a success). If neither exists, `claude@local` ships
+  with `--bg` only, a capless `--bg` is refused, and the spec is amended.
 
 ## R2. Handle and session id
 
@@ -88,9 +91,9 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 - **Decision**: `tests/fakes/claude_stub.py` is a Python script installed on `PATH` as `claude` in each
   test's temp dir. It appends one JSON line per invocation (argv, selected env, cwd) to a log, answers
   `agents --json`, prints a fixed session id for `--bg`, and obeys `STUB_MODE` (`ok`, `fail`, `hang`,
-  `canary`, `dup`, `badjson`). The real-CLI acceptance test lives under `tests/acceptance/`, which
-  `testpaths` excludes (deselected, not skipped, constitution VII); `task acceptance:claude-local`
-  runs it with `pytest tests/acceptance -p no:cacheprovider` after the confirmation prompt.
+  `canary`, `dup`, `badjson`). The real-CLI acceptance test lives in a top-level `acceptance/` directory, outside
+  `testpaths = ["tests"]` in `pyproject.toml` (no config change needed) (deselected, not skipped, constitution VII); `task acceptance:claude-local`
+  runs it with `pytest acceptance/ -p no:cacheprovider` after the confirmation prompt.
 - **Rationale**: Spec FR-012 and FR-013. A fake with call counts is the repo's existing pattern.
 
 ## R9. Constitution II deviation for the paid acceptance run

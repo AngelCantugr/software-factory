@@ -27,7 +27,7 @@ installed `claude` and `git` executables. No new Python dependency.
 `~/.software-factory/runners`); the order store (`factory.db`) is unchanged.
 
 **Testing**: pytest via `uv run pytest -q` (unit, integration with the stand-in); the real-CLI test
-lives in `tests/acceptance/`, outside `testpaths`.
+lives in `acceptance/`, outside `testpaths`.
 
 **Target Platform**: Linux and macOS, local disk, git >= 2.5 (worktrees).
 
@@ -89,7 +89,7 @@ tests/
 ├── integration/test_claude_local_lookup.py # PR 3
 ├── integration/test_claude_local_text.py   # PR 3 (canary sweep, six cases)
 ├── integration/test_claude_local_crash.py  # PR 3 (kill between launch and commit, injected clock)
-└── acceptance/test_claude_local_real.py    # PR 4
+└── acceptance/test_claude_local_real.py    # PR 4 (top level, outside testpaths)
 
 Taskfile.yml                   # PR 4: acceptance:claude-local (confirmation, wrapper appends the line)
 ```
@@ -101,7 +101,7 @@ concern, so adding `claude@sbx` later reuses `claude_local_args` and `_proc` wit
 
 | S4 row | If verified | Fallback (spec amended) |
 |---|---|---|
-| cap applies to `--bg` | mode `bg` | mode `print`: detached `claude -p`, receipt becomes the required lookup anchor (R1) |
+| cap applies to `--bg` | mode `bg` | mode `print` only if S4 names a verifiable post-start lookup source; else `--bg` only and the spec is amended (R1) |
 | `--session-id` honoured by `--bg` | handle = deterministic id | handle = printed id, lookup by `name` (R2) |
 | login is OAuth in the config dir | key stays out of the allowlist | add `ANTHROPIC_API_KEY` to the constant (R5) |
 | `claude rm` is not used for worktrees the runner made | cleanup is `git worktree remove` | unchanged |

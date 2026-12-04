@@ -34,4 +34,4 @@ Reads only; starts, stops and writes nothing.
 ## Acceptance task
 
 `task acceptance:claude-local`: prints the cap, requires `yes` on a TTY, requires
-`SF_ACCEPTANCE=1`, runs `tests/acceptance`, appends one line to `specs/004-claude-local-runner/acceptance-runs.md`.
+`SF_ACCEPTANCE=1`, runs `acceptance/`, appends one line to `specs/004-claude-local-runner/acceptance-runs.md`.
