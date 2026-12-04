@@ -16,18 +16,29 @@ import json
 import os
 import stat
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from software_factory.runners._proc import RunnerError
 from tests.integration._claude_local_helpers import (
     BRIEF,
     MODEL,
     ORDER_ID,
+    assert_source_repo_untouched,
+    branch_names,
+    calls,
+    git_out,
     launch_description,
+    make_git_logger,
     make_repo,
     make_runner,
     make_wrapper,
+    mutating_git_calls,
+    source_repo_state,
     start_calls,
+    try_launch,
 )
+from tests.support.tree import diff, snapshot
 
 
 def test_argv_has_isolation_flags_and_brief_after_separator(tmp_path):
@@ -229,3 +240,319 @@ def test_symlinked_paths_refused(tmp_path):
         assert _git(repo, "branch", "--list") == branches_before, (
             f"the source repository must gain no branch for a symlinked {case} (FR-011)"
         )
+
+
+def _env(base):
+    return {"PATH": os.environ["PATH"], "HOME": str(base), "USER": "tester"}
+
+
+def _listings(log):
+    return [c for c in calls(log) if c["argv"][:3] == ["agents", "--json", "--all"]]
+
+
+def test_launch_starts_one_session_and_returns_short_id(tmp_path):
+    """FR-003: one start, handle = the printed short id; FR-004/SC-003: source repo untouched."""
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+    before = source_repo_state(repo)
+
+    handle = runner.launch(ORDER_ID, launch_description(repo, sha))
+
+    sessions = json.loads((tmp_path / "stub.log.sessions").read_text())
+    assert len(sessions) == 1 and handle == sessions[0]["id"], (
+        "launch must return the id of the one session the stand-in started (FR-003)"
+    )
+    assert len(handle) == 8 and handle == handle.lower(), (
+        f"the handle must be the stand-in's short 8-hex id, not a name or session uuid: {handle!r} (FR-003)"
+    )
+    assert len(start_calls(log)) == 1, (
+        f"the stand-in must record exactly one start, saw {len(start_calls(log))} (FR-003)"
+    )
+    assert_source_repo_untouched(repo, before, [f"factory/{ORDER_ID}"])
+    # plan-sourced (contract "Calls made, in order"): the listing is read before the start, which is
+    # what makes a repeated launch idempotent.
+    order = [
+        "list" if c["argv"][:1] == ["agents"] else "start"
+        for c in calls(log)
+        if c["argv"][:1] == ["agents"] or "--bg" in c["argv"]
+    ]
+    assert order[:2] == ["list", "start"], (
+        f"launch must read `claude agents --json --all` before it starts a session, saw {order} "
+        "(FR-003; plan-sourced: contract call order)"
+    )
+
+
+def test_second_launch_starts_nothing(tmp_path):
+    """FR-003 / S4 row 23: the CLI does not deduplicate, so launch checks the listing itself."""
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+    before = source_repo_state(repo)
+    first = runner.launch(ORDER_ID, launch_description(repo, sha))
+    receipt = tmp_path / "runner-root" / ORDER_ID / "receipt.json"
+    receipt_before = receipt.read_text()
+
+    second, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert exc is None, (
+        "a second launch for an order that already has a listed session must return its handle, "
+        "not raise (FR-003)"
+    )
+    assert second == first, (
+        f"the second launch must return the existing session's id {first!r}, got {second!r} (FR-003)"
+    )
+    assert len(start_calls(log)) == 1, (
+        f"the second launch must start nothing; the stand-in recorded {len(start_calls(log))} starts "
+        "(FR-003, S4 row 23)"
+    )
+    assert receipt.read_text() == receipt_before, (
+        "the second launch must leave receipt.json as it was (FR-003)"
+    )
+    assert_source_repo_untouched(repo, before, [f"factory/{ORDER_ID}"])
+
+
+def _session_entry(name, cwd, session_id):
+    return {
+        "pid": 1, "id": session_id, "cwd": cwd, "kind": "background", "startedAt": 1,
+        "sessionId": f"{session_id}-0000", "name": name, "status": "idle", "state": "done",
+    }  # fmt: skip
+
+
+def test_receipt_without_session_and_duplicates_refused(tmp_path):
+    """FR-003, FR-008: a receipt with no listed session, or two listed sessions, is refused."""
+    # Case 1: a launched order whose session has vanished from the listing.
+    base = tmp_path / "vanished"
+    base.mkdir()
+    repo, sha = make_repo(base)
+    wrapper, log, _ = make_wrapper(base)
+    runner = make_runner(base, wrapper, _env(base))
+    runner.launch(ORDER_ID, launch_description(repo, sha))
+    (base / "stub.log.sessions").write_text("[]")
+    receipt = base / "runner-root" / ORDER_ID / "receipt.json"
+    receipt_before = receipt.read_text()
+    vanished_listings_before = len(_listings(log))
+    vanished_log = log
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert exc is not None, (
+        f"a relaunch with a receipt but no listed session must raise RunnerError, returned {handle!r} "
+        "(FR-003)"
+    )
+    assert len(start_calls(log)) == 1, "that relaunch must start nothing (FR-003)"
+    assert receipt.read_text() == receipt_before, (
+        "the receipt must be left untouched (FR-003)"
+    )
+
+    # Case 2: a receipt exists, nothing else does; refused before anything is created.
+    base = tmp_path / "receipt-only"
+    base.mkdir()
+    repo, sha = make_repo(base)
+    wrapper, log, _ = make_wrapper(base)
+    runner = make_runner(base, wrapper, _env(base))
+    order_dir = base / "runner-root" / ORDER_ID
+    order_dir.mkdir(parents=True, mode=0o700)
+    (order_dir / "receipt.json").write_text(
+        json.dumps({"order_id": ORDER_ID, "handle": "deadbeef", "base_sha": sha})
+    )
+    before = source_repo_state(repo)
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert exc is not None, (
+        f"a launch with a receipt but no listed session must raise RunnerError, returned {handle!r} "
+        "(FR-003)"
+    )
+    assert start_calls(log) == [], "the refused launch must start no session (FR-003)"
+    assert not (order_dir / "work").exists(), (
+        "the refused launch must not create a checkout (FR-003)"
+    )
+    assert_source_repo_untouched(repo, before)
+
+    # Case 3: two sessions listed for the order (stand-in mode `dup`); refused, nothing started.
+    base = tmp_path / "duplicate"
+    base.mkdir()
+    repo, sha = make_repo(base)
+    wrapper, log, _ = make_wrapper(base, "dup")
+    runner = make_runner(base, wrapper, _env(base))
+    work = os.path.realpath(base / "runner-root" / ORDER_ID / "work")
+    (base / "stub.log.sessions").write_text(
+        json.dumps([_session_entry(f"factory/{ORDER_ID}", work, "aaaaaaaa")])
+    )
+    before = source_repo_state(repo)
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert exc is not None, (
+        f"a launch for an order with two listed sessions must raise RunnerError, returned {handle!r} "
+        "(FR-003, FR-008)"
+    )
+    assert start_calls(log) == [], (
+        "the duplicate refusal must start no session (FR-008)"
+    )
+    assert not os.path.lexists(work), (
+        "the duplicate refusal must not create a checkout (FR-008)"
+    )
+    assert_source_repo_untouched(repo, before)
+    # Last, because case 1 would otherwise mask the later cases: the vanished-session refusal came
+    # from reading the listing (plan-sourced: contract call order), not from a git failure.
+    assert len(_listings(vanished_log)) > vanished_listings_before, (
+        "the relaunch must consult the listing to learn the session is gone (FR-003)"
+    )
+
+
+def test_existing_checkout_same_sha_is_reused(tmp_path):
+    """Edge Cases: an existing checkout with no receipt at the same SHA and branch is reused."""
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+    before = source_repo_state(repo)
+    order_dir = tmp_path / "runner-root" / ORDER_ID
+    order_dir.mkdir(parents=True, mode=0o700)
+    work = order_dir / "work"
+    git_out(repo, "worktree", "add", "-b", f"factory/{ORDER_ID}", str(work), sha)
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert exc is None, (
+        "an existing checkout at the same SHA on the same branch with no receipt must be reused "
+        "and launched, not refused (Edge Cases)"
+    )
+    started = start_calls(log)
+    assert len(started) == 1 and os.path.realpath(
+        started[0]["cwd"]
+    ) == os.path.realpath(work), (
+        "exactly one session must start, in the reused checkout (Edge Cases)"
+    )
+    assert json.loads((order_dir / "receipt.json").read_text()) == {
+        "order_id": ORDER_ID,
+        "handle": handle,
+        "base_sha": sha,
+    }, "the reused launch must write the receipt (Edge Cases, data-model; plan-sourced)"
+    assert git_out(work, "rev-parse", "HEAD") == sha
+    assert git_out(work, "symbolic-ref", "--short", "HEAD") == f"factory/{ORDER_ID}"
+    assert_source_repo_untouched(repo, before, [f"factory/{ORDER_ID}"])
+
+
+def test_existing_checkout_mismatch_refused(tmp_path):
+    """Edge Cases: a checkout at a different SHA or on a different branch is refused, untouched."""
+    for case in ("other_sha", "other_branch"):
+        base = tmp_path / case
+        base.mkdir()
+        repo, sha = make_repo(base)
+        git_out(repo, "commit", "-q", "--allow-empty", "-m", "second")
+        second_sha = git_out(repo, "rev-parse", "HEAD")
+        git_out(repo, "reset", "-q", "--hard", sha)
+        gitlog_bin, gitlog = make_git_logger(base)
+        wrapper, log, _ = make_wrapper(base)
+        runner = make_runner(base, wrapper, _env(base), git=gitlog_bin)
+        order_dir = base / "runner-root" / ORDER_ID
+        order_dir.mkdir(parents=True, mode=0o700)
+        work = order_dir / "work"
+        if case == "other_sha":
+            git_out(
+                repo,
+                "worktree",
+                "add",
+                "-b",
+                f"factory/{ORDER_ID}",
+                str(work),
+                second_sha,
+            )
+        else:
+            git_out(repo, "worktree", "add", "-b", "someone-else", str(work), sha)
+        before = source_repo_state(repo)
+        head_before = git_out(work, "rev-parse", "HEAD")
+        branch_before = git_out(work, "symbolic-ref", "--short", "HEAD")
+        tree_before = snapshot(work)
+        gitlog.unlink(missing_ok=True)
+
+        handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+        assert exc is not None, (
+            f"an existing checkout with {case.replace('_', ' ')} must raise RunnerError, "
+            f"returned {handle!r} (Edge Cases)"
+        )
+        assert start_calls(log) == [], f"no session may start for {case} (Edge Cases)"
+        assert not (order_dir / "receipt.json").exists(), (
+            f"no receipt may be written for {case} (Edge Cases)"
+        )
+        # Anchor: contract line 25 ("different -> RunnerError(), touch nothing"). The refusal must be
+        # decided by inspecting the checkout: git's own refusal to `worktree add` over an existing path
+        # is not guaranteed (it succeeds into an existing EMPTY directory), so an attempt to create
+        # over the mismatched checkout is itself a failure to "touch nothing".
+        assert mutating_git_calls(gitlog) == [], (
+            f"a mismatched checkout ({case}) must be refused by inspecting it, with no git command "
+            f"that changes a checkout, branch or ref: {mutating_git_calls(gitlog)} (Edge Cases: touches nothing)"
+        )
+        assert git_out(work, "rev-parse", "HEAD") == head_before, f"{case}: HEAD moved"
+        assert git_out(work, "symbolic-ref", "--short", "HEAD") == branch_before, (
+            f"{case}: the checked-out branch changed"
+        )
+        assert diff(tree_before, snapshot(work)) == {
+            "added": [],
+            "changed": [],
+            "removed": [],
+        }, f"{case}: the existing checkout's files must be untouched (Edge Cases)"
+        assert_source_repo_untouched(repo, before)
+
+
+def test_two_orders_same_repo_concurrently(tmp_path):
+    """Edge Cases: two orders on one repository launched together get their own checkout and branch."""
+    for round_no in range(4):
+        base = tmp_path / f"round{round_no}"
+        base.mkdir()
+        repo, sha = make_repo(base)
+        wrapper, log, _ = make_wrapper(base)
+        gitlog_bin, _ = make_git_logger(base, rendezvous=2)
+        runner = make_runner(base, wrapper, _env(base), git=gitlog_bin)
+        orders = ["ord-0001", "ord-0002"]
+        before = source_repo_state(repo)
+        barrier = threading.Barrier(len(orders))
+
+        def go(order_id, runner=runner, repo=repo, sha=sha, barrier=barrier):
+            barrier.wait()
+            return try_launch(runner, order_id, launch_description(repo, sha, order_id))
+
+        with ThreadPoolExecutor(len(orders)) as pool:
+            results = dict(zip(orders, pool.map(go, orders), strict=True))
+
+        for order_id, (handle, exc) in results.items():
+            assert exc is None, (
+                f"round {round_no}: launching {order_id} concurrently with another order for the same "
+                "repository must succeed, but it raised RunnerError (Edge Cases)"
+            )
+        handles = {order_id: handle for order_id, (handle, _) in results.items()}
+        assert len(set(handles.values())) == 2, (
+            f"each order needs its own session: {handles}"
+        )
+        for order_id in orders:
+            work = base / "runner-root" / order_id / "work"
+            assert (
+                git_out(work, "symbolic-ref", "--short", "HEAD")
+                == f"factory/{order_id}"
+            ), (
+                f"{order_id} must have its own branch factory/{order_id} checked out (Edge Cases)"
+            )
+            assert git_out(work, "rev-parse", "HEAD") == sha
+            receipt = json.loads(
+                (base / "runner-root" / order_id / "receipt.json").read_text()
+            )
+            assert receipt["handle"] == handles[order_id], (
+                f"{order_id}: receipt names another session"
+            )
+            own = [
+                c
+                for c in start_calls(log)
+                if os.path.realpath(c["cwd"]) == os.path.realpath(work)
+            ]
+            assert len(own) == 1, (
+                f"{order_id} must have exactly one session in its own checkout"
+            )
+        assert len(start_calls(log)) == 2, "exactly two sessions must have been started"
+        assert len({os.path.realpath(c["cwd"]) for c in start_calls(log)}) == 2, (
+            "the two sessions must run in different checkouts (Edge Cases)"
+        )
+        assert_source_repo_untouched(repo, before, [f"factory/{o}" for o in orders])
+        assert branch_names(repo) == ["factory/ord-0001", "factory/ord-0002", "main"]
