@@ -72,10 +72,10 @@
 
 ### Argument vector
 
-- [ ] T027 [RED] Write failing test: the recorded argv is exactly `<abs claude> --bg --model <model> --permission-mode <mode> --setting-sources "" --strict-mcp-config -n factory/<order_id> -- <brief>` with `cwd` the order worktree, the brief after `--`, and no `--max-budget-usd` or other budget flag anywhere in it — `tests/integration/test_claude_local_launch.py::test_argv_has_isolation_flags_and_brief_after_separator` (FR-005, FR-006, FR-007) (amended: A-008)
-- [ ] T028 [GREEN] Implement `ClaudeLocalRunner` (`RUNNER_ID = "claude@local"`, `__init__`) and the argv builder for the start call — `src/software_factory/runners/claude_local.py` (pairs: T027)
-- [ ] T029 [RED] Write failing test: with `ANTHROPIC_MODEL=other` in the process environment the session still gets the sealed `--model`, and the stub's recorded environment holds only `PATH`, `HOME`, `USER` — `tests/integration/test_claude_local_launch.py::test_sealed_model_beats_environment_and_env_is_allowlisted` (FR-005, FR-006)
-- [ ] T030 [GREEN] Start the session with `build_env` and the sealed model only — `src/software_factory/runners/claude_local.py` (pairs: T029)
+- [x] T027 [RED] Write failing test: the recorded argv is exactly `<abs claude> --bg --model <model> --permission-mode <mode> --setting-sources "" --strict-mcp-config -n factory/<order_id> -- <brief>` with `cwd` the order worktree, the brief after `--`, and no `--max-budget-usd` or other budget flag anywhere in it — `tests/integration/test_claude_local_launch.py::test_argv_has_isolation_flags_and_brief_after_separator` (FR-005, FR-006, FR-007) (amended: A-008)
+- [x] T028 [GREEN] Implement `ClaudeLocalRunner` (`RUNNER_ID = "claude@local"`, `__init__`) and the argv builder for the start call — `src/software_factory/runners/claude_local.py` (pairs: T027)
+- [x] T029 [RED] Write failing test: with `ANTHROPIC_MODEL=other` in the process environment the session still gets the sealed `--model`, and the stub's recorded environment holds only `PATH`, `HOME`, `USER` — `tests/integration/test_claude_local_launch.py::test_sealed_model_beats_environment_and_env_is_allowlisted` (FR-005, FR-006)
+- [x] T030 [GREEN] Start the session with `build_env` and the sealed model only — `src/software_factory/runners/claude_local.py` (pairs: T029)
 
 ### Worktree and receipt
 
