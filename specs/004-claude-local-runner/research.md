@@ -1,5 +1,26 @@
 # Research: Claude Local Runner
 
+> **Amended 2026-12-04 after S4 rounds 1-3 (see `s4-findings.md`).** These supersede the text below
+> where they differ:
+> - **Mode is `--bg` only.** `-p` sessions are not listed, so print mode is disallowed (R1 fallback
+>   removed). The cap is passed to `--bg`; enforcement there is unverified, so spend is checked after
+>   the fact and the cap is described as a soft limit.
+> - **Handle (R2).** `--bg` ignores `--session-id`, so the handle is the short `id` the CLI prints and
+>   the listing shows. `lookup` matches `name == "factory/<order_id>"` and `realpath(cwd)` equal to the
+>   order's worktree; one match returns its `id`, none returns `None`, more than one is inconclusive.
+>   The deterministic uuid5 is dropped.
+> - **Idempotency (R3).** The CLI starts a second session for a repeated name, so `launch` first lists
+>   and refuses (`RunnerError`) if a session for the order already exists; the receipt records the
+>   handle after a successful start.
+> - **Trust (new).** The sealed repo must already be trusted in Claude Code; a worktree of it inherits
+>   that. The runner never writes trust. Trusting a parent folder does not help.
+> - **Model.** The sealed `model` must be a full model id; aliases (`haiku`) can resolve to a different
+>   model and are refused at launch.
+> - **Environment (R5).** `PATH`+`HOME` alone cannot reach the macOS login; the allowlist is extended
+>   with the variables round 3 identifies (`USER`, `LOGNAME`, `SHELL`, `TMPDIR` are the candidates).
+> - **Spend** is read from the acceptance test's own `claude -p --output-format json` calls
+>   (`total_cost_usd`, `modelUsage`), not from `--bg`.
+
 Decisions that resolve the plan's unknowns. S4 facts cite `s4-findings.md`; a decision that rests on
 an `[unverified]` row has a decision rule that T001 applies once the live spike has run.
 

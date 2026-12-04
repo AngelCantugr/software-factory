@@ -101,6 +101,15 @@ concern, so adding `claude@sbx` later reuses `claude_local_args` and `_proc` wit
 
 Each spec FR and Edge Case gets its own [RED] task citing it, including: unsafe `order_id`, symlinked checkout path, wrong branch, non-absolute or non-git `repo`, bad `base_sha`, unknown key or non-object `args`, each cap and mode refusal ending with 0 starts and an unchanged branch list, allowlist both ways, `model` beating an environment `ANTHROPIC_MODEL`, two orders concurrently, lookup for an unknown order, lookup after reboot, lookup never mutating (tree snapshot), listing error, hang and bad JSON as three inconclusive cases, and a test that default collection does not include `acceptance/`.
 
+## S4 outcome (rounds 1-3, 2026-12-04)
+
+Resolved: mode `--bg` only (print mode is not listed); handle is the CLI-assigned short `id`, lookup by
+name and cwd; `launch` checks the listing first because the CLI does not deduplicate; the sealed repo
+must already be trusted; isolation flags, `--`, `--max-budget-usd` and a full model id are accepted by
+`--bg`; finished sessions stay listed. Still open: `stop` and `rm` on a real session, `rm` and the
+worktree, `--bg` cap enforcement, retention length, the macOS allowlist set. PR 2 is unblocked once the
+last three rows of Angel's round-3 log are in.
+
 ## S4 decision rules
 
 | S4 row | If verified | Fallback (spec amended) |

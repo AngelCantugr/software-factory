@@ -110,3 +110,23 @@ All `[verified: run]`.
    `--bg` unattended and this spec must be reconsidered.
 2. **Allowlist.** Which variables beyond `PATH` and `HOME` make the Keychain login work.
 3. The rows in 17.
+
+
+## Round 3 results (live, same Mac; the pasted log stops inside step 5)
+
+All `[verified: run]` unless marked.
+
+| # | Observation | Consequence |
+|---|---|---|
+| 18 | `git worktree add -b factory/spike <root>/wt HEAD` of a repo Angel had trusted, placed **outside** the repo, then `claude --bg` there: **started** (`backgrounded · 6e76eb0d · factory/spike-bg`) | **Trust resolved by a prerequisite**: the sealed repo must be one Angel has already trusted in Claude Code; a worktree of it inherits that. The runner cannot and does not grant trust. If the repo is not trusted, `--bg` fails with a `Workspace not trusted` message; the runner treats any `--bg` failure as `cli_exit_nonzero` (it never reads the text). |
+| 19 | `--bg` **ignores `--session-id`**: `warning: --bg manages the session id; ignoring --session-id` | R2's fallback applies: the handle is the id the CLI assigns. |
+| 20 | `--bg` honours `-n/--name`; the listing shows it as `name` | `lookup` finds sessions by name `factory/<order_id>` and by `cwd`. |
+| 21 | Listing entry keys with `--bg`: `pid, id (8 hex), cwd, kind: "background", startedAt, sessionId (uuid), name, status, state` (`state`: `working` then `done`). `cwd` is the realpath (`/private/var/...` on macOS) | The handle is `id`. Compare `cwd` after `realpath`. `state` is not used for lookup. |
+| 22 | Finished sessions stay in `agents --json --all` (`state: done`) | `lookup` returning `None` means never launched, within the retention window. Retention length: `[unverified]`. |
+| 23 | **Same name started twice gave two sessions** (`6e76eb0d` and `72331f8e`, both `factory/spike-bg`); the CLI neither refused nor reused | The CLI gives no idempotency. `launch` must check the listing for the order's name and cwd before starting and refuse if one exists; two matches in `lookup` is inconclusive (the spec already says so). |
+| 24 | `--bg --max-budget-usd 0.50 --setting-sources "" --strict-mcp-config -n ... -- "<brief>"` was accepted; the session ran to `state: done` | The flags and the `--` separator are accepted by `--bg`. Whether the cap is **enforced** in `--bg` is `[unverified]` (the help says print-only); the acceptance test must assert spend against the cap, and the runner must not claim a hard cap. |
+| 25 | `claude logs` prints raw terminal escape output | Never read by the runner. |
+
+Not seen (log truncated): `claude stop`/`claude rm` on a real session, whether `rm` removes a
+runner-made worktree, and the environment bisect. Angel is asked to paste the rest of
+`s4-spike-round3.log` (`sed -n '/== 5/,$p' s4-spike-round3.log`).
