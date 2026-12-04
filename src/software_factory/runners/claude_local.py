@@ -27,6 +27,7 @@ from software_factory.runners.claude_local_args import (
     build_env,
     parse_launch_args,
 )
+from software_factory.safe_paths import open_root
 
 RUNNER_ID = "claude@local"
 _HANDLE = re.compile(r"backgrounded · ([0-9a-f]{8}) · ")
@@ -86,7 +87,7 @@ class ClaudeLocalRunner:
         worktree = order_dir / "work"
         if self._is_inside(self._root, args.repo):
             raise RunnerError()
-        self._root.parent.mkdir(parents=True, exist_ok=True)
+        os.close(open_root(str(self._root)))  # O_NOFOLLOW walk of every component (R4b)
         self._ensure_private_dir(self._root)
         self._ensure_private_dir(order_dir)
         with self._order_lock(order_id):
@@ -244,7 +245,14 @@ class ClaudeLocalRunner:
     def _listed_ids(self, order_id: str, worktree: Path) -> list[str]:
         """Ids of the listed sessions named ``factory/<order_id>`` running in ``worktree``."""
         out = run_bounded(
-            [self._claude_exe(), "agents", "--json", "--all"],
+            [
+                self._claude_exe(),
+                "agents",
+                "--json",
+                "--all",
+                "--cwd",
+                str(worktree),
+            ],
             timeout=self._timeouts.start,
             env=self._env,
             max_bytes=_LISTING_MAX_BYTES,

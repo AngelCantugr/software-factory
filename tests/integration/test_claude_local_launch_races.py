@@ -216,3 +216,53 @@ def test_runner_root_inside_the_source_checkout_is_refused(tmp_path):
     assert handle is None and exc is not None
     assert not os.path.exists(os.path.join(repo, "factory-runs"))
     assert start_calls(log) == []
+
+
+def test_launch_works_when_unrelated_session_history_is_huge(tmp_path):
+    """The listing is scoped to the order's checkout before the byte limit applies."""
+    import json
+
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    sessions = tmp_path / "stub.log.sessions"
+    sessions.write_text(
+        json.dumps(
+            [
+                {
+                    "id": f"{n:08x}",
+                    "sessionId": f"00000000-0000-0000-0000-{n:012d}",
+                    "name": f"other/{n}",
+                    "cwd": f"/elsewhere/{n}",
+                    "status": "idle",
+                }
+                for n in range(16000)
+            ]
+        )
+    )
+    assert sessions.stat().st_size > 1024 * 1024
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert exc is None and handle
+    assert len(start_calls(log)) == 1
+
+
+def test_runner_root_beneath_a_symlink_is_refused(tmp_path):
+    """Every component of the root is walked without following symlinks (research R4b)."""
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    from software_factory.runners.claude_local import ClaudeLocalRunner
+
+    runner = ClaudeLocalRunner(
+        root=tmp_path / "link" / "runners", claude=str(wrapper), env=_env(tmp_path)
+    )
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert handle is None and exc is not None
+    assert list(real.iterdir()) == [], "nothing may be created behind the symlink"
+    assert start_calls(log) == []
