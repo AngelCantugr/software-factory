@@ -137,3 +137,66 @@ def test_repo_sha_branch_and_order_id_refused(tmp_path, order_id, overrides):
         description["args"].update(overrides)
     with pytest.raises(RunnerError):
         parse(order_id, description)
+
+
+POLLUTED_ENVIRONMENT = {
+    "ANTHROPIC_API_KEY": "sk-ant-secret",
+    "ANTHROPIC_MODEL": "other-model",
+    "LOGNAME": "operator",
+    "SHELL": "/bin/zsh",
+    "TMPDIR": "/var/tmp/operator",
+    "AWS_SECRET_ACCESS_KEY": "aws-secret",
+    "PATH": "/usr/local/bin:/usr/bin",
+    "HOME": "/home/operator",
+    "USER": "operator",
+}
+
+
+def test_build_env_keeps_only_the_allowlist():
+    module = _args_module()
+    build_env = getattr(module, "build_env", None)
+    assert build_env is not None, (
+        "claude_local_args must define build_env(environ) returning only the allowlisted "
+        "variables (FR-006)"
+    )
+    allowlist = getattr(module, "ENV_ALLOWLIST", None)
+    assert allowlist == ("PATH", "HOME", "USER"), (
+        "ENV_ALLOWLIST must be exactly ('PATH', 'HOME', 'USER'); LOGNAME and every other "
+        f"variable stay out (FR-006; S4 row 34), got {allowlist!r}"
+    )
+
+    environment = dict(POLLUTED_ENVIRONMENT)
+    result = build_env(environment)
+
+    assert result == {
+        "PATH": "/usr/local/bin:/usr/bin",
+        "HOME": "/home/operator",
+        "USER": "operator",
+    }, f"build_env must keep exactly PATH, HOME and USER with their values, got {result!r} (FR-006)"
+    assert environment == POLLUTED_ENVIRONMENT, (
+        "build_env must not mutate the process environment it is given (FR-006)"
+    )
+    assert build_env({"PATH": "/bin"}) == {"PATH": "/bin"}, (
+        "an allowlisted variable that is unset stays absent rather than being invented (FR-006)"
+    )
+
+
+def test_env_allowlist_has_a_single_definition():
+    from pathlib import Path
+
+    import software_factory
+
+    source_root = Path(software_factory.__file__).parent
+    definitions = [
+        str(path.relative_to(source_root))
+        for path in source_root.rglob("*.py")
+        if any(
+            line.split("#")[0].replace(" ", "").startswith("ENV_ALLOWLIST=")
+            or line.split("#")[0].replace(" ", "").startswith("ENV_ALLOWLIST:")
+            for line in path.read_text().splitlines()
+        )
+    ]
+    assert definitions == ["runners/claude_local_args.py"], (
+        "ENV_ALLOWLIST must be defined in exactly one place, claude_local_args.py (FR-006), "
+        f"found {definitions!r}"
+    )
