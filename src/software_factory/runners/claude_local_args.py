@@ -12,6 +12,7 @@ ALLOWED_PERMISSION_MODES = frozenset({"acceptEdits", "dontAsk", "plan"})
 _ARG_KEYS = frozenset({"brief", "repo", "base_sha", "branch", "permission_mode"})
 _SAFE_ORDER_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 _BASE_SHA = re.compile(r"[0-9a-f]{40}")
+_FULL_MODEL_ID = re.compile(r"claude-[a-z0-9]+(?:-[a-z0-9]+)+")
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,8 @@ def _valid(order_id: object, launch_description: object) -> bool:
     args = launch_description.get("args")
     if not isinstance(args, Mapping) or set(args) != _ARG_KEYS:
         return False
-    if not _non_empty_str(launch_description.get("model")):
+    model = launch_description.get("model")
+    if not (isinstance(model, str) and _FULL_MODEL_ID.fullmatch(model)):
         return False
     if not _non_empty_str(args["brief"]):
         return False

@@ -136,8 +136,8 @@
 
 ### Full model id
 
-- [ ] T093 [RED] Write failing test (parametrized: the alias `haiku`, `sonnet`, an empty string, `claude`, `claude-` and a model with a space): `parse_launch_args` raises `RunnerError`, and `claude-sonnet-5-5` and `claude-haiku-5-5` still parse — `tests/unit/test_claude_local_args.py::test_model_must_be_a_full_id` (FR-005) (from: T062)
-- [ ] T094 [GREEN] Refuse a `model` that is not a full id of the form `claude-<name>-<version>` — `src/software_factory/runners/claude_local_args.py` (FR-005) (from: T062) (pairs: T093)
+- [x] T093 [RED] Write failing test (parametrized: the alias `haiku`, `sonnet`, an empty string, `claude`, `claude-` and a model with a space): `parse_launch_args` raises `RunnerError`, and `claude-sonnet-5-5` and `claude-haiku-5-5` still parse — `tests/unit/test_claude_local_args.py::test_model_must_be_a_full_id` (FR-005) (from: T062)
+- [x] T094 [GREEN] Refuse a `model` that is not a full id of the form `claude-<name>-<version>` — `src/software_factory/runners/claude_local_args.py` (FR-005) (from: T062) (pairs: T093)
 
 ### Lookup
 
