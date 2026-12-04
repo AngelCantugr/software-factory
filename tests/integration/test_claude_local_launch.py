@@ -556,3 +556,247 @@ def test_two_orders_same_repo_concurrently(tmp_path):
         )
         assert_source_repo_untouched(repo, before, [f"factory/{o}" for o in orders])
         assert branch_names(repo) == ["factory/ord-0001", "factory/ord-0002", "main"]
+
+
+def _worktree_count(repo):
+    """Number of checkouts git lists for `repo` (the main one plus every linked worktree)."""
+    out = git_out(repo, "worktree", "list", "--porcelain")
+    return len([line for line in out.splitlines() if line.startswith("worktree ")])
+
+
+def _assert_nothing_left(base, repo, order_id, what):
+    work = base / "runner-root" / order_id / "work"
+    assert not os.path.lexists(work), f"{what}: no checkout may exist at {work}"
+    assert not (base / "runner-root" / order_id / "receipt.json").exists(), (
+        f"{what}: no receipt may exist"
+    )
+    assert branch_names(repo) == ["main"], (
+        f"{what}: `git branch --list` must be unchanged, got {branch_names(repo)}"
+    )
+    assert _worktree_count(repo) == 1, (
+        f"{what}: git must list no linked worktree for the refused launch"
+    )
+
+
+_BAD_LAUNCHES = {
+    "bad_mode": ("ord-0001", {"permission_mode": "bypassPermissions"}),
+    "unknown_key": ("ord-0001", {"surprise": "x"}),
+    "relative_repo": ("ord-0001", {"repo": "source-repo"}),
+    "malformed_sha": ("ord-0001", {"base_sha": "abc123"}),
+    "wrong_branch": ("ord-0001", {"branch": "factory/other-order"}),
+    "unsafe_order_id": ("../escape", {}),
+}
+
+
+def test_refusals_start_nothing_and_leave_no_branch(tmp_path):
+    """FR-007, FR-011: an invalid launch raises RunnerError and creates and starts nothing."""
+    for case, (order_id, overrides) in _BAD_LAUNCHES.items():
+        base = tmp_path / case
+        base.mkdir()
+        repo, sha = make_repo(base)
+        wrapper, log, _ = make_wrapper(base)
+        runner = make_runner(base, wrapper, _env(base))
+        description = launch_description(repo, sha)
+        description["args"].update(overrides)
+        if case == "unsafe_order_id":
+            description["args"]["branch"] = f"factory/{order_id}"
+
+        handle, exc = try_launch(runner, order_id, description)
+
+        assert exc is not None, (
+            f"{case}: an invalid launch must raise RunnerError, returned {handle!r} (FR-007, FR-011)"
+        )
+        assert start_calls(log) == [], f"{case}: the stub must record 0 starts (FR-007)"
+        _assert_nothing_left(base, repo, order_id, case)
+        assert (
+            not (base / "escape").exists()
+            and not (base / "runner-root" / "escape").exists()
+        ), (
+            f"{case}: nothing may be created outside or beside the order directory (FR-011)"
+        )
+
+
+def test_non_git_repo_refused(tmp_path):
+    """FR-004, Edge Cases: an absolute repo that is not a git repository is refused with nothing created."""
+    other = tmp_path / "other"
+    other.mkdir()
+    other_repo, _ = make_repo(other)
+    other_branches_before = branch_names(other_repo)
+    plain = tmp_path / "plain-dir"
+    plain.mkdir()
+    _, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(str(plain), sha))
+
+    assert exc is not None, (
+        f"a repo that is not a git repository must raise RunnerError, returned {handle!r} (FR-004)"
+    )
+    assert start_calls(log) == [], "the stub must record 0 starts (FR-004)"
+    assert not os.path.lexists(tmp_path / "runner-root" / ORDER_ID / "work"), (
+        "no checkout may exist for a non-git repo (FR-004)"
+    )
+    assert not (tmp_path / "runner-root" / ORDER_ID / "receipt.json").exists(), (
+        "no receipt may exist for a non-git repo (FR-004)"
+    )
+    assert branch_names(other_repo) == other_branches_before, (
+        "the branch list of another repository must be unchanged (FR-004)"
+    )
+    assert not (plain / ".git").exists(), (
+        "the refused launch must not initialise the plain directory (FR-004)"
+    )
+
+
+def test_absent_base_sha_refused(tmp_path):
+    """FR-004, FR-007, US2 scenario 5: a well-formed 40-hex SHA absent from the repo is refused cleanly."""
+    repo, _sha = make_repo(tmp_path)
+    absent = "deadbeef" * 5
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+    before = source_repo_state(repo)
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, absent))
+
+    assert exc is not None, (
+        f"a base_sha absent from the repository must raise RunnerError, returned {handle!r} (FR-004)"
+    )
+    assert exc.args == () and exc.__cause__ is None, (
+        "the refusal must be a bare RunnerError (FR-009)"
+    )
+    assert start_calls(log) == [], "the stub must record 0 starts (FR-007)"
+    _assert_nothing_left(tmp_path, repo, ORDER_ID, "absent base_sha")
+    assert_source_repo_untouched(repo, before)
+
+
+_SELF_DISABLING = """#!{python}
+import json, os, sys
+if sys.argv[1:2] == ["agents"]:
+    # after the listing answers, the CLI becomes unusable: the next call cannot start it
+    if {action!r} == "remove":
+        os.unlink(sys.argv[0])
+    else:
+        os.chmod(sys.argv[0], 0o644)
+os.environ["STUB_MODE"] = "ok"
+os.environ["STUB_LOG"] = {log!r}
+os.execv({python!r}, [{python!r}, {stub!r}] + sys.argv[1:])
+"""
+
+
+def _self_disabling_claude(base, action):
+    import sys
+
+    from tests.integration._claude_local_helpers import STUB
+
+    path = base / "bin" / "claude"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        _SELF_DISABLING.format(
+            python=sys.executable,
+            action=action,
+            log=str(base / "stub.log"),
+            stub=str(STUB),
+        )
+    )
+    path.chmod(0o755)
+    return path, base / "stub.log"
+
+
+def test_missing_cli_cleans_up(tmp_path):
+    """Edge Cases: a missing or non-executable `claude` raises RunnerError; what the launch created is removed."""
+    # Statically missing and statically non-executable: refused, nothing left behind.
+    for case in ("missing", "not_executable"):
+        base = tmp_path / case
+        base.mkdir()
+        repo, sha = make_repo(base)
+        claude = base / "bin" / "claude"
+        if case == "not_executable":
+            claude.parent.mkdir()
+            claude.write_text("#!/bin/sh\nexit 0\n")
+            claude.chmod(0o644)
+        runner = make_runner(base, claude, _env(base))
+
+        handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+        assert exc is not None, (
+            f"a {case.replace('_', ' ')} claude must raise RunnerError, returned {handle!r} (Edge Cases)"
+        )
+        _assert_nothing_left(base, repo, ORDER_ID, case)
+
+    # The CLI becomes unusable after the listing, i.e. after the launch created its worktree and
+    # branch but before the CLI was ever started: both must be removed.
+    for action in ("remove", "chmod"):
+        base = tmp_path / f"late-{action}"
+        base.mkdir()
+        repo, sha = make_repo(base)
+        claude, log = _self_disabling_claude(base, action)
+        runner = make_runner(base, claude, _env(base))
+
+        handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+        assert exc is not None, (
+            f"a claude that cannot be started ({action}) must raise RunnerError, returned {handle!r} "
+            "(Edge Cases)"
+        )
+        assert start_calls(log) == [], (
+            f"{action}: the CLI was never started (Edge Cases)"
+        )
+        _assert_nothing_left(
+            base, repo, ORDER_ID, f"claude unusable at start ({action})"
+        )
+
+
+_FAIL_AT_START = """#!{python}
+import os, sys
+os.environ["STUB_MODE"] = {mode!r} if "--bg" in sys.argv else "ok"
+os.environ["STUB_LOG"] = {log!r}
+os.execv({python!r}, [{python!r}, {stub!r}] + sys.argv[1:])
+"""
+
+
+def test_cli_failure_after_start_keeps_the_checkout(tmp_path):
+    """Edge Cases: a non-zero exit or a timeout from `claude --bg` raises RunnerError; the checkout stays."""
+    import sys
+
+    from software_factory.runners.claude_local import ClaudeLocalRunner, Timeouts
+    from tests.integration._claude_local_helpers import STUB
+
+    for mode in ("fail", "hang"):
+        base = tmp_path / mode
+        base.mkdir()
+        repo, sha = make_repo(base)
+        log = base / "stub.log"
+        claude = base / "bin" / "claude"
+        claude.parent.mkdir()
+        claude.write_text(
+            _FAIL_AT_START.format(
+                python=sys.executable, mode=mode, log=str(log), stub=str(STUB)
+            )
+        )
+        claude.chmod(0o755)
+        runner = ClaudeLocalRunner(
+            root=base / "runner-root",
+            claude=str(claude),
+            env=_env(base),
+            timeouts=Timeouts(start=1.5),
+        )
+
+        handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+        assert exc is not None, (
+            f"a {mode} from `claude --bg` must raise RunnerError, returned {handle!r} (Edge Cases)"
+        )
+        assert exc.args == (), f"{mode}: the error must carry no text (FR-009)"
+        assert len(start_calls(log)) == 1, (
+            f"{mode}: the CLI was invoked once, so the failure is after the start (Edge Cases)"
+        )
+        work = base / "runner-root" / ORDER_ID / "work"
+        assert work.is_dir(), (
+            f"{mode}: the checkout must be left in place after the CLI was invoked (Edge Cases)"
+        )
+        assert git_out(work, "rev-parse", "HEAD") == sha, (
+            f"{mode}: the left checkout must still be at base_sha (Edge Cases)"
+        )
+        assert branch_names(repo) == [f"factory/{ORDER_ID}", "main"], (
+            f"{mode}: the order's branch must be left in place too (Edge Cases)"
+        )
