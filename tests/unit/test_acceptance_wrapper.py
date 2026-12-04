@@ -1,0 +1,305 @@
+"""RED tests for the acceptance wrapper `scripts/acceptance_claude_local.py` (004, FR-013, FR-014).
+
+The wrapper runs as a subprocess. Seams (documented for the GREEN task; each is an environment variable
+the wrapper must honour, because the spec and plan name none):
+
+- ``SF_ACCEPTANCE``: opt-in; only the value ``1`` opts in (spec FR-013).
+- ``SF_ACCEPTANCE_RUNS_FILE``: path of the runs file the wrapper appends to; default
+  ``specs/004-claude-local-runner/acceptance-runs.md``.
+- ``SF_ACCEPTANCE_PYTEST``: shell-split command that replaces ``python -m pytest``; the wrapper appends
+  its arguments (``acceptance`` and ``-p no:cacheprovider``, research R8a) to it.
+- Confirmation is read from a real terminal: tests give the wrapper a pty (stdin, stdout and stderr on
+  the slave end) and type the answer through the master. A pipe or /dev/null never confirms.
+- ``SF_ACCEPTANCE_MODEL``: the model the prompt names; default is the wrapper's small model.
+- ``SF_ACCEPTANCE_RESULT``: set BY the wrapper for pytest (research R8a); pytest writes
+  ``{cli_version, tokens, seconds}`` JSON there.
+"""
+
+import json
+import os
+import pty
+import re
+import select
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+WRAPPER = REPO / "scripts" / "acceptance_claude_local.py"
+MODEL = "sentinel-model-7"
+HEADER = "# Acceptance runs\n\n| date | cli | tokens | seconds | result |\n"
+
+# Stand-in for pytest: records argv and whether SF_ACCEPTANCE_RESULT was given, writes the result JSON
+# the real acceptance test would write, and exits with the code in STUB_PYTEST_EXIT.
+PYTEST_STUB = """\
+import json, os, sys
+log = os.environ["STUB_PYTEST_LOG"]
+with open(log, "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "result": os.environ.get("SF_ACCEPTANCE_RESULT")}) + "\\n")
+mode = os.environ.get("STUB_PYTEST_RESULT", "ok")
+path = os.environ.get("SF_ACCEPTANCE_RESULT")
+if path and mode == "ok":
+    with open(path, "w") as f:
+        json.dump({"cli_version": "9.8.7-test", "tokens": 65304, "seconds": 137}, f)
+elif path and mode == "garbage":
+    with open(path, "w") as f:
+        f.write("not json {")
+sys.exit(int(os.environ.get("STUB_PYTEST_EXIT", "0")))
+"""
+
+
+class Env:
+    def __init__(self, tmp_path: Path):
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        self.tmp = tmp_path
+        self.runs = tmp_path / "acceptance-runs.md"
+        self.runs.write_text(HEADER)
+        self.log = tmp_path / "pytest-calls.jsonl"
+        stub = tmp_path / "pytest_stub.py"
+        stub.write_text(PYTEST_STUB)
+        self.bin = tmp_path / "bin"
+        self.bin.mkdir()
+        claude = self.bin / "claude"
+        claude.write_text("#!/bin/sh\necho '9.8.7-test (Claude Code)'\n")
+        claude.chmod(0o755)
+        py_dir = str(Path(sys.executable).parent)
+        self.path_with_cli = f"{self.bin}{os.pathsep}{py_dir}"
+        self.path_without_cli = py_dir
+        self.base = {
+            "PATH": self.path_with_cli,
+            "HOME": str(tmp_path),
+            "SF_ACCEPTANCE_RUNS_FILE": str(self.runs),
+            "SF_ACCEPTANCE_PYTEST": f"{sys.executable} {stub}",
+            "SF_ACCEPTANCE_MODEL": MODEL,
+            "STUB_PYTEST_LOG": str(self.log),
+        }
+
+    def _env(self, env: dict) -> dict:
+        full = {**self.base, **env}
+        return {k: v for k, v in full.items() if v is not None}
+
+    def run(self, stdin: str | None, **env) -> subprocess.CompletedProcess:
+        """Run the wrapper with a pipe (or /dev/null) on stdin: no TTY."""
+        return subprocess.run(
+            [sys.executable, str(WRAPPER)],
+            input=stdin,
+            stdin=None if stdin is not None else subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=self._env(env),
+            timeout=60,
+            check=False,
+        )
+
+    def run_tty(self, answer: str, **env) -> subprocess.CompletedProcess:
+        """Run the wrapper on a pseudo-terminal and type `answer` into it."""
+        master, slave = pty.openpty()
+        proc = subprocess.Popen(
+            [sys.executable, str(WRAPPER)],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            cwd=REPO,
+            env=self._env(env),
+            close_fds=True,
+        )
+        os.close(slave)
+        os.write(master, answer.encode())
+        chunks = []
+        deadline = time.monotonic() + 60
+        try:
+            while time.monotonic() < deadline:
+                if select.select([master], [], [], 0.2)[0]:
+                    try:
+                        data = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    chunks.append(data)
+                elif proc.poll() is not None:
+                    break
+            rc = proc.wait(timeout=max(0.1, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            rc = proc.wait()
+        finally:
+            os.close(master)
+        return subprocess.CompletedProcess(
+            proc.args, rc, b"".join(chunks).decode(errors="replace"), ""
+        )
+
+    def pytest_calls(self) -> list[dict]:
+        if not self.log.exists():
+            return []
+        return [json.loads(x) for x in self.log.read_text().splitlines()]
+
+    def appended(self) -> list[str]:
+        text = self.runs.read_text()
+        assert text.startswith(HEADER), (
+            "the wrapper must only append; the runs file header changed"
+        )
+        return text[len(HEADER) :].splitlines()
+
+
+def _out(p: subprocess.CompletedProcess) -> str:
+    return p.stdout + p.stderr
+
+
+@pytest.mark.parametrize("opt_in", [None, "", "0", "yes"])
+def test_no_opt_in_runs_nothing(tmp_path, opt_in):
+    """FR-013/FR-014: without SF_ACCEPTANCE=1 print why, exit 0, run no pytest, append no line."""
+    e = Env(tmp_path)
+    p = e.run_tty("yes\n", SF_ACCEPTANCE=opt_in)
+    out = _out(p)
+    assert p.returncode == 0, (
+        f"without SF_ACCEPTANCE=1 the wrapper must exit 0, got {p.returncode}: {out!r}"
+    )
+    assert "SF_ACCEPTANCE" in out, (
+        f"the wrapper must say why it ran nothing (name SF_ACCEPTANCE): {out!r}"
+    )
+    assert e.pytest_calls() == [], "without the opt-in the wrapper must run no pytest"
+    assert e.appended() == [], (
+        "without the opt-in the wrapper must append no line to the runs file"
+    )
+    assert MODEL not in out, (
+        "without the opt-in the wrapper must not ask the paid-run confirmation"
+    )
+
+
+def _assert_refused(e, p):
+    out = _out(p)
+    assert p.returncode == 2, (
+        f"no TTY or an answer other than `yes` must exit 2, got {p.returncode}: {out!r}"
+    )
+    assert e.pytest_calls() == [], "an unconfirmed run must start no pytest"
+    assert e.appended() == [], "an unconfirmed run must append no line"
+
+
+def test_confirmation_required_and_shows_the_cap(tmp_path):
+    """FR-013: with the opt-in but no TTY (devnull, or a piped `yes`), or on a TTY with an answer other than
+    `yes`, the wrapper exits 2, runs no pytest, appends no line; where a prompt is shown (the TTY cases) it
+    names the model and says the run is paid (ruling 2026-12-03: no spend cap is asserted either way)."""
+    for i, stdin in enumerate([None, "yes\n"]):
+        e = Env(tmp_path / f"notty{i}")
+        _assert_refused(e, e.run(stdin, SF_ACCEPTANCE="1"))
+
+    for i, answer in enumerate(["no\n", "y\n", "YES\n", "\n"]):
+        e = Env(tmp_path / f"tty{i}")
+        p = e.run_tty(answer, SF_ACCEPTANCE="1")
+        out = _out(p)
+        assert MODEL in out, (
+            f"the prompt shown for answer {answer!r} must name the model {MODEL!r}: {out!r}"
+        )
+        assert re.search(r"\bpaid\b", out, re.IGNORECASE), (
+            f"the prompt shown for answer {answer!r} must say the run is paid: {out!r}"
+        )
+        _assert_refused(e, p)
+
+
+def test_run_appends_one_line_and_propagates_exit(tmp_path):
+    """FR-014: after `yes` run pytest on acceptance/, append exactly one line, exit with pytest's code;
+    a failing pytest (the real acceptance test fails when the CLI is missing or logged out, T085) gives
+    exit 1 and a fail line; unreadable token usage fails closed. Typed `yes` goes through a pty."""
+    now = datetime.now(tz=UTC).date()
+    dates = {(now + timedelta(days=d)).isoformat() for d in (-1, 0, 1)}
+    yes = {"SF_ACCEPTANCE": "1"}
+
+    def fields(line):
+        return [f.strip() for f in line.strip().strip("|").split("|")]
+
+    # pass: pytest exits 0 and writes {cli_version, tokens, seconds}
+    e = Env(tmp_path / "pass")
+    p = e.run_tty("yes\n", **yes, STUB_PYTEST_EXIT="0")
+    calls = e.pytest_calls()
+    assert len(calls) == 1, (
+        f"after `yes` the wrapper must run pytest exactly once, ran {len(calls)}: {_out(p)!r}"
+    )
+    assert any(a.rstrip("/") == "acceptance" for a in calls[0]["argv"]), (
+        f"pytest must be run on the acceptance/ directory, argv was {calls[0]['argv']}"
+    )
+    assert calls[0]["result"], (
+        "the wrapper must hand pytest a SF_ACCEPTANCE_RESULT path to write usage to"
+    )
+    assert p.returncode == 0, (
+        f"a passing run must exit with pytest's 0, got {p.returncode}: {_out(p)!r}"
+    )
+    lines = e.appended()
+    assert len(lines) == 1, f"exactly one line must be appended per run, got {lines!r}"
+    line = lines[0]
+    f = fields(line)
+    assert f[0] in dates, (
+        f"the line's date field must be today (UTC, +-1 day) {sorted(dates)}: {line!r}"
+    )
+    assert "9.8.7-test" in f, (
+        f"the line must carry the CLI version from the result: {line!r}"
+    )
+    assert "65304" in f, (
+        f"the line must carry the token usage from the result: {line!r}"
+    )
+    assert "137" in f, (
+        f"the line must carry the duration in seconds from the result: {line!r}"
+    )
+    assert f[-1] == "pass", f"a passing run must be recorded as pass: {line!r}"
+
+    # fail: pytest's exit code is propagated and the line says fail
+    e = Env(tmp_path / "fail")
+    p = e.run_tty("yes\n", **yes, STUB_PYTEST_EXIT="1", STUB_PYTEST_RESULT="none")
+    assert p.returncode == 1, (
+        f"a failing acceptance run (e.g. missing CLI) must exit 1, got {p.returncode}"
+    )
+    lines = e.appended()
+    assert len(lines) == 1, (
+        f"a failing run must still append exactly one line, got {lines!r}"
+    )
+    assert fields(lines[0])[-1] == "fail", (
+        f"a failing run must be recorded as fail: {lines[0]!r}"
+    )
+    assert fields(lines[0])[0] in dates, (
+        f"the fail line's date field must be today: {lines[0]!r}"
+    )
+
+    # pytest's own non-zero code (not just 1) is propagated
+    e = Env(tmp_path / "five")
+    p = e.run_tty("yes\n", **yes, STUB_PYTEST_EXIT="5", STUB_PYTEST_RESULT="none")
+    assert p.returncode == 5, (
+        f"the wrapper must exit with pytest's code 5, got {p.returncode}"
+    )
+
+    # CLI absent from PATH while pytest fails (as the real acceptance test does, T085): exit 1, one fail
+    # line. This does NOT show the wrapper detects the CLI itself, only that a failing run is recorded.
+    e = Env(tmp_path / "nocli")
+    p = e.run_tty(
+        "yes\n",
+        **yes,
+        PATH=e.path_without_cli,
+        STUB_PYTEST_EXIT="1",
+        STUB_PYTEST_RESULT="none",
+    )
+    assert p.returncode == 1, (
+        f"a missing CLI must exit 1, got {p.returncode}: {_out(p)!r}"
+    )
+    lines = e.appended()
+    assert len(lines) == 1 and fields(lines[0])[-1] == "fail", (
+        f"a missing CLI must append exactly one fail line, got {lines!r}"
+    )
+
+    # unreadable token usage fails closed even though pytest exited 0
+    for mode in ("garbage", "none"):
+        e = Env(tmp_path / mode)
+        p = e.run_tty("yes\n", **yes, STUB_PYTEST_EXIT="0", STUB_PYTEST_RESULT=mode)
+        assert p.returncode != 0, (
+            f"unreadable token usage ({mode}) must fail closed with a non-zero exit, got 0: {_out(p)!r}"
+        )
+        lines = e.appended()
+        assert len(lines) == 1, (
+            f"unreadable usage ({mode}) must still append one line, got {lines!r}"
+        )
+        assert fields(lines[0])[-1] == "fail", (
+            f"unreadable usage ({mode}) must be recorded as fail, not pass: {lines[0]!r}"
+        )
