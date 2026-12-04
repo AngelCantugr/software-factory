@@ -53,8 +53,8 @@ command run and the output keys observed, and each unanswered question is marked
    post-reboot sessions and for how long; and which user, project and repository settings, hooks and
    MCP configuration apply to `-p` and `--bg` sessions and whether they can be excluded. If any answer
    is `[unverified]` or negative, this spec is amended before the plan is written.
-4. **Given** the spike's results, **When** the plan is written, **Then** it cites the findings file for
-   every CLI behaviour it relies on, and none that is `[unverified]`.
+4. **Given** the spike's results, **When** PR 2 begins, **Then** the plan cites the findings file for
+   every CLI behaviour it relies on, and none is `[unverified]` without a decision rule in the plan.
 
 ---
 
@@ -293,14 +293,16 @@ starts no session; the default `uv run pytest -q` never collects it.
   approved one; they are never taken from the process environment, the operator's settings, or any
   value the runner read from the repository. `Runner` and the core are unchanged. The runner has no other copy to compare against; the only
   `args` it can receive are the sealed ones.
-- **FR-006**: This requirement ships in the same pull request layer as FR-003 and FR-004. The session
+- **FR-006**: The session MUST be started with the CLI's user, project and local settings and MCP
+  configuration excluded (exact flags recorded by the spike); if that cannot be achieved the launch is
+  refused. This requirement ships in the same pull request layer as FR-003 and FR-004. The session
   MUST start with an environment containing only an allowlisted set of
   variables, defined in one place and listed in the plan; every other variable of the factory's own
   process MUST be absent. The factory runs no supervisor process of its own (the CLI's `--bg` owns the session);
   if the plan adds one, it MUST be launched with `-I -P` (constitution V).
 - **FR-007**: The session MUST run with the permission mode and the spend cap taken from the sealed
-  launch description's `args`. A launch description whose cap is absent, non-numeric, zero or negative
-  MUST be refused at launch. A permission mode of `bypassPermissions`, or any value outside the set the
+  launch description's `args`. A launch description whose cap is absent, non-numeric, zero or negative,
+  or above 5.00 US dollars, MUST be refused at launch. A permission mode of `bypassPermissions`, or any value outside the set the
   plan allows, MUST be refused at launch. Refused at launch means: no session and no checkout is
   created, the source repository's `git branch --list` is unchanged, and the core sees an exception (its unknown-outcome path); the order then reaches `failed`
   with `LAUNCH_NOT_FOUND` through resolve after the launch grace.
@@ -332,7 +334,7 @@ starts no session; the default `uv run pytest -q` never collects it.
   pass or fail. A declined confirmation or a missing opt-in runs no pytest and writes no line. The file is the checked-in gate for issue #16.
 - **FR-015**: Issue #16 MUST be closed by this feature's final pull request, and the follow-ups it
   cannot cover MUST each have a GitHub issue linked from that pull request: Codex, pi and Kimi
-  harness runners, the sandbox placement, and cloud runners.
+  harness runners, the sandbox placement, cloud runners, and validating runner args at seal time.
 
 ### Key Entities
 
@@ -367,8 +369,10 @@ starts no session; the default `uv run pytest -q` never collects it.
   tests, and adds under 30 seconds of wall-clock time on the 4-core cloud environment 003 uses as its reference.
 - **SC-005**: One on-demand acceptance run against the real CLI passes, with 0 sessions left after
   teardown, recorded spend not above its cap, and a line appended to `acceptance-runs.md`; issue #16 is closed by the final pull request.
-- **SC-006**: The spike's findings file exists before the plan is written, with 0 `[unverified]`
-  entries for any behaviour the plan depends on.
+- **SC-006**: Before PR 2 begins, `s4-findings.md` exists and every S4 row the plan relies on is
+  either verified or resolved by a decision rule in `plan.md`; any outcome outside those rules amends
+  this spec first. (Amended 2026-12-04: the plan was written on partial findings, with the live spike
+  gated before PR 2.)
 
 ## Assumptions
 

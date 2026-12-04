@@ -97,6 +97,10 @@ Taskfile.yml                   # PR 4: acceptance:claude-local (confirmation, wr
 **Structure Decision**: a small `runners/` package beside the core (not inside it), one module per
 concern, so adding `claude@sbx` later reuses `claude_local_args` and `_proc` without touching the core.
 
+## Outcome tests (for `tasks`)
+
+Each spec FR and Edge Case gets its own [RED] task citing it, including: unsafe `order_id`, symlinked checkout path, wrong branch, non-absolute or non-git `repo`, bad `base_sha`, unknown key or non-object `args`, each cap and mode refusal ending with 0 starts and an unchanged branch list, allowlist both ways, `model` beating an environment `ANTHROPIC_MODEL`, two orders concurrently, lookup for an unknown order, lookup after reboot, lookup never mutating (tree snapshot), listing error, hang and bad JSON as three inconclusive cases, and a test that default collection does not include `acceptance/`.
+
 ## S4 decision rules
 
 | S4 row | If verified | Fallback (spec amended) |
@@ -104,8 +108,14 @@ concern, so adding `claude@sbx` later reuses `claude_local_args` and `_proc` wit
 | cap applies to `--bg` | mode `bg` | mode `print` only if S4 names a verifiable post-start lookup source; else `--bg` only and the spec is amended (R1) |
 | `--session-id` honoured by `--bg` | handle = deterministic id | handle = printed id, lookup by `name` (R2) |
 | login is OAuth in the config dir | key stays out of the allowlist | add `ANTHROPIC_API_KEY` to the constant (R5) |
-| `claude rm` is not used for worktrees the runner made | cleanup is `git worktree remove` | unchanged |
-| a `-p`/`bg` session inherits repo hooks and settings | pass `--setting-sources user` | leave as is, record the exposure |
+| settings isolation flags exclude user/project/local settings and MCP | pass them, assert in argv (R4a) | refuse to launch, amend the spec |
+| `--bg` runs a prompt unattended | proceed | amend the spec |
+| same session id started twice | refused or reuses: relaunch with the same id is safe | `launch` never relaunches a receipt without a listed session: `RunnerError()` |
+| a `-p` session is listed in `agents` | print mode allowed | print mode disallowed (R1) |
+| `agents --all` keeps finished and stopped sessions | `lookup` None means never launched | amend the spec (reboot edge case) |
+| where spend is reported | acceptance records it | acceptance fails closed, no pass recorded |
+| each allowed permission mode runs without a terminal | keep it | drop it from the allowed set |
+| `claude rm` removes a worktree the runner made | not used for worktrees | `git worktree remove` only |
 
 If T001 returns anything outside both columns, the spec is amended before PR 2 begins.
 
@@ -115,15 +125,15 @@ PRs depend on the one below. Each layer is green and mergeable on its own (AGENT
 
 | PR | Branch | Contents | Spec |
 |---|---|---|---|
-| 1 | `004-claude-local-runner-1-spike-args` | T001 live spike -> `s4-findings.md`; `claude_stub.py`; `_proc.py`; `claude_local_args.py` with validation and env allowlist; unit tests | FR-001, 006, 007 (validation), 009, 010, 012 (stub) |
-| 2 | `004-claude-local-runner-2-launch` | worktree + receipt + launch, idempotent relaunch, refusals leave no branch or checkout, env and cap in the stub's recorded argv, source repo untouched | FR-002 to 007, 011, 012 (US2, US5) |
-| 3 | `004-claude-local-runner-3-lookup-text` | lookup, crash/recover with injected clock past the launch grace, `late_handle`, canary sweep over six failure cases | FR-008, 009, 012 (US3, US4) |
-| 4 | `004-claude-local-runner-4-acceptance` | real-CLI acceptance test, `task acceptance:claude-local`, teardown, `acceptance-runs.md`, follow-up issues, `Closes #16` | FR-013 to 015 (US6) |
+| 1 | `004-claude-local-runner-1-spike-args` | T001 live spike (human-gated, paid, SKIP-TDD, blocks every PR 2+ task; PR 2 and 3 tasks are generated after it returns) -> `s4-findings.md`; stub `delay` mode; `claude_stub.py`; `_proc.py`; `claude_local_args.py` with validation and env allowlist; unit tests | FR-001, 006, 007 (validation), 009, 010, 012 (stub) |
+| 2 | `004-claude-local-runner-2-launch` | worktree + receipt + launch, idempotent relaunch, refusals leave no branch or checkout, env, cap, mode and isolation flags in the stub's recorded argv, source repo untouched (reusing `tests/support/tree.py`), launch-side canary cases (missing executable, non-zero exit, hang, bad SHA), `RUNNER_ID` wiring test through `OrderCore` | FR-002 to 007, 011, 012 (US2, US5) |
+| 3 | `004-claude-local-runner-3-lookup-text` | lookup, crash/recover (real kill, reusing `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the launch grace), `late_handle`, lookup-side canary cases, `task runner:time` and `timings.md` | FR-008, 009, 012 (US3, US4) |
+| 4 | `004-claude-local-runner-4-acceptance` | `scripts/acceptance_claude_local.py` and its tests (R8a), real-CLI acceptance test, `task acceptance:claude-local`, teardown, `acceptance-runs.md` with header, follow-up issues (SKIP-TDD), `tests/contract/test_sc_coverage.py` extended with 004. Merge waits for one real paid run, which needs Angel; `Closes #16` | FR-013 to 015 (US6) |
 
 FR-006 (allowlist) and FR-007 (cap, mode) ship in PR 2 with the first real start, as the spec requires.
 
 SC to artifact: SC-001 `test_claude_local_crash.py`; SC-002 `test_claude_local_text.py`; SC-003
-`test_claude_local_launch.py`; SC-004 the suite timing in the PR 3 description; SC-005
+`test_claude_local_launch.py`; SC-004 `specs/004-claude-local-runner/timings.md` written by `task runner:time` (three timed suite runs, as 003's `journeys:time`); SC-005
 `acceptance-runs.md`; SC-006 `s4-findings.md` (no `[unverified]` row left that a rule above relies on).
 
 ## Risks
@@ -132,11 +142,14 @@ SC to artifact: SC-001 `test_claude_local_crash.py`; SC-002 `test_claude_local_t
 |---|---|
 | `--bg` does not honour the cap | R1 fallback to detached `-p`; decided in T001, before PR 2 |
 | Listing slow to show a fresh session, so `lookup` says `None` and the order is marked `failed` for a running session | the receipt check (R3) plus a short bounded retry in `lookup` (3 tries, 1 s); tested with the stub's `delay` mode |
-| Orphan worktrees and branches after a failed order | documented manual removal; automation out of scope |
+| Orphan worktrees and branches after a failed order | manual removal in the quickstart: `git -C <repo> worktree remove <root>/<id>/work`, `git -C <repo> branch -D factory/<id>`, `rm -r <root>/<id>`; automation out of scope |
+| Angel approves an order whose args are certain to be refused | known limitation; seal-time validation is a follow-up issue (FR-015) |
+| The operator's settings widen a session | required isolation flags (R4a) |
 | Acceptance leaves a running paid session | teardown stops and removes, then asserts 0 remain; a failure fails the run (FR-013) |
 
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Constitution II: a paid real dispatch from an acceptance test without a gateway prompt | Issue #16 asks for proof against the real CLI; the gateway does not exist yet | A fake-only proof is what 003 already did. A CI run has no way to ask. The typed confirmation showing the cap is the closest available prompt (R9). |
+| Constitution II: a paid real dispatch from an acceptance test without a gateway prompt | Issue #16 asks for proof against the real CLI; the gateway does not exist yet | A fake-only proof is what 003 already did. A CI run has no way to ask. The typed confirmation showing the cap slows a model that can allocate a pseudo-terminal but does not stop it; the cap and teardown are the real limits, and the task is a new command a model session can reach (R9). |
+| Plan written on partial S4 findings (spec SC-006 amended) | The live spike needs Angel's machine and login | Spending his quota from a cloud container, whose CLI may differ, gives less trustworthy facts. |

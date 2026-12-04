@@ -20,6 +20,14 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
   it and before starting the CLI would look like a success). If neither exists, `claude@local` ships
   with `--bg` only, a capless `--bg` is refused, and the spec is amended.
 
+- **S4 rows with rules** (also in plan.md): `--bg` prompt unattended; same id started twice; whether a
+  `-p` session is listed; `agents --all` retention; where spend is reported. Spend fails closed: if it
+  cannot be read, the acceptance run fails and records no pass.
+- **Print-mode spawn**: a detached child (`start_new_session=True`, stdout and stderr to the null
+  device, no wait). The 60 s bound covers only the start handshake that the mode's lookup source
+  allows; the cap is the CLI's own. Stop method for a detached print session: `claude stop` with the
+  id if it is listed; if it is not listed, print mode is not allowed.
+
 ## R2. Handle and session id
 
 - **Decision**: The session id is `uuid5(NAMESPACE_URL, "software-factory:order:" + order_id)`, passed
@@ -53,6 +61,18 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 - **Alternatives**: `claude -w` (the CLI picks name and base: rejected, spec FR-004); a clone.
 - **Validation**: `repo` must be an absolute path to an existing directory that `git rev-parse
   --git-dir` accepts; `base_sha` must be 40 hex and `git cat-file -e <sha>^{commit}`.
+
+## R4a. Settings isolation (Principles I and V)
+
+- **Decision**: Required, not best effort. The session is started with user, project and local
+  settings and MCP config excluded (candidate flags: `--setting-sources` with an empty value or a
+  factory-owned empty `--settings` file, plus `--strict-mcp-config`; T001 records the exact flags that
+  work). The stub asserts those flags in argv. If isolation cannot be achieved, `claude@local` refuses
+  to launch and the spec is amended; there is no "leave as is" branch.
+- **Rationale**: the operator's settings can add hooks, MCP servers, allow rules and an `env` block
+  that are not sealed or hashed.
+- **Git hooks**: git runs with a minimal env and `-c core.hooksPath=/dev/null` so a source-repo
+  `post-checkout` hook never runs during `git worktree add`.
 
 ## R5. Environment allowlist
 
@@ -91,10 +111,23 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 - **Decision**: `tests/fakes/claude_stub.py` is a Python script installed on `PATH` as `claude` in each
   test's temp dir. It appends one JSON line per invocation (argv, selected env, cwd) to a log, answers
   `agents --json`, prints a fixed session id for `--bg`, and obeys `STUB_MODE` (`ok`, `fail`, `hang`,
-  `canary`, `dup`, `badjson`). The real-CLI acceptance test lives in a top-level `acceptance/` directory, outside
+  `canary`, `dup`, `badjson`, `delay`). The real-CLI acceptance test lives in a top-level `acceptance/` directory, outside
   `testpaths = ["tests"]` in `pyproject.toml` (no config change needed) (deselected, not skipped, constitution VII); `task acceptance:claude-local`
   runs it with `pytest acceptance/ -p no:cacheprovider` after the confirmation prompt.
 - **Rationale**: Spec FR-012 and FR-013. A fake with call counts is the repo's existing pattern.
+
+## R8a. Acceptance wrapper and result channel
+
+- **Decision**: the wrapper is `scripts/acceptance_claude_local.py` (stdlib), run by
+  `task acceptance:claude-local`. Order: no `SF_ACCEPTANCE=1` -> print why, exit 0, no pytest, no line;
+  opt-in but no TTY or answer other than `yes` -> exit 2, no pytest, no line; else run
+  `pytest acceptance -p no:cacheprovider` with `SF_ACCEPTANCE_RESULT=<tmp json>`; the test writes
+  `{cli_version, spend_usd, seconds}` there; the wrapper appends one line (date, CLI version, spend,
+  seconds, pass or fail from the exit code) to `acceptance-runs.md`. Default cap: 1.00 USD
+  (`SF_ACCEPTANCE_CAP_USD`), shown in the prompt. Tested against the stand-in `claude` with stdin
+  controlled.
+- **Teardown**: `claude stop <id>`, then `claude rm <id>`, then `git worktree remove` and
+  `git branch -D`; "0 sessions remain" refers to `claude agents --json --all`.
 
 ## R9. Constitution II deviation for the paid acceptance run
 
@@ -102,6 +135,8 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
   justification (R5 of the exploration): a model with Bash can already run `claude` directly, so the
   factory's gate adds nothing against a model that has Bash; what the acceptance task can still
   guarantee is that **no run happens without Angel typing yes to a prompt that shows the cap**, which
-  a model that cannot attach a terminal cannot answer. Spend is capped by the CLI, and the run tears
+  a model must allocate a pseudo-terminal to answer, which slows it but does not stop it; the real
+  limits are the cap and the teardown. The task is a new command reachable from a model session and is
+  listed as such in Complexity Tracking. Spend is capped by the CLI, and the run tears
   its sessions down.
 - **Alternatives**: running it only in CI (no confirmation possible; rejected, spec Assumptions).

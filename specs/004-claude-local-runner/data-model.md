@@ -12,8 +12,8 @@ No new store table, no schema change. Everything below is either a value inside 
 | `args.repo` | string | absolute path of an existing git repository |
 | `args.base_sha` | string | 40 lowercase hex, an existing commit of `repo` |
 | `args.branch` | string | MUST equal `factory/<order_id>` |
-| `args.permission_mode` | string | one of `acceptEdits`, `dontAsk`, `plan`, `manual`; never `bypassPermissions`, never `auto` |
-| `args.max_budget_usd` | number | finite, > 0, <= `MAX_BUDGET_CEILING` (a constant, default 5.0) |
+| `args.permission_mode` | string | one of `acceptEdits`, `dontAsk`, `plan` (each confirmed by T001 to run without a terminal); never `bypassPermissions`, `auto` or `manual` |
+| `args.max_budget_usd` | number | finite, > 0, <= 5.00 (spec FR-007) |
 
 Any other key, a non-object `args`, a `bool` where a number is expected: refused at launch.
 
