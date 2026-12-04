@@ -188,8 +188,8 @@
 
 ### Real-CLI test
 
-- [ ] T084 [RED] Write failing test: `acceptance/test_claude_local_real.py` exists, defines `test_real_claude_local_launch`, and the default collection (`uv run pytest --collect-only -q`) lists nothing under `acceptance/`, with `testpaths` still `["tests"]` — `tests/contract/test_acceptance_excluded.py::test_acceptance_test_exists_and_is_excluded_from_default_collection` (FR-013: excluded, not skipped)
-- [ ] T085 [GREEN] Implement the real-CLI acceptance test (create, approve, seal, dispatch, lookup after a simulated crash, `late_handle`, canary, then the teardown helper; fails when the CLI is missing or logged out) — `acceptance/test_claude_local_real.py` (pairs: T084)
+- [x] T084 [RED] Write failing test: `acceptance/test_claude_local_real.py` exists, defines `test_real_claude_local_launch`, and the default collection (`uv run pytest --collect-only -q`) lists nothing under `acceptance/`, with `testpaths` still `["tests"]` — `tests/contract/test_acceptance_excluded.py::test_acceptance_test_exists_and_is_excluded_from_default_collection` (FR-013: excluded, not skipped)
+- [x] T085 [GREEN] Implement the real-CLI acceptance test (create, approve, seal, dispatch, lookup after a simulated crash, `late_handle`, canary, then the teardown helper; fails when the CLI is missing or logged out) — `acceptance/test_claude_local_real.py` (pairs: T084)
 
 ### Wiring and gate
 
