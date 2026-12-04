@@ -1,4 +1,4 @@
-"""Launch-argument validation for the claude-local runner (FR-004, FR-005, FR-007, FR-011)."""
+"""Launch-argument validation for the claude-local runner (FR-004, FR-005, FR-006, FR-007, FR-011)."""
 
 import re
 from collections.abc import Mapping
@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 
 from software_factory.runners._proc import RunnerError
 
+ENV_ALLOWLIST = ("PATH", "HOME", "USER")
 ALLOWED_PERMISSION_MODES = frozenset({"acceptEdits", "dontAsk", "plan"})
 _ARG_KEYS = frozenset({"brief", "repo", "base_sha", "branch", "permission_mode"})
 _SAFE_ORDER_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
@@ -70,3 +71,8 @@ def parse_launch_args(order_id: str, launch_description: object) -> LaunchArgs:
         branch=args["branch"],
         permission_mode=args["permission_mode"],
     )
+
+
+def build_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """Return only the allowlisted variables that are set in ``environ`` (FR-006)."""
+    return {name: environ[name] for name in ENV_ALLOWLIST if name in environ}

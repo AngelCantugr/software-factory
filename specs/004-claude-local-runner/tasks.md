@@ -44,8 +44,8 @@
 
 ### Environment allowlist
 
-- [ ] T018 [RED] Write failing test: from a polluted environment (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LOGNAME`, `SHELL`, `TMPDIR`, `AWS_SECRET_ACCESS_KEY`, `PATH`, `HOME`, `USER`) `build_env` keeps exactly `PATH`, `HOME`, `USER` and nothing else, and `ENV_ALLOWLIST == ("PATH", "HOME", "USER")` is the only definition — `tests/unit/test_claude_local_args.py::test_build_env_keeps_only_the_allowlist` (FR-006; S4 row 34)
-- [ ] T019 [GREEN] Implement `ENV_ALLOWLIST` and `build_env(environ)` — `src/software_factory/runners/claude_local_args.py` (pairs: T018)
+- [x] T018 [RED] Write failing test: from a polluted environment (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LOGNAME`, `SHELL`, `TMPDIR`, `AWS_SECRET_ACCESS_KEY`, `PATH`, `HOME`, `USER`) `build_env` keeps exactly `PATH`, `HOME`, `USER` and nothing else, and `ENV_ALLOWLIST == ("PATH", "HOME", "USER")` is the only definition — `tests/unit/test_claude_local_args.py::test_build_env_keeps_only_the_allowlist` (FR-006; S4 row 34)
+- [x] T019 [GREEN] Implement `ENV_ALLOWLIST` and `build_env(environ)` — `src/software_factory/runners/claude_local_args.py` (pairs: T018)
 
 ### Stand-in executable
 
