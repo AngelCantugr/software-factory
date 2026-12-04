@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "New adapter behind the Runner port with real-CLI acceptance and layered PRs, matching 001 to 003, so the separate tasks stage and converge earn their cost.",
+  "explored_from": null
+}
