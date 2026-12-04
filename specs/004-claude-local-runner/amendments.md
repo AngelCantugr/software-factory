@@ -207,3 +207,20 @@ issue: PR #23 Codex P1
 #### why
 The absent-base-SHA order-fails assertion depends on lookup, which lands in PR 3; it moves here so PR 2 stays independently green.
 
+### A-008 · amend · T027
+date: 2026-12-04
+issue: PR #23 Codex P2
+
+#### was
+```markdown
+- [ ] T027 [RED] Write failing test: the recorded argv is exactly `<abs claude> --bg --model <model> --permission-mode <mode> --setting-sources "" --strict-mcp-config -n factory/<order_id> -- <brief>` with `cwd` the order worktree, the brief after `--`, and cents converted to dollars without a float in the sealed value — `tests/integration/test_claude_local_launch.py::test_argv_has_isolation_flags_and_brief_after_separator` (FR-005, FR-006, FR-007)
+```
+
+#### now
+```markdown
+- [ ] T027 [RED] Write failing test: the recorded argv is exactly `<abs claude> --bg --model <model> --permission-mode <mode> --setting-sources "" --strict-mcp-config -n factory/<order_id> -- <brief>` with `cwd` the order worktree, the brief after `--`, and no `--max-budget-usd` or other budget flag anywhere in it — `tests/integration/test_claude_local_launch.py::test_argv_has_isolation_flags_and_brief_after_separator` (FR-005, FR-006, FR-007)
+```
+
+#### why
+A-001 removed max_budget_cents, so no sealed value exists to convert; the test must instead prove no budget flag reaches the argv.
+
