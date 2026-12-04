@@ -104,6 +104,37 @@ def test_shape_refusals(tmp_path, mutate):
 
 
 @pytest.mark.parametrize(
+    ("model", "accepted"),
+    [
+        pytest.param("haiku", False, id="alias-haiku"),
+        pytest.param("sonnet", False, id="alias-sonnet"),
+        pytest.param("", False, id="empty"),
+        pytest.param("claude", False, id="claude-only"),
+        pytest.param("claude-", False, id="claude-dash-only"),
+        pytest.param("claude-sonnet 5", False, id="space"),
+        pytest.param("claude-sonnet-5-5", True, id="full-sonnet"),
+        pytest.param("claude-haiku-5-5", True, id="full-haiku"),
+        pytest.param("claude-opus-5-5", True, id="full-opus"),
+    ],
+)
+def test_model_must_be_a_full_id(tmp_path, model, accepted):
+    parse = _parse("model must be a full id claude-<name>-<version>, never an alias (FR-005)")
+    description = _description(str(tmp_path), model=model)
+    if accepted:
+        launch_args = parse(ORDER_ID, description)
+        assert launch_args.model == model, (
+            f"full model id {model!r} must still parse and be carried through unchanged (FR-005)"
+        )
+        return
+    with pytest.raises(RunnerError):
+        parse(ORDER_ID, description)
+        pytest.fail(
+            f"model {model!r} is not a full id of the form claude-<name>-<version>; "
+            "parse_launch_args must refuse it with RunnerError (FR-005; S4 rows 3 and 12)"
+        )
+
+
+@pytest.mark.parametrize(
     ("order_id", "overrides"),
     [
         pytest.param(ORDER_ID, {"repo": "relative/path"}, id="repo-relative"),
