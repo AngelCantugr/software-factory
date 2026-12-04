@@ -173,3 +173,37 @@ issue: PR 23 Codex review
 #### why
 Codex review of PR 23 (2026-12-04): a 64 KiB stdout bound would truncate valid session listings that grow with finished sessions, so every later launch would fail before starting a session.
 
+### A-006 · amend · T051
+date: 2026-12-04
+issue: PR #23 Codex P1
+
+#### was
+```markdown
+- [ ] T051 [RED] Write failing test: a well-formed 40-hex `base_sha` absent from the repository raises `RunnerError`, `git worktree add` leaves no checkout, the stub records 0 starts, no receipt exists and the branch list is unchanged; through `OrderCore` with the clock past the launch grace the order ends `failed` with `LAUNCH_NOT_FOUND` — `tests/integration/test_claude_local_launch.py::test_absent_base_sha_refused_and_order_fails_after_grace` (FR-004, FR-007; US2 scenario 5)
+```
+
+#### now
+```markdown
+- [ ] T051 [RED] Write failing test: a well-formed 40-hex `base_sha` absent from the repository raises `RunnerError`, `git worktree add` leaves no checkout, the stub records 0 starts, no receipt exists and the branch list is unchanged — `tests/integration/test_claude_local_launch.py::test_absent_base_sha_refused` (FR-004, FR-007; US2 scenario 5)
+```
+
+#### why
+PR 2's lookup raises until PR 3, so OrderCore.resolve records resolution_inconclusive and the order never reaches failed; asserting that outcome in PR 2 makes the layer fail its own suite gate and breaks AGENTS.md independent mergeability.
+
+### A-007 · amend · T063
+date: 2026-12-04
+issue: PR #23 Codex P1
+
+#### was
+```markdown
+- [ ] T063 [RED] Write failing test (real process kill with `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the 60 s launch grace): kill between launch and commit, restart, resolve; the order is `running` with the same handle and the stub recorded exactly one start; repeated for 20 orders in fresh stores, 10 of them crashed. A second test forges a `late_handle` race through the store (as 003 FR-008b does) and ends with the stored handle equal to the listed `id`; a third lists a session with `state: done` and still gets its `id` — `tests/integration/test_claude_local_crash.py::test_crash_between_launch_and_commit_finds_the_session` (FR-003, FR-008, SC-001; US3)
+```
+
+#### now
+```markdown
+- [ ] T063 [RED] Write failing test (real process kill with `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the 60 s launch grace): kill between launch and commit, restart, resolve; the order is `running` with the same handle and the stub recorded exactly one start; repeated for 20 orders in fresh stores, 10 of them crashed. A second test forges a `late_handle` race through the store (as 003 FR-008b does) and ends with the stored handle equal to the listed `id`; a third lists a session with `state: done` and still gets its `id`; a fourth launches with a well-formed 40-hex `base_sha` absent from the repository and, through `OrderCore` with the clock past the launch grace, the order ends `failed` with `LAUNCH_NOT_FOUND` — `tests/integration/test_claude_local_crash.py::test_crash_between_launch_and_commit_finds_the_session` (FR-003, FR-004, FR-008, SC-001; US2 scenario 5, US3)
+```
+
+#### why
+The absent-base-SHA order-fails assertion depends on lookup, which lands in PR 3; it moves here so PR 2 stays independently green.
+
