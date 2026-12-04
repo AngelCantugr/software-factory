@@ -1,0 +1,42 @@
+# Data model: Claude Local Runner
+
+No new store table, no schema change. Everything below is either a value inside the existing sealed
+`launch_description`, a handle string the core already stores, or a file under the factory-owned root.
+
+## Launch args (inside the sealed `launch_description`, runner id `claude@local`)
+
+| Field | Type | Rule |
+|---|---|---|
+| `model` | string | existing core rule (non-empty); passed as `--model` |
+| `args.brief` | string | non-empty; the session prompt; scanned at seal with the rest of `launch_description` |
+| `args.repo` | string | absolute path of an existing git repository |
+| `args.base_sha` | string | 40 lowercase hex, an existing commit of `repo` |
+| `args.branch` | string | MUST equal `factory/<order_id>` |
+| `args.permission_mode` | string | one of `acceptEdits`, `dontAsk`, `plan`, `manual`; never `bypassPermissions`, never `auto` |
+| `args.max_budget_usd` | number | finite, > 0, <= `MAX_BUDGET_CEILING` (a constant, default 5.0) |
+
+Any other key, a non-object `args`, a `bool` where a number is expected: refused at launch.
+
+## Handle
+
+A string: `uuid5(NAMESPACE_URL, "software-factory:order:" + order_id)` as text (R2). Stored by the core
+in the order's `response.handle`; compared for equality only.
+
+## Factory-owned root
+
+`<SF_RUNNER_ROOT>` (default `~/.software-factory/runners`, mode 0700, outside the store directory).
+
+```
+<root>/<order_id>/receipt.json   mode 0600: {"order_id", "session_id", "base_sha", "mode"}
+<root>/<order_id>/work/          the git worktree on factory/<order_id>
+```
+
+## State transitions
+
+None added. The runner has no state machine; the core's existing `launching -> running | failed`
+and `late_handle` carry it.
+
+## Failure surface
+
+One exception class, `RunnerError`, raised with no arguments, outside any `except` block. The core maps
+it to `LAUNCH_OUTCOME_UNKNOWN` (launch) or `resolution_inconclusive` (lookup).

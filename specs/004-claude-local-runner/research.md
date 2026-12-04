@@ -1,0 +1,104 @@
+# Research: Claude Local Runner
+
+Decisions that resolve the plan's unknowns. S4 facts cite `s4-findings.md`; a decision that rests on
+an `[unverified]` row has a decision rule that T001 applies once the live spike has run.
+
+## R1. Launch mode: detached `--bg` versus detached `-p`
+
+- **Decision**: Prefer `claude --bg` (S4: it returns immediately, prints a session id, and is listed by
+  `claude agents --json`). Use `claude -p` run as a detached child only if T001 shows the spend cap does
+  not apply to `--bg` sessions (the help says `--max-budget-usd` is print-only).
+- **Rationale**: An uncapped real run is never allowed (spec FR-007). Findability is the other half of
+  the guarantee, and `agents --json` is the one listing the CLI documents.
+- **Alternatives**: always `-p` (cap guaranteed, but a `-p` session may not appear in `agents`, so lookup
+  would rest on transcript files, which are an undocumented layout); a factory-written supervisor
+  (rejected: constitution VIII, more code defending the environment than doing the job).
+- **Decision rule** (applied in T001, recorded in `s4-findings.md`): cap honoured with `--bg` -> mode
+  `bg`. Otherwise -> mode `print`, handle still the session id, and R3's receipt becomes the lookup
+  source (the receipt is then required, not belt and braces).
+
+## R2. Handle and session id
+
+- **Decision**: The session id is `uuid5(NAMESPACE_URL, "software-factory:order:" + order_id)`, passed
+  with `--session-id`, and the session name is `factory/<order_id>`. The handle is that id.
+- **Rationale**: A deterministic id makes `launch` idempotent and `lookup` exact (find by id, not by a
+  fuzzy name): FR-003 and FR-008 follow from it. The core stores whatever string `launch` returns.
+- **Alternatives**: id chosen by the CLI and found by name (fuzzy, breaks FR-008 on name collisions).
+- **Rule**: if T001 shows `--bg` ignores `--session-id`, the handle becomes the id the CLI prints,
+  `lookup` matches on `name == "factory/<order_id>"`, and a two-match listing stays inconclusive.
+
+## R3. Receipt directory (crash between worktree and session)
+
+- **Decision**: Under the factory-owned root (`<root>/<order_id>/`), `launch` writes
+  `receipt.json` (`{"order_id", "session_id", "base_sha", "mode"}`, no runner text) with `O_NOFOLLOW`
+  and mode 0600 **before** it starts the CLI, and `lookup` returns a handle only when the session
+  listing also contains that id. A receipt without a session is "not launched" (`None`).
+- **Rationale**: It gives `launch` an idempotency anchor (FR-003, reuse only the same base SHA and
+  branch) and gives `lookup` something to check when the listing is slow to show a fresh session.
+- **Alternatives**: no receipt (the worktree directory alone could serve, but cannot say whether the
+  CLI was ever started).
+
+## R4. Isolated checkout
+
+- **Decision**: `git -C <repo> worktree add -b factory/<order_id> <root>/<order_id>/work <base_sha>`
+  (a worktree, per spec FR-004). The branch is created by the same command, so a refused launch that
+  stops earlier leaves the branch list untouched (spec SC-003). On an uncertain outcome (CLI timeout)
+  the worktree stays; on a certain pre-start failure `git worktree remove --force` and
+  `git branch -D factory/<order_id>` undo only what this launch created.
+- **Rationale**: One git command, base SHA and branch fixed by the sealed order. A clone would copy
+  the whole repository and break "uses the repository's own object store".
+- **Alternatives**: `claude -w` (the CLI picks name and base: rejected, spec FR-004); a clone.
+- **Validation**: `repo` must be an absolute path to an existing directory that `git rev-parse
+  --git-dir` accepts; `base_sha` must be 40 hex and `git cat-file -e <sha>^{commit}`.
+
+## R5. Environment allowlist
+
+- **Decision**: One module constant `ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "LC_ALL", "TERM",
+  "TMPDIR", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME")` plus
+  `ANTHROPIC_API_KEY` **only** if T001 shows the operator's login is API-key based (the CLI under
+  test reports `authMethod: oauth_token`, which lives in the config directory, so the key stays out
+  by default). `git` gets its own minimal env (`PATH`, `HOME`, `GIT_*` unset).
+- **Rationale**: Constitution V. Both directions are tested (spec US5 scenario 1).
+- **Rule**: if T001 shows a needed credential variable is missing from this list, add it to the
+  constant, never read the environment wholesale.
+
+## R6. Bounded subprocesses and no runner text
+
+- **Decision**: One helper `run_bounded(argv, env, cwd, timeout)` using `subprocess.Popen` with
+  `shell=False`, `stdin=DEVNULL`, stdout piped only when the caller needs a bounded parse (the `--bg`
+  id, the `agents --json` listing), stderr always `DEVNULL`, `start_new_session=True`, kill on timeout.
+  It returns `(returncode, bytes)` and never formats either into an exception. Failures are the single
+  class `RunnerError()` raised **outside** any `except` block (a flag, as `core.py` does), so no
+  `__cause__` or `__context__` carries text.
+- **Rationale**: Constitution V and spec FR-009 to FR-010. Timeouts: 20 s for git, 60 s for the CLI
+  start, 15 s for the listing (constants, one place).
+
+## R7. Where sealed inputs live
+
+- **Decision**: `launch_description` is `{"model": str, "args": {"permission_mode": str, "max_budget_usd":
+  number, "brief": str, "repo": str, "base_sha": str, "branch": str}}`. The caller that builds the order
+  copies the sealed values into `args` (they are covered by the request hash and secret-scanned at
+  seal as part of `launch_description`). The runner refuses any other shape, any unknown key, and a
+  `branch` other than `factory/<order_id>`.
+- **Rationale**: Spec FR-005. `Runner` and the core are unchanged (constitution IV).
+- **Alternative rejected**: extending `Runner.launch` with the sealed request (a core change).
+
+## R8. Test stand-in and acceptance gating
+
+- **Decision**: `tests/fakes/claude_stub.py` is a Python script installed on `PATH` as `claude` in each
+  test's temp dir. It appends one JSON line per invocation (argv, selected env, cwd) to a log, answers
+  `agents --json`, prints a fixed session id for `--bg`, and obeys `STUB_MODE` (`ok`, `fail`, `hang`,
+  `canary`, `dup`, `badjson`). The real-CLI acceptance test lives under `tests/acceptance/`, which
+  `testpaths` excludes (deselected, not skipped, constitution VII); `task acceptance:claude-local`
+  runs it with `pytest tests/acceptance -p no:cacheprovider` after the confirmation prompt.
+- **Rationale**: Spec FR-012 and FR-013. A fake with call counts is the repo's existing pattern.
+
+## R9. Constitution II deviation for the paid acceptance run
+
+- **Decision**: The deviation is the same one 001 FR-018 recorded, now for a real runner. Its
+  justification (R5 of the exploration): a model with Bash can already run `claude` directly, so the
+  factory's gate adds nothing against a model that has Bash; what the acceptance task can still
+  guarantee is that **no run happens without Angel typing yes to a prompt that shows the cap**, which
+  a model that cannot attach a terminal cannot answer. Spend is capped by the CLI, and the run tears
+  its sessions down.
+- **Alternatives**: running it only in CI (no confirmation possible; rejected, spec Assumptions).
