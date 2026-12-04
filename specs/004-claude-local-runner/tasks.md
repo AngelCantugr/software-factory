@@ -33,14 +33,14 @@
 
 ### Argument validation
 
-- [ ] T010 [RED] Write failing test: a valid sealed `launch_description` parses to a frozen `LaunchArgs` carrying `model`, `brief`, `repo`, `base_sha`, `branch`, `permission_mode` — `tests/unit/test_claude_local_args.py::test_valid_args_parse` (FR-005, FR-007)
-- [ ] T011 [GREEN] Implement `LaunchArgs` and `parse_launch_args(order_id, launch_description)` for the valid case — `src/software_factory/runners/claude_local_args.py` (pairs: T010)
-- [ ] T012 [RED] Write failing test (parametrized): `permission_mode` of `bypassPermissions`, `auto`, `manual`, `""`, `None`, or absent raises `RunnerError`; `acceptEdits`, `dontAsk`, `plan` pass — `tests/unit/test_claude_local_args.py::test_permission_mode_allowlist` (FR-007)
-- [ ] T013 [GREEN] Enforce the allowed modes `acceptEdits | dontAsk | plan` — `src/software_factory/runners/claude_local_args.py` (pairs: T012)
-- [ ] T014 [RED] Write failing test (parametrized): an unknown key in `args`, a non-object `args`, an empty or non-string `brief`, and an empty `model` each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_shape_refusals` (FR-005; Edge Cases)
-- [ ] T015 [GREEN] Enforce exact `args` keys and types — `src/software_factory/runners/claude_local_args.py` (pairs: T014)
-- [ ] T016 [RED] Write failing test (parametrized): a relative or missing `repo`, a `base_sha` that is not 40 lowercase hex, a `branch` other than `factory/<order_id>`, and an `order_id` that is not a safe single path component (`..`, `a/b`, empty, leading `-`, NUL) each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_repo_sha_branch_and_order_id_refused` (FR-004, FR-011)
-- [ ] T017 [GREEN] Enforce absolute `repo`, 40-hex `base_sha`, `branch == factory/<order_id>` and the safe `order_id` pattern — `src/software_factory/runners/claude_local_args.py` (pairs: T016)
+- [x] T010 [RED] Write failing test: a valid sealed `launch_description` parses to a frozen `LaunchArgs` carrying `model`, `brief`, `repo`, `base_sha`, `branch`, `permission_mode` — `tests/unit/test_claude_local_args.py::test_valid_args_parse` (FR-005, FR-007)
+- [x] T011 [GREEN] Implement `LaunchArgs` and `parse_launch_args(order_id, launch_description)` for the valid case — `src/software_factory/runners/claude_local_args.py` (pairs: T010)
+- [x] T012 [RED] Write failing test (parametrized): `permission_mode` of `bypassPermissions`, `auto`, `manual`, `""`, `None`, or absent raises `RunnerError`; `acceptEdits`, `dontAsk`, `plan` pass — `tests/unit/test_claude_local_args.py::test_permission_mode_allowlist` (FR-007)
+- [x] T013 [GREEN] Enforce the allowed modes `acceptEdits | dontAsk | plan` — `src/software_factory/runners/claude_local_args.py` (pairs: T012)
+- [x] T014 [RED] Write failing test (parametrized): an unknown key in `args`, a non-object `args`, an empty or non-string `brief`, and an empty `model` each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_shape_refusals` (FR-005; Edge Cases)
+- [x] T015 [GREEN] Enforce exact `args` keys and types — `src/software_factory/runners/claude_local_args.py` (pairs: T014)
+- [x] T016 [RED] Write failing test (parametrized): a relative or missing `repo`, a `base_sha` that is not 40 lowercase hex, a `branch` other than `factory/<order_id>`, and an `order_id` that is not a safe single path component (`..`, `a/b`, empty, leading `-`, NUL) each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_repo_sha_branch_and_order_id_refused` (FR-004, FR-011)
+- [x] T017 [GREEN] Enforce absolute `repo`, 40-hex `base_sha`, `branch == factory/<order_id>` and the safe `order_id` pattern — `src/software_factory/runners/claude_local_args.py` (pairs: T016)
 
 ### Environment allowlist
 
