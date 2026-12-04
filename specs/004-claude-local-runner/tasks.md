@@ -101,16 +101,16 @@
 
 ### Refusals leave nothing behind
 
-- [ ] T047 [RED] Write failing test (parametrized over bad mode, unknown key, relative repo, malformed SHA, wrong branch, unsafe order id): the call raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and `git branch --list` is unchanged — `tests/integration/test_claude_local_launch.py::test_refusals_start_nothing_and_leave_no_branch` (FR-007, FR-011)
-- [ ] T048 [GREEN] Validate before any side effect in `launch` — `src/software_factory/runners/claude_local.py` (pairs: T047)
-- [ ] T049 [RED] Write failing test: an absolute `repo` that is not a git repository raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and the branch list of any other repository is unchanged — `tests/integration/test_claude_local_launch.py::test_non_git_repo_refused` (FR-004; Edge Cases)
-- [ ] T050 [GREEN] Refuse a `repo` that `git rev-parse --git-dir` does not accept, before any side effect — `src/software_factory/runners/claude_local.py` (pairs: T049)
-- [ ] T051 [RED] Write failing test: a well-formed 40-hex `base_sha` absent from the repository raises `RunnerError`, `git worktree add` leaves no checkout, the stub records 0 starts, no receipt exists and the branch list is unchanged — `tests/integration/test_claude_local_launch.py::test_absent_base_sha_refused` (FR-004, FR-007; US2 scenario 5) (amended: A-006)
-- [ ] T052 [GREEN] Check the commit with `git cat-file -e <sha>^{commit}` before creating the worktree and remove nothing else — `src/software_factory/runners/claude_local.py` (pairs: T051)
-- [ ] T053 [RED] Write failing test: a missing or non-executable `claude` raises `RunnerError` and removes the worktree and branch the launch created — `tests/integration/test_claude_local_launch.py::test_missing_cli_cleans_up` (Edge Cases)
-- [ ] T054 [GREEN] Clean up only failures that precede any start of the CLI — `src/software_factory/runners/claude_local.py` (pairs: T053)
-- [ ] T055 [RED] Write failing test: a non-zero exit or a timeout from `claude --bg` raises `RunnerError` and leaves the checkout in place — `tests/integration/test_claude_local_launch.py::test_cli_failure_after_start_keeps_the_checkout` (Edge Cases)
-- [ ] T056 [GREEN] Keep the checkout when the CLI was invoked and failed — `src/software_factory/runners/claude_local.py` (pairs: T055)
+- [x] T047 [RED] Write failing test (parametrized over bad mode, unknown key, relative repo, malformed SHA, wrong branch, unsafe order id): the call raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and `git branch --list` is unchanged — `tests/integration/test_claude_local_launch.py::test_refusals_start_nothing_and_leave_no_branch` (FR-007, FR-011)
+- [x] T048 [GREEN] Validate before any side effect in `launch` — `src/software_factory/runners/claude_local.py` (pairs: T047)
+- [x] T049 [RED] Write failing test: an absolute `repo` that is not a git repository raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and the branch list of any other repository is unchanged — `tests/integration/test_claude_local_launch.py::test_non_git_repo_refused` (FR-004; Edge Cases)
+- [x] T050 [GREEN] Refuse a `repo` that `git rev-parse --git-dir` does not accept, before any side effect — `src/software_factory/runners/claude_local.py` (pairs: T049)
+- [x] T051 [RED] Write failing test: a well-formed 40-hex `base_sha` absent from the repository raises `RunnerError`, `git worktree add` leaves no checkout, the stub records 0 starts, no receipt exists and the branch list is unchanged — `tests/integration/test_claude_local_launch.py::test_absent_base_sha_refused` (FR-004, FR-007; US2 scenario 5) (amended: A-006)
+- [x] T052 [GREEN] Check the commit with `git cat-file -e <sha>^{commit}` before creating the worktree and remove nothing else — `src/software_factory/runners/claude_local.py` (pairs: T051)
+- [x] T053 [RED] Write failing test: a missing or non-executable `claude` raises `RunnerError` and removes the worktree and branch the launch created — `tests/integration/test_claude_local_launch.py::test_missing_cli_cleans_up` (Edge Cases)
+- [x] T054 [GREEN] Clean up only failures that precede any start of the CLI — `src/software_factory/runners/claude_local.py` (pairs: T053)
+- [x] T055 [RED] Write failing test: a non-zero exit or a timeout from `claude --bg` raises `RunnerError` and leaves the checkout in place — `tests/integration/test_claude_local_launch.py::test_cli_failure_after_start_keeps_the_checkout` (Edge Cases)
+- [x] T056 [GREEN] Keep the checkout when the CLI was invoked and failed — `src/software_factory/runners/claude_local.py` (pairs: T055)
 
 ### Text never leaks (launch side)
 

@@ -1,13 +1,17 @@
 """Claude-local runner: launch of a background Claude Code session (FR-004 to FR-007).
 
-Launch path: private worktree layout, ``claude --bg`` start, the returned handle, the
-receipt and symlink refusal. Idempotency and the remaining refusals arrive with later slices.
+Launch path: argument validation before any side effect, private worktree layout,
+refusal of a non-git repository or an absent base commit, idempotent reuse of a listed
+session, ``claude --bg`` start, the returned handle, the receipt and symlink refusal.
+A failure that precedes any start of the CLI removes the worktree and branch the launch
+created; a failure after the CLI was invoked keeps the checkout.
 """
 
 import contextlib
 import json
 import os
 import re
+import shutil
 import stat
 import tempfile
 import time
@@ -78,10 +82,16 @@ class ClaudeLocalRunner:
             return listed[0]
         if (order_dir / "receipt.json").exists():
             raise RunnerError()
-        if os.path.lexists(worktree):
-            self._require_matching_checkout(args, worktree)
-        else:
+        created = not os.path.lexists(worktree)
+        if created:
             self._create_worktree(args, worktree)
+        else:
+            self._require_matching_checkout(args, worktree)
+        if not self._cli_startable():
+            # The CLI was never invoked: remove only what this launch created.
+            if created:
+                self._remove_worktree(args, worktree)
+            raise RunnerError()
         handle = self._start(args, order_id, worktree)
         self._write_receipt(order_dir, order_id, handle, args.base_sha)
         return handle
@@ -222,6 +232,7 @@ class ClaudeLocalRunner:
             raise RunnerError()
 
     def _create_worktree(self, args: LaunchArgs, worktree: Path) -> None:
+        self._git_run("-C", args.repo, "rev-parse", "--git-dir")
         self._git_run("-C", args.repo, "cat-file", "-e", f"{args.base_sha}^{{commit}}")
         if self._is_refused(worktree, must_exist=False):
             raise RunnerError()
@@ -235,6 +246,20 @@ class ClaudeLocalRunner:
             str(worktree),
             args.base_sha,
         )
+
+    def _cli_startable(self) -> bool:
+        """True if ``claude`` resolves to an executable file, so that starting it can begin."""
+        return shutil.which(self._claude, path=self._env.get("PATH")) is not None
+
+    def _remove_worktree(self, args: LaunchArgs, worktree: Path) -> None:
+        """Best-effort removal of the worktree, its git entry and the order's branch."""
+        for argv in (
+            ("worktree", "remove", "--force", str(worktree)),
+            ("worktree", "prune"),
+            ("branch", "-D", args.branch),
+        ):
+            with contextlib.suppress(RunnerError):
+                self._git_run("-C", args.repo, *argv)
 
     def _start(self, args: LaunchArgs, order_id: str, worktree: Path) -> str:
         out = run_bounded(
