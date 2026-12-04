@@ -20,7 +20,7 @@
       attest: Angel confirms `specs/004-claude-local-runner/s4-findings.md` rows 1-37 are final, and that no `[unverified]` row left is relied on by `plan.md`'s decision rules.
 - [ ] T002 [VERIFY: attest] Spend source and cap question closed in `s4-findings.md` (FR-001, SC-005)
       attest: Angel confirms rows 36-37 (token usage in the transcript; `--bg` does not enforce `--max-budget-usd`) and the 2026-12-03 ruling that orders carry no spend cap are recorded in `s4-findings.md` and `spec.md` (amendments A-001, A-002). Nothing waits on this.
-- [ ] T003 [SKIP-TDD: empty package marker, no behaviour] Create `src/software_factory/runners/__init__.py` (empty).
+- [x] T003 [SKIP-TDD: empty package marker, no behaviour] Create `src/software_factory/runners/__init__.py` (empty).
 
 ### Bounded subprocess
 
