@@ -25,6 +25,7 @@ from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     LaunchArgs,
     build_env,
+    is_safe_order_id,
     parse_launch_args,
 )
 from software_factory.safe_paths import open_root
@@ -151,6 +152,8 @@ class ClaudeLocalRunner:
         raise RunnerError()
 
     def _lookup(self, order_id: str) -> str | None:
+        if not is_safe_order_id(order_id):
+            raise RunnerError()
         order_dir = self._root / order_id
         worktree = order_dir / "work"
         # Only an order that was started (receipt and checkout) can be slow to show up.

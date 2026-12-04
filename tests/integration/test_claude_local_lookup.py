@@ -219,3 +219,26 @@ def test_unreadable_or_ambiguous_listing_is_inconclusive(tmp_path, case):
     assert len(start_calls(log)) == 1, (
         f"{case}: lookup must never start a session; only the launch's start may be recorded (FR-008)"
     )
+
+
+def test_lookup_refuses_unsafe_order_ids_without_touching_the_cli(tmp_path):
+    """Edge Cases: lookup refuses an unsafe order id like launch does, before any path or CLI use."""
+    import os
+
+    from software_factory.runners._proc import RunnerError
+    from tests.integration._claude_local_helpers import (
+        calls,
+        make_runner,
+        make_wrapper,
+    )
+
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(
+        tmp_path,
+        wrapper,
+        {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"},
+    )
+    for bad in ("../outside", "/abs/path", "", ".hidden", "a/b", "-x", "a\x00b"):
+        with pytest.raises(RunnerError):
+            runner.lookup(bad)
+    assert calls(log) == [], "an unsafe id must be refused before the CLI is invoked"

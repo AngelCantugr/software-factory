@@ -31,8 +31,13 @@ def _non_empty_str(value: object) -> bool:
     return isinstance(value, str) and value != ""
 
 
+def is_safe_order_id(order_id: object) -> bool:
+    """True if ``order_id`` is one safe path component (shared by launch and lookup)."""
+    return isinstance(order_id, str) and _SAFE_ORDER_ID.fullmatch(order_id) is not None
+
+
 def _valid(order_id: object, launch_description: object) -> bool:
-    if not (isinstance(order_id, str) and _SAFE_ORDER_ID.fullmatch(order_id)):
+    if not is_safe_order_id(order_id):
         return False
     if not isinstance(launch_description, Mapping):
         return False
