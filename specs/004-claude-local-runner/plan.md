@@ -106,9 +106,11 @@ Each spec FR and Edge Case gets its own [RED] task citing it, including: unsafe 
 Resolved: mode `--bg` only (print mode is not listed); handle is the CLI-assigned short `id`, lookup by
 name and cwd; `launch` checks the listing first because the CLI does not deduplicate; the sealed repo
 must already be trusted; isolation flags, `--`, `--max-budget-usd` and a full model id are accepted by
-`--bg`; finished sessions stay listed. Still open: `stop` and `rm` on a real session, `rm` and the
-worktree, `--bg` cap enforcement, retention length, the macOS allowlist set. PR 2 is unblocked once the
-last three rows of Angel's round-3 log are in.
+`--bg`; finished sessions stay listed; `stop`/`rm` by the full uuid fail (short `id` only, untested);
+the CLI leaves the worktree in place, so teardown removes it; allowlist is `PATH`, `HOME`, `USER`.
+Still open for a short round 4 (`s4-findings.md`): `stop`/`rm` by short `id`, the env bisect repeated
+(row 30 is unexplained), `--bg` cap enforcement, spend source, retention length. PR 1 (stub, args,
+env allowlist) does not depend on these; PR 2 and later do.
 
 ## S4 decision rules
 

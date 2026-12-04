@@ -127,9 +127,23 @@ All `[verified: run]` unless marked.
 | 24 | `--bg --max-budget-usd 0.50 --setting-sources "" --strict-mcp-config -n ... -- "<brief>"` was accepted; the session ran to `state: done` | The flags and the `--` separator are accepted by `--bg`. Whether the cap is **enforced** in `--bg` is `[unverified]` (the help says print-only); the acceptance test must assert spend against the cap, and the runner must not claim a hard cap. |
 | 25 | `claude logs` prints raw terminal escape output | Never read by the runner. |
 
-Not seen (log truncated): `claude stop`/`claude rm` on a real session, whether `rm` removes a
-runner-made worktree, and the environment bisect. Angel is asked to paste the rest of
-`s4-spike-round3.log` (`sed -n '/== 5/,$p' s4-spike-round3.log`).
+## Round 3 tail (live, same Mac)
+
+| # | Observation | Consequence |
+|---|---|---|
+| 26 | `claude stop <full sessionId uuid>` and `claude rm <full sessionId uuid>` both failed: `No session matching '<uuid>'`. The session stayed listed. Stop and rm by the short `id` or by name were **not** tried | The runner and the acceptance teardown must address sessions by the short `id` only. Whether `stop`/`rm` work on the short `id` is `[unverified]`; one more small spike run (round 4) checks it. |
+| 27 | `claude logs <name>` accepts a name; output is raw escape sequences | Not read by the runner (as row 25). |
+| 28 | After the sessions finished, `git worktree list` of the source repo still lists `.../root/wt [factory/spike]`; the directory was untouched | The CLI does not clean up worktrees. Teardown removes the worktree and branch itself with `git worktree remove` (R8a). Whether `rm` of a session touches the worktree is `[unverified]` (it was never reached); the teardown order stays stop, rm, then `git worktree remove`. |
+| 29 | `--max-budget-usd 0.50` with `--bg` was accepted and the $0.006 turn finished; enforcement was not exercised | Unchanged from row 24: no hard cap is claimed for `--bg`. The acceptance test measures spend and fails closed. |
+| 30 | Env bisect (print mode, cap 0.50). Env of `PATH`, `HOME` plus `USER=<name>`: **logged in**, ok, $0.0064. Adding `LOGNAME`, and then `SHELL`, `TMPDIR`, `__CF_USER_TEXT_ENCODING`, each gave `Not logged in` (`no_credential`, cost 0) | **Unexplained.** `USER` alone sufficed once; adding more variables then broke it, which is not a plausible dependence. Likely flakiness (Keychain access or a first-run effect). The allowlist is `PATH`, `HOME`, `USER` (plus `LANG`/`LC_*` as already planned); `LOGNAME` stays out. A repeat of the bisect in a fixed order, run twice, is part of round 4. |
+
+Not run: the spend grep for a `--bg` transcript (below). Not tried: retention length (needs time).
+
+### Round 4 (small, free except cents)
+
+One short script: launch one `--bg` session, then `claude stop <short id>`, `claude rm <short id>`, list
+`--all` again and `git worktree list`; repeat the env bisect twice with `USER` alone and then `USER`
+plus `LOGNAME`; run the spend grep.
 
 ### Open: spend of a `--bg` session
 
