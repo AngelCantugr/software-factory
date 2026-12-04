@@ -290,3 +290,34 @@ def test_runner_root_inside_the_checkout_root_is_refused_for_a_subdirectory_repo
     assert handle is None and exc is not None
     assert not os.path.exists(os.path.join(repo, "factory-runs"))
     assert start_calls(log) == []
+
+
+def test_malformed_listed_session_id_is_refused(tmp_path):
+    """A listing entry whose id is not an eight-hex-digit handle is never returned or stored."""
+    import json
+
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+    order_dir = tmp_path / "runner-root" / ORDER_ID
+    order_dir.mkdir(parents=True, mode=0o700)
+    work = order_dir / "work"
+    git_out(repo, "worktree", "add", "-b", f"factory/{ORDER_ID}", str(work), sha)
+    (tmp_path / "stub.log.sessions").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "CANARY-SECRET-not-a-session-id",
+                    "sessionId": "00000000-0000-0000-0000-000000000001",
+                    "name": f"factory/{ORDER_ID}",
+                    "cwd": os.path.realpath(work),
+                    "status": "idle",
+                }
+            ]
+        )
+    )
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert handle is None and exc is not None
+    assert start_calls(log) == []

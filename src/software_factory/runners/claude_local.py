@@ -31,6 +31,7 @@ from software_factory.safe_paths import open_root
 
 RUNNER_ID = "claude@local"
 _HANDLE = re.compile(r"backgrounded · ([0-9a-f]{8}) · ")
+_SESSION_ID = re.compile(r"[0-9a-f]{8}")
 _LISTING_MAX_BYTES = 1024 * 1024
 
 
@@ -284,7 +285,8 @@ class ClaudeLocalRunner:
                 continue
             if os.path.realpath(cwd) != where:
                 continue
-            if not isinstance(entry.get("id"), str):
+            session_id = entry.get("id")
+            if not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id):
                 raise RunnerError()
             ids.append(entry["id"])
         return ids
