@@ -98,7 +98,7 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 
 ## R7. Where sealed inputs live
 
-- **Decision**: `launch_description` is `{"model": str, "args": {"permission_mode": str, "max_budget_usd":
+- **Decision**: `launch_description` is `{"model": str, "args": {"permission_mode": str, "max_budget_cents":
   number, "brief": str, "repo": str, "base_sha": str, "branch": str}}`. The caller that builds the order
   copies the sealed values into `args` (they are covered by the request hash and secret-scanned at
   seal as part of `launch_description`). The runner refuses any other shape, any unknown key, and a
@@ -123,8 +123,8 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
   opt-in but no TTY or answer other than `yes` -> exit 2, no pytest, no line; else run
   `pytest acceptance -p no:cacheprovider` with `SF_ACCEPTANCE_RESULT=<tmp json>`; the test writes
   `{cli_version, spend_usd, seconds}` there; the wrapper appends one line (date, CLI version, spend,
-  seconds, pass or fail from the exit code) to `acceptance-runs.md`. Default cap: 1.00 USD
-  (`SF_ACCEPTANCE_CAP_USD`), shown in the prompt. Tested against the stand-in `claude` with stdin
+  seconds, pass or fail from the exit code) to `acceptance-runs.md`. Default cap: 100 cents
+  (`SF_ACCEPTANCE_CAP_CENTS`), shown in the prompt. Tested against the stand-in `claude` with stdin
   controlled.
 - **Teardown**: `claude stop <id>`, then `claude rm <id>`, then `git worktree remove` and
   `git branch -D`; "0 sessions remain" refers to `claude agents --json --all`.

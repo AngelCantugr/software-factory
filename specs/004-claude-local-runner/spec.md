@@ -183,7 +183,7 @@ S4 findings (not a paid run) establish that the real CLI honours the mode and ca
    allowlisted variables (at least `PATH` and `HOME`, and whatever S4 records the CLI needs to stay
    logged in) and none of the three. Whether `ANTHROPIC_API_KEY` is allowlisted follows S4's finding
    on how the CLI authenticates; the plan states it and a test asserts it both ways.
-2. **Given** a launch description that sets a spend cap of C US dollars and a permission mode P,
+2. **Given** a launch description that sets a spend cap of C whole cents and a permission mode P,
    **When** the session starts, **Then** it runs with cap C and mode P; a launch description with no
    cap is refused at launch (the core records an unknown outcome and no session starts; resolve then
    gives `failed` with `LAUNCH_NOT_FOUND`, 0 starts, no checkout), because an uncapped real run is
@@ -300,9 +300,9 @@ starts no session; the default `uv run pytest -q` never collects it.
   variables, defined in one place and listed in the plan; every other variable of the factory's own
   process MUST be absent. The factory runs no supervisor process of its own (the CLI's `--bg` owns the session);
   if the plan adds one, it MUST be launched with `-I -P` (constitution V).
-- **FR-007**: The session MUST run with the permission mode and the spend cap taken from the sealed
+- **FR-007**: The session MUST run with the permission mode and the spend cap, an integer number of cents (the core refuses floats at seal), taken from the sealed
   launch description's `args`. A launch description whose cap is absent, non-numeric, zero or negative,
-  or above 5.00 US dollars, MUST be refused at launch. A permission mode of `bypassPermissions`, or any value outside the set the
+  or above 500 cents, MUST be refused at launch. A permission mode of `bypassPermissions`, or any value outside the set the
   plan allows, MUST be refused at launch. Refused at launch means: no session and no checkout is
   created, the source repository's `git branch --list` is unchanged, and the core sees an exception (its unknown-outcome path); the order then reaches `failed`
   with `LAUNCH_NOT_FOUND` through resolve after the launch grace.
