@@ -58,7 +58,7 @@
 
 ### Layer check
 
-- [x] T026 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-012, SC-004)
+- [ ] T026 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-012, SC-004)
       check: `uv run pytest -q`
 
 ---
