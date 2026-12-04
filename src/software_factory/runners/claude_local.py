@@ -8,6 +8,8 @@ created; a failure after the CLI was invoked keeps the checkout.
 """
 
 import contextlib
+import fcntl
+import hashlib
 import json
 import os
 import re
@@ -15,7 +17,7 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -166,6 +168,40 @@ class ClaudeLocalRunner:
         if failed:
             raise RunnerError()
 
+    @contextlib.contextmanager
+    def _repo_lock(self, repo: str) -> Iterator[None]:
+        """Hold an exclusive flock, kept under the runner root, for one repository.
+
+        Concurrent worktree/branch mutations in one repository can corrupt each other
+        (git: "failed to read .git/worktrees/<name>/commondir"). The lock file is keyed by
+        the hash of realpath(repo) and never lives in the repository; a symlink at the
+        lock directory or file is refused and any failure to lock is a bare RunnerError.
+        """
+        fd = -1
+        failed = False
+        try:
+            locks = self._root / ".locks"
+            self._ensure_private_dir(locks)
+            key = hashlib.sha256(os.fsencode(os.path.realpath(repo))).hexdigest()
+            fd = os.open(
+                locks / f"{key}.lock",
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+            )
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                failed = True
+            else:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+        except (OSError, RunnerError):
+            failed = True
+        try:
+            if failed:
+                raise RunnerError()
+            yield
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
     def _git_run(self, *argv: str) -> None:
         run_bounded(
             [
@@ -246,16 +282,17 @@ class ClaudeLocalRunner:
         self._git_run("-C", args.repo, "cat-file", "-e", f"{args.base_sha}^{{commit}}")
         if self._is_refused(worktree, must_exist=False):
             raise RunnerError()
-        self._git_run(
-            "-C",
-            args.repo,
-            "worktree",
-            "add",
-            "-b",
-            args.branch,
-            str(worktree),
-            args.base_sha,
-        )
+        with self._repo_lock(args.repo):
+            self._git_run(
+                "-C",
+                args.repo,
+                "worktree",
+                "add",
+                "-b",
+                args.branch,
+                str(worktree),
+                args.base_sha,
+            )
 
     def _cli_startable(self) -> bool:
         """True if ``claude`` resolves to an executable file, so that starting it can begin."""
@@ -263,13 +300,14 @@ class ClaudeLocalRunner:
 
     def _remove_worktree(self, args: LaunchArgs, worktree: Path) -> None:
         """Best-effort removal of the worktree, its git entry and the order's branch."""
-        for argv in (
-            ("worktree", "remove", "--force", str(worktree)),
-            ("worktree", "prune"),
-            ("branch", "-D", args.branch),
-        ):
-            with contextlib.suppress(RunnerError):
-                self._git_run("-C", args.repo, *argv)
+        with self._repo_lock(args.repo):
+            for argv in (
+                ("worktree", "remove", "--force", str(worktree)),
+                ("worktree", "prune"),
+                ("branch", "-D", args.branch),
+            ):
+                with contextlib.suppress(RunnerError):
+                    self._git_run("-C", args.repo, *argv)
 
     def _start(self, args: LaunchArgs, order_id: str, worktree: Path) -> str:
         out = run_bounded(
