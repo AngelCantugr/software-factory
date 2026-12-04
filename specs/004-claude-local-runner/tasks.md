@@ -162,8 +162,9 @@
 ### Timings
 
 - [x] T073 [SKIP-TDD: Taskfile wiring only; the timing logic is exercised by T074] Add `runner:time` (three timed full-suite runs, as 003's `journeys:time`) writing `specs/004-claude-local-runner/timings.md` — `Taskfile.yml`
-- [ ] T074 [VERIFY: check] Three timed runs each pass with 0 skipped and add under 30 s (SC-004)
+- [x] T074 [VERIFY: check] Three timed runs each pass with 0 skipped and add under 30 s (SC-004)
       check: `task runner:time`
+      evidence: check exit=0 tree=7531227de2e93d07dbbdcab8ae65f624fa6b0c6d log-sha256=1fa6fed0626dc643a042b3ba8dc06314a2e557155926f31a6e64cbe1abc44a88 at=2026-12-04T08:03:14Z
 - [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004) (amended: A-010)
       check: `uv run pytest -q`
 
