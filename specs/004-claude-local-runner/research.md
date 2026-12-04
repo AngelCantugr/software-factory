@@ -86,8 +86,10 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 - Git runs with `-c core.hooksPath=/dev/null -c core.fsmonitor=false`.
 - `SF_RUNNER_ROOT` inside `args.repo` or inside the store root is refused. The per-order directory is
   created through `software_factory.safe_paths.open_root` (existing O_NOFOLLOW walk).
-- `claude --bg` stdout is redirected to a 0600 file under the order directory, read once after the
-  launcher exits; the process, not its group, is killed on timeout (the started session may live in
+- `claude --bg` stdout is redirected to an anonymous, already-unlinked temporary file
+  (`tempfile.TemporaryFile()`), never a named file, read once (bounded) after the launcher exits, so a
+  crash leaves no runner text on disk; the crash-path canary check scans the whole runner root, not
+  only the store; the process, not its group, is killed on timeout (the started session may live in
   its own group). T001 checks whether the daemon closes inherited stdout.
 - Failure stage: `RunnerError` carries no text, but the runner writes a fixed-enum `last_failure` word
   (`worktree_add`, `cli_start_timeout`, `cli_exit_nonzero`, `listing_invalid`, ...) to
