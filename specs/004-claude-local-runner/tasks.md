@@ -49,12 +49,12 @@
 
 ### Stand-in executable
 
-- [ ] T020 [RED] Write failing test: running the stub as `claude --bg ...` in mode `ok` prints `backgrounded · <8 hex> · <name>`, appends one JSON line (argv, selected environment, cwd) to its log, and `agents --json --all --cwd <dir>` lists that session with the keys `pid, id, cwd, kind, startedAt, sessionId, name, status, state` — `tests/unit/test_claude_stub.py::test_ok_mode_records_and_lists` (FR-012)
-- [ ] T021 [GREEN] Implement the stand-in `claude` (mode `ok`, durable call log, `--bg` and `agents --json --all --cwd`) — `tests/fakes/claude_stub.py` (pairs: T020)
-- [ ] T022 [RED] Write failing test: mode `fail` exits non-zero, mode `hang` sleeps past any timeout, and mode `canary` prints the canary string on stdout, stderr and in its exit text — `tests/unit/test_claude_stub.py::test_fail_hang_and_canary_modes` (FR-012; SC-002)
-- [ ] T023 [GREEN] Implement stub modes `fail`, `hang` and `canary` — `tests/fakes/claude_stub.py` (pairs: T022)
-- [ ] T024 [RED] Write failing test: mode `dup` lists two entries for one name, `badjson` prints invalid JSON from `agents`, and `delay` lists nothing for the first N listing calls — `tests/unit/test_claude_stub.py::test_listing_modes` (FR-012; SC-002)
-- [ ] T025 [GREEN] Implement stub listing modes `dup`, `badjson` and `delay` — `tests/fakes/claude_stub.py` (pairs: T024)
+- [x] T020 [RED] Write failing test: running the stub as `claude --bg ...` in mode `ok` prints `backgrounded · <8 hex> · <name>`, appends one JSON line (argv, selected environment, cwd) to its log, and `agents --json --all --cwd <dir>` lists that session with the keys `pid, id, cwd, kind, startedAt, sessionId, name, status, state` — `tests/unit/test_claude_stub.py::test_ok_mode_records_and_lists` (FR-012)
+- [x] T021 [GREEN] Implement the stand-in `claude` (mode `ok`, durable call log, `--bg` and `agents --json --all --cwd`) — `tests/fakes/claude_stub.py` (pairs: T020)
+- [x] T022 [RED] Write failing test: mode `fail` exits non-zero, mode `hang` sleeps past any timeout, and mode `canary` prints the canary string on stdout, stderr and in its exit text — `tests/unit/test_claude_stub.py::test_fail_hang_and_canary_modes` (FR-012; SC-002)
+- [x] T023 [GREEN] Implement stub modes `fail`, `hang` and `canary` — `tests/fakes/claude_stub.py` (pairs: T022)
+- [x] T024 [RED] Write failing test: mode `dup` lists two entries for one name, `badjson` prints invalid JSON from `agents`, and `delay` lists nothing for the first N listing calls — `tests/unit/test_claude_stub.py::test_listing_modes` (FR-012; SC-002)
+- [x] T025 [GREEN] Implement stub listing modes `dup`, `badjson` and `delay` — `tests/fakes/claude_stub.py` (pairs: T024)
 
 ### Layer check
 
