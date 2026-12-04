@@ -121,8 +121,9 @@
 
 - [x] T059 [RED] Write failing test: an `OrderCore` with `runners={RUNNER_ID: ClaudeLocalRunner(root=tmp, claude=<stub>)}` takes an order through approve and dispatch to `running` with the stub's `id` stored as the handle, and one stub start — `tests/integration/test_claude_local_launch.py::test_core_dispatch_records_handle` (FR-002, SC-001)
 - [x] T060 [GREEN] Make `lookup` raise `RunnerError()` until PR 3 and export `ClaudeLocalRunner` from the package — `src/software_factory/runners/claude_local.py`, `src/software_factory/runners/__init__.py` (pairs: T059)
-- [ ] T061 [VERIFY: check] The core and the `Runner` protocol are unchanged by this feature (FR-002)
+- [x] T061 [VERIFY: check] The core and the `Runner` protocol are unchanged by this feature (FR-002)
       check: `git diff --exit-code origin/main -- src/software_factory/core.py src/software_factory/runner.py`
+      evidence: check exit=0 tree=6dd82830cc04b9a676a798752d2d8f08813cf921 log-sha256=96a8eb1b916ec6b0c88d65c1d4de216f4b4bd743b903a89de6e83509f863c63c at=2026-12-04T07:28:36Z
 - [ ] T062 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-012, SC-004) (amended: A-009)
       check: `uv run pytest -q`
 
