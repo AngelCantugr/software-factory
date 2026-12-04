@@ -134,3 +134,11 @@ tasks:
 
         sys.exit(1 if failed else 0)
         PY
+
+  acceptance:claude-local:
+    # FR-013, FR-014: opt-in, paid, real-CLI run. Without SF_ACCEPTANCE=1 it prints why and exits 0;
+    # with it, it asks for a typed `yes` on a terminal that names the model. Never part of `task test`.
+    desc: "Opt-in paid acceptance run of the claude-local runner against the real CLI (SF_ACCEPTANCE=1)."
+    interactive: true
+    cmds:
+      - uv run python scripts/acceptance_claude_local.py

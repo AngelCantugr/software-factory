@@ -505,7 +505,7 @@
     "T086": {
       "depends_on_packages": [],
       "expected_files": [
-        "scripts/acceptance_claude_local.py",
+        "Taskfile.yml",
         "specs/004-claude-local-runner/acceptance-runs.md"
       ]
     },
