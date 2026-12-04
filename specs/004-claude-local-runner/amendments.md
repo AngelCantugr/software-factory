@@ -156,3 +156,20 @@ issue: PR 23 Codex review
 #### why
 Codex review of PR 23 (2026-12-04): a 64 KiB stdout bound would truncate valid session listings that grow with finished sessions, so every later launch would fail before starting a session.
 
+### A-005 · amend · T006
+date: 2026-12-04
+issue: PR 23 Codex review
+
+#### was
+```markdown
+- [ ] T006 [RED] Write failing test: stdout is read through an anonymous temporary file and truncated at 64 KiB; a child printing 1 MiB returns at most 64 KiB; stderr never appears in the return — `tests/unit/test_claude_local_proc.py::test_stdout_bounded_and_stderr_discarded` (FR-009, FR-010)
+```
+
+#### now
+```markdown
+- [ ] T006 [RED] Write failing test: stdout is read through an anonymous temporary file; with the default `max_bytes` (64 KiB) a child printing 1 MiB returns at most 64 KiB, with `max_bytes=1 MiB` a 200 KiB child output comes back whole; stderr never appears in the return — `tests/unit/test_claude_local_proc.py::test_stdout_bounded_and_stderr_discarded` (FR-009, FR-010)
+```
+
+#### why
+Codex review of PR 23 (2026-12-04): a 64 KiB stdout bound would truncate valid session listings that grow with finished sessions, so every later launch would fail before starting a session.
+
