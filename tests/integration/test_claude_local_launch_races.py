@@ -266,3 +266,27 @@ def test_runner_root_beneath_a_symlink_is_refused(tmp_path):
     assert handle is None and exc is not None
     assert list(real.iterdir()) == [], "nothing may be created behind the symlink"
     assert start_calls(log) == []
+
+
+def test_runner_root_inside_the_checkout_root_is_refused_for_a_subdirectory_repo(
+    tmp_path,
+):
+    """Containment is checked against the checkout's top level, not just args.repo."""
+    repo, sha = make_repo(tmp_path)
+    (tmp_path / "source-repo" / "src").mkdir()
+    wrapper, log, _ = make_wrapper(tmp_path)
+    from software_factory.runners.claude_local import ClaudeLocalRunner
+
+    runner = ClaudeLocalRunner(
+        root=os.path.join(repo, "factory-runs"),
+        claude=str(wrapper),
+        env=_env(tmp_path),
+    )
+
+    handle, exc = try_launch(
+        runner, ORDER_ID, launch_description(os.path.join(repo, "src"), sha)
+    )
+
+    assert handle is None and exc is not None
+    assert not os.path.exists(os.path.join(repo, "factory-runs"))
+    assert start_calls(log) == []

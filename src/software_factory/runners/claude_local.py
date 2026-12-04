@@ -85,13 +85,23 @@ class ClaudeLocalRunner:
         args = parse_launch_args(order_id, launch_description)
         order_dir = self._root / order_id
         worktree = order_dir / "work"
-        if self._is_inside(self._root, args.repo):
+        if self._is_inside(self._root, args.repo) or self._is_inside(
+            self._root, self._checkout_root(args.repo)
+        ):
             raise RunnerError()
         os.close(open_root(str(self._root)))  # O_NOFOLLOW walk of every component (R4b)
         self._ensure_private_dir(self._root)
         self._ensure_private_dir(order_dir)
         with self._order_lock(order_id):
             return self._launch_locked(args, order_id, order_dir, worktree)
+
+    def _checkout_root(self, repo: str) -> str:
+        """Top level of the source checkout (``repo`` itself for a bare repository)."""
+        try:
+            top = self._git_out("-C", repo, "rev-parse", "--show-toplevel")
+        except RunnerError:
+            return repo
+        return top or repo
 
     @staticmethod
     def _is_inside(path: Path, repo: str) -> bool:
