@@ -20,7 +20,10 @@ def _run(argv: Sequence[str], cwd: str | PathLike[str]) -> str:
 
 def _session_ids(claude: str, names: set[str], repo: str | PathLike[str]) -> list[str]:
     listing = json.loads(_run([claude, "agents", "--json", "--all"], repo))
-    return [s["id"] for s in listing if s.get("name") in names]
+    try:
+        return [s["id"] for s in listing if s.get("name") in names]
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ValueError("malformed session listing") from exc
 
 
 def _check_order_id(order_id: str) -> None:

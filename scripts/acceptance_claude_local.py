@@ -92,7 +92,8 @@ def main() -> int:
 
     runs_file = Path(os.environ.get("SF_ACCEPTANCE_RUNS_FILE", DEFAULT_RUNS_FILE))
     command = shlex.split(
-        os.environ.get("SF_ACCEPTANCE_PYTEST") or f"{sys.executable} -m pytest"
+        os.environ.get("SF_ACCEPTANCE_PYTEST")
+        or f"{shlex.quote(sys.executable)} -m pytest"
     )
     with tempfile.TemporaryDirectory() as tmp:
         result_path = Path(tmp) / "result.json"
