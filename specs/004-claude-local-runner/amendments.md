@@ -122,3 +122,37 @@ impact: Tasks T010-T015, T029-T030, T049-T054 (PR 1 and 2) and T078-T092 (PR 4) 
 #### why
 S4 row 37 (2026-12-03 spike): --bg ignored a $0.0001 --max-budget-usd and finished a 941-token answer, so a sealed cap cannot be enforced in the only mode that is listable. Angel ruled that orders must do real work, including full development cycles, and that cost is bounded by context, per-flow turn limits and model/effort policy, not a strict per-order spend cap.
 
+### A-003 · amend · T007
+date: 2026-12-04
+issue: PR 23 Codex review
+
+#### was
+```markdown
+- [ ] T007 [GREEN] Add the 64 KiB bound, anonymous stdout capture and `stderr=DEVNULL` to `run_bounded` — `src/software_factory/runners/_proc.py` (pairs: T006)
+```
+
+#### now
+```markdown
+- [ ] T007 [GREEN] Add a per-call `max_bytes` bound (default 64 KiB), anonymous stdout capture and `stderr=DEVNULL` to `run_bounded` — `src/software_factory/runners/_proc.py` (pairs: T006)
+```
+
+#### why
+Codex review of PR 23 (2026-12-04): a 64 KiB stdout bound would truncate valid session listings that grow with finished sessions, so every later launch would fail before starting a session.
+
+### A-004 · amend · T036
+date: 2026-12-04
+issue: PR 23 Codex review
+
+#### was
+```markdown
+- [ ] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, 1 MiB bound) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035)
+```
+
+#### now
+```markdown
+- [ ] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, called with `max_bytes=1 MiB` so a listing above 64 KiB still parses) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035)
+```
+
+#### why
+Codex review of PR 23 (2026-12-04): a 64 KiB stdout bound would truncate valid session listings that grow with finished sessions, so every later launch would fail before starting a session.
+
