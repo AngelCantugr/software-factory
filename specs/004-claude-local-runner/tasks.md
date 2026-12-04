@@ -58,8 +58,9 @@
 
 ### Layer check
 
-- [ ] T026 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-012, SC-004)
+- [x] T026 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-012, SC-004)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=03c4354bee5e84366faa288374302d5a13440b57 log-sha256=484e5b5267a004bc277e4a29d09c0c4aa6885597e3655fa14a9855a34038b7c5 at=2026-12-04T06:40:44Z
 
 ---
 
