@@ -134,6 +134,11 @@
 
 **Goal**: US3 and US4. A crash between launch and commit finds the session, not a second one; no runner text leaks.
 
+### Full model id
+
+- [ ] T093 [RED] Write failing test (parametrized: the alias `haiku`, `sonnet`, an empty string, `claude`, `claude-` and a model with a space): `parse_launch_args` raises `RunnerError`, and `claude-sonnet-5-5` and `claude-haiku-5-5` still parse — `tests/unit/test_claude_local_args.py::test_model_must_be_a_full_id` (FR-005) (from: T062)
+- [ ] T094 [GREEN] Refuse a `model` that is not a full id of the form `claude-<name>-<version>` — `src/software_factory/runners/claude_local_args.py` (FR-005) (from: T062) (pairs: T093)
+
 ### Lookup
 
 - [ ] T063 [RED] Write failing test (real process kill with `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the 60 s launch grace): kill between launch and commit, restart, resolve; the order is `running` with the same handle and the stub recorded exactly one start; repeated for 20 orders in fresh stores, 10 of them crashed. A second test forges a `late_handle` race through the store (as 003 FR-008b does) and ends with the stored handle equal to the listed `id`; a third lists a session with `state: done` and still gets its `id`; a fourth launches with a well-formed 40-hex `base_sha` absent from the repository and, through `OrderCore` with the clock past the launch grace, the order ends `failed` with `LAUNCH_NOT_FOUND` — `tests/integration/test_claude_local_crash.py::test_crash_between_launch_and_commit_finds_the_session` (FR-003, FR-004, FR-008, SC-001; US2 scenario 5, US3) (amended: A-007)
