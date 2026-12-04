@@ -114,8 +114,8 @@
 
 ### Text never leaks (launch side)
 
-- [ ] T057 [RED] Write failing test (four cases: missing executable, non-zero exit, hang, bad base SHA, each with a canary in the CLI and git output): 0 occurrences of the canary in the exception message and chain, the order store directory and its export — `tests/integration/test_claude_local_text.py::test_launch_failures_never_carry_runner_text` (FR-009, SC-002)
-- [ ] T058 [GREEN] Route every launch failure through one argument-less `RunnerError` raised outside `except` — `src/software_factory/runners/claude_local.py` (pairs: T057)
+- [x] T057 [RED] Write failing test (four cases: missing executable, non-zero exit, hang, bad base SHA, each with a canary in the CLI and git output): 0 occurrences of the canary in the exception message and chain, the order store directory and its export — `tests/integration/test_claude_local_text.py::test_launch_failures_never_carry_runner_text` (FR-009, SC-002)
+- [x] T058 [GREEN] Route every launch failure through one argument-less `RunnerError` raised outside `except` — `src/software_factory/runners/claude_local.py` (pairs: T057)
 
 ### Core wiring
 

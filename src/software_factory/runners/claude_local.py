@@ -69,6 +69,16 @@ class ClaudeLocalRunner:
         self._timeouts = timeouts
 
     def launch(self, order_id: str, launch_description: dict) -> str:
+        """Start the session; every failure is one argument-less RunnerError (FR-009)."""
+        failed = False
+        try:
+            return self._launch(order_id, launch_description)
+        except Exception:  # noqa: BLE001 - no OS or runner text may escape (FR-009)
+            failed = True
+        assert failed
+        raise RunnerError()
+
+    def _launch(self, order_id: str, launch_description: dict) -> str:
         args = parse_launch_args(order_id, launch_description)
         order_dir = self._root / order_id
         worktree = order_dir / "work"
