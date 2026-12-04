@@ -16,10 +16,12 @@
 
 **Goal**: the verified S4 record, the bounded subprocess helper, argument validation, the environment allowlist, and the stand-in executable. Nothing launches yet.
 
-- [ ] T001 [VERIFY: attest] S4 record complete for the launch path (FR-001, SC-006)
+- [x] T001 [VERIFY: attest] S4 record complete for the launch path (FR-001, SC-006)
       attest: Angel confirms `specs/004-claude-local-runner/s4-findings.md` rows 1-37 are final, and that no `[unverified]` row left is relied on by `plan.md`'s decision rules.
-- [ ] T002 [VERIFY: attest] Spend source and cap question closed in `s4-findings.md` (FR-001, SC-005)
+      evidence: attest at=2026-12-04T16:57:16Z — Angel, 2026-12-04T16:56:58Z, in the project thread: "confirmed" (answering the card: Confirm T001 and T002 attests so layers 1 and 2 can be submitted?).
+- [x] T002 [VERIFY: attest] Spend source and cap question closed in `s4-findings.md` (FR-001, SC-005)
       attest: Angel confirms rows 36-37 (token usage in the transcript; `--bg` does not enforce `--max-budget-usd`) and the 2026-12-03 ruling that orders carry no spend cap are recorded in `s4-findings.md` and `spec.md` (amendments A-001, A-002). Nothing waits on this.
+      evidence: attest at=2026-12-04T16:57:17Z — Angel, 2026-12-04T16:56:58Z, in the project thread: "confirmed" (answering the card: Confirm T001 and T002 attests so layers 1 and 2 can be submitted?).
 - [x] T003 [SKIP-TDD: empty package marker, no behaviour] Create `src/software_factory/runners/__init__.py` (empty).
 
 ### Bounded subprocess
