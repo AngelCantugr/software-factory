@@ -86,18 +86,18 @@
 
 ### Exactly one session
 
-- [ ] T035 [RED] Write failing test: `launch` returns the stub's short `id` as the handle, the stub records exactly one start, and (via one shared helper used by every launching test) the source repository's `git status --porcelain`, `git rev-parse HEAD` and tree snapshot (`tests/support/tree.py`) are unchanged and its `git branch --list` equals the prior list plus exactly `factory/<order_id>` — `tests/integration/test_claude_local_launch.py::test_launch_starts_one_session_and_returns_short_id` (FR-003, FR-004, SC-003)
-- [ ] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, called with `max_bytes=1 MiB` so a listing above 64 KiB still parses) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035) (amended: A-004)
-- [ ] T037 [RED] Write failing test: a second `launch` for the same order returns the same handle and the stub records still one start, because a session named `factory/<order_id>` with the order's `realpath(cwd)` is already listed — `tests/integration/test_claude_local_launch.py::test_second_launch_starts_nothing` (FR-003; S4 row 23)
-- [ ] T038 [GREEN] Check the listing before starting and return the listed session's `id` — `src/software_factory/runners/claude_local.py` (pairs: T037)
-- [ ] T039 [RED] Write failing test: receipt present but no listed session raises `RunnerError` and starts nothing; two listed sessions for the order (`dup`) raises `RunnerError` — `tests/integration/test_claude_local_launch.py::test_receipt_without_session_and_duplicates_refused` (FR-003, FR-008)
-- [ ] T040 [GREEN] Refuse a relaunch with a receipt but no listed session, and any duplicate listing — `src/software_factory/runners/claude_local.py` (pairs: T039)
-- [ ] T041 [RED] Write failing test: an existing worktree with no receipt at the same SHA and branch is reused and launched — `tests/integration/test_claude_local_launch.py::test_existing_checkout_same_sha_is_reused` (Edge Cases)
-- [ ] T042 [GREEN] Implement the reuse-or-refuse rule for an existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T041)
-- [ ] T043 [RED] Write failing test: an existing worktree at a different SHA or on a different branch raises `RunnerError` and touches nothing — `tests/integration/test_claude_local_launch.py::test_existing_checkout_mismatch_refused` (Edge Cases)
-- [ ] T044 [GREEN] Refuse a mismatched existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T043)
-- [ ] T045 [RED] Write failing test: two different orders for the same repository launched concurrently each get their own checkout and branch and neither sees the other's — `tests/integration/test_claude_local_launch.py::test_two_orders_same_repo_concurrently` (Edge Cases)
-- [ ] T046 [GREEN] Make worktree creation per-order and safe under concurrency — `src/software_factory/runners/claude_local.py` (pairs: T045)
+- [x] T035 [RED] Write failing test: `launch` returns the stub's short `id` as the handle, the stub records exactly one start, and (via one shared helper used by every launching test) the source repository's `git status --porcelain`, `git rev-parse HEAD` and tree snapshot (`tests/support/tree.py`) are unchanged and its `git branch --list` equals the prior list plus exactly `factory/<order_id>` — `tests/integration/test_claude_local_launch.py::test_launch_starts_one_session_and_returns_short_id` (FR-003, FR-004, SC-003)
+- [x] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, called with `max_bytes=1 MiB` so a listing above 64 KiB still parses) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035) (amended: A-004)
+- [x] T037 [RED] Write failing test: a second `launch` for the same order returns the same handle and the stub records still one start, because a session named `factory/<order_id>` with the order's `realpath(cwd)` is already listed — `tests/integration/test_claude_local_launch.py::test_second_launch_starts_nothing` (FR-003; S4 row 23)
+- [x] T038 [GREEN] Check the listing before starting and return the listed session's `id` — `src/software_factory/runners/claude_local.py` (pairs: T037)
+- [x] T039 [RED] Write failing test: receipt present but no listed session raises `RunnerError` and starts nothing; two listed sessions for the order (`dup`) raises `RunnerError` — `tests/integration/test_claude_local_launch.py::test_receipt_without_session_and_duplicates_refused` (FR-003, FR-008)
+- [x] T040 [GREEN] Refuse a relaunch with a receipt but no listed session, and any duplicate listing — `src/software_factory/runners/claude_local.py` (pairs: T039)
+- [x] T041 [RED] Write failing test: an existing worktree with no receipt at the same SHA and branch is reused and launched — `tests/integration/test_claude_local_launch.py::test_existing_checkout_same_sha_is_reused` (Edge Cases)
+- [x] T042 [GREEN] Implement the reuse-or-refuse rule for an existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T041)
+- [x] T043 [RED] Write failing test: an existing worktree at a different SHA or on a different branch raises `RunnerError` and touches nothing — `tests/integration/test_claude_local_launch.py::test_existing_checkout_mismatch_refused` (Edge Cases)
+- [x] T044 [GREEN] Refuse a mismatched existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T043)
+- [x] T045 [RED] Write failing test: two different orders for the same repository launched concurrently each get their own checkout and branch and neither sees the other's — `tests/integration/test_claude_local_launch.py::test_two_orders_same_repo_concurrently` (Edge Cases)
+- [x] T046 [GREEN] Make worktree creation per-order and safe under concurrency — `src/software_factory/runners/claude_local.py` (pairs: T045)
 
 ### Refusals leave nothing behind
 

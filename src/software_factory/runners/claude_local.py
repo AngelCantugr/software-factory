@@ -24,6 +24,7 @@ from software_factory.runners.claude_local_args import (
 
 RUNNER_ID = "claude@local"
 _HANDLE = re.compile(r"backgrounded · ([0-9a-f]{8}) · ")
+_LISTING_MAX_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -70,9 +71,17 @@ class ClaudeLocalRunner:
         self._root.parent.mkdir(parents=True, exist_ok=True)
         self._ensure_private_dir(self._root)
         self._ensure_private_dir(order_dir)
-        if self._is_refused(worktree, must_exist=False):
+        listed = self._listed_ids(order_id, worktree)
+        if len(listed) > 1:
             raise RunnerError()
-        self._create_worktree(args, worktree)
+        if listed:
+            return listed[0]
+        if (order_dir / "receipt.json").exists():
+            raise RunnerError()
+        if os.path.lexists(worktree):
+            self._require_matching_checkout(args, worktree)
+        else:
+            self._create_worktree(args, worktree)
         handle = self._start(args, order_id, worktree)
         self._write_receipt(order_dir, order_id, handle, args.base_sha)
         return handle
@@ -150,6 +159,67 @@ class ClaudeLocalRunner:
             timeout=self._timeouts.git,
             env=self._env,
         )
+
+    def _listed_ids(self, order_id: str, worktree: Path) -> list[str]:
+        """Ids of the listed sessions named ``factory/<order_id>`` running in ``worktree``."""
+        out = run_bounded(
+            [self._claude, "agents", "--json", "--all"],
+            timeout=self._timeouts.start,
+            env=self._env,
+            max_bytes=_LISTING_MAX_BYTES,
+        )
+        try:
+            entries = json.loads(out)
+        except ValueError:
+            entries = None
+        if not isinstance(entries, list) or not all(
+            isinstance(e, dict) for e in entries
+        ):
+            raise RunnerError()
+        name = f"factory/{order_id}"
+        where = os.path.realpath(worktree)
+        ids = []
+        for entry in entries:
+            cwd = entry.get("cwd")
+            if entry.get("name") != name or not isinstance(cwd, str):
+                continue
+            if os.path.realpath(cwd) != where:
+                continue
+            if not isinstance(entry.get("id"), str):
+                raise RunnerError()
+            ids.append(entry["id"])
+        return ids
+
+    def _git_out(self, *argv: str) -> str:
+        return (
+            run_bounded(
+                [
+                    self._git,
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "core.fsmonitor=false",
+                    *argv,
+                ],
+                timeout=self._timeouts.git,
+                env=self._env,
+            )
+            .decode("utf-8", errors="replace")
+            .strip()
+        )
+
+    def _require_matching_checkout(self, args: LaunchArgs, worktree: Path) -> None:
+        """Reuse an existing checkout only if it is at the base SHA on the order's branch.
+
+        Inspection only (``rev-parse``, ``symbolic-ref``): a mismatch is refused without any
+        git command that could change the checkout, a branch or a ref.
+        """
+        if self._is_refused(worktree, must_exist=True):
+            raise RunnerError()
+        head = self._git_out("-C", str(worktree), "rev-parse", "HEAD")
+        branch = self._git_out("-C", str(worktree), "symbolic-ref", "--short", "HEAD")
+        if head != args.base_sha or branch != args.branch:
+            raise RunnerError()
 
     def _create_worktree(self, args: LaunchArgs, worktree: Path) -> None:
         self._git_run("-C", args.repo, "cat-file", "-e", f"{args.base_sha}^{{commit}}")
