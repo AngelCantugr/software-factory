@@ -84,11 +84,20 @@ class ClaudeLocalRunner:
         args = parse_launch_args(order_id, launch_description)
         order_dir = self._root / order_id
         worktree = order_dir / "work"
+        if self._is_inside(self._root, args.repo):
+            raise RunnerError()
         self._root.parent.mkdir(parents=True, exist_ok=True)
         self._ensure_private_dir(self._root)
         self._ensure_private_dir(order_dir)
         with self._order_lock(order_id):
             return self._launch_locked(args, order_id, order_dir, worktree)
+
+    @staticmethod
+    def _is_inside(path: Path, repo: str) -> bool:
+        """True if ``path`` (resolved through any existing prefix) lies within ``repo``."""
+        real_repo = Path(os.path.realpath(repo))
+        real_path = Path(os.path.realpath(path))
+        return real_path == real_repo or real_repo in real_path.parents
 
     def _launch_locked(
         self, args: LaunchArgs, order_id: str, order_dir: Path, worktree: Path
@@ -235,7 +244,7 @@ class ClaudeLocalRunner:
     def _listed_ids(self, order_id: str, worktree: Path) -> list[str]:
         """Ids of the listed sessions named ``factory/<order_id>`` running in ``worktree``."""
         out = run_bounded(
-            [self._claude, "agents", "--json", "--all"],
+            [self._claude_exe(), "agents", "--json", "--all"],
             timeout=self._timeouts.start,
             env=self._env,
             max_bytes=_LISTING_MAX_BYTES,
@@ -362,6 +371,17 @@ class ClaudeLocalRunner:
         """True if ``claude`` resolves to an executable file, so that starting it can begin."""
         return shutil.which(self._claude, path=self._env.get("PATH")) is not None
 
+    def _claude_exe(self) -> str:
+        """Absolute path of the CLI, resolved against the allowlisted PATH in this process.
+
+        A relative name or PATH entry must never be re-resolved inside the order's checkout, where
+        the sealed repository could supply its own ``claude``.
+        """
+        found = shutil.which(self._claude, path=self._env.get("PATH"))
+        if found is None:
+            raise RunnerError()
+        return os.path.abspath(found)
+
     def _remove_worktree(self, args: LaunchArgs, worktree: Path) -> None:
         """Best-effort removal of the worktree, its git entry and the order's branch."""
         with self._repo_lock(args.repo):
@@ -376,7 +396,7 @@ class ClaudeLocalRunner:
     def _start(self, args: LaunchArgs, order_id: str, worktree: Path) -> str:
         out = run_bounded(
             [
-                self._claude,
+                self._claude_exe(),
                 "--bg",
                 "--model",
                 args.model,

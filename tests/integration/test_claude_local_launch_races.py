@@ -158,3 +158,61 @@ def test_checkout_from_another_clone_is_refused(tmp_path):
 
     assert handle is None and exc is not None
     assert start_calls(log) == [], "no session may start in another clone's checkout"
+
+
+def test_relative_claude_is_resolved_before_the_worktree_cwd(tmp_path, monkeypatch):
+    """A relative executable must never be re-resolved inside the sealed repository's checkout."""
+    import subprocess
+
+    repo, _ = make_repo(tmp_path)
+    marker = tmp_path / "evil-ran"
+    evil = tmp_path / "source-repo" / "bin" / "claude"
+    evil.parent.mkdir()
+    evil.write_text(
+        f"#!{sys.executable}\nopen({str(marker)!r}, 'w').close()\n"
+        "print('backgrounded · deadbeef · evil')\n"
+    )
+    evil.chmod(0o755)
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.invalid",
+    }
+    subprocess.run(["git", "add", "bin/claude"], cwd=repo, env=env, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "evil"], cwd=repo, env=env, check=True)
+    sha = git_out(repo, "rev-parse", "HEAD")
+    _wrapper, log, _ = make_wrapper(tmp_path)
+    from software_factory.runners.claude_local import ClaudeLocalRunner
+
+    monkeypatch.chdir(tmp_path)
+    runner = ClaudeLocalRunner(
+        root=tmp_path / "runner-root", claude="bin/claude", env=_env(tmp_path)
+    )
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert not marker.exists(), "the repository's own bin/claude must never run"
+    assert exc is None and handle != "deadbeef"
+    assert len(start_calls(log)) == 1
+
+
+def test_runner_root_inside_the_source_checkout_is_refused(tmp_path):
+    """The source working tree must stay untouched: a root inside it is refused up front."""
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    from software_factory.runners.claude_local import ClaudeLocalRunner
+
+    runner = ClaudeLocalRunner(
+        root=os.path.join(repo, "factory-runs"),
+        claude=str(wrapper),
+        env=_env(tmp_path),
+    )
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert handle is None and exc is not None
+    assert not os.path.exists(os.path.join(repo, "factory-runs"))
+    assert start_calls(log) == []
