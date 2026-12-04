@@ -108,9 +108,13 @@ name and cwd; `launch` checks the listing first because the CLI does not dedupli
 must already be trusted; isolation flags, `--`, `--max-budget-usd` and a full model id are accepted by
 `--bg`; `stop` and `rm` work by short `id` (not the uuid) and `rm` leaves the worktree, so teardown is
 stop, rm, `git worktree remove`, `git branch -D`; a session stays listed until removed; the allowlist is
-exactly `PATH`, `HOME`, `USER` (`LOGNAME` breaks the login, twice). Still open, none of it blocking
-PR 2: `--bg` cap enforcement and whether the transcript carries spend (both gate only the cap claim and
-the acceptance gate, tested in T001b).
+exactly `PATH`, `HOME`, `USER` (`LOGNAME` breaks the login, twice). Still open: `--bg` cap
+enforcement (the CLI help says `--max-budget-usd` works only with `--print`; row 29 never exercised it).
+**This blocks the merge of PR 2**, not its code: PR 2 is built against the stand-in, and nothing in the
+repository registers `claude@local` for real use, but no layer that can start a paid session merges
+until T002 shows what `--bg` does with a tiny cap. If it is not enforced, the spec is amended first
+(FR-007 and US5 say the cap is a soft limit checked after the fact, or `--bg` is dropped for a detached
+`-p` run, R1) and `launch` refuses what the amended spec does not guarantee.
 
 ## S4 decision rules
 
