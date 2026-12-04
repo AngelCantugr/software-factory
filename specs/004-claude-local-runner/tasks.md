@@ -120,7 +120,7 @@
 - [ ] T060 [GREEN] Make `lookup` raise `RunnerError()` until PR 3 and export `ClaudeLocalRunner` from the package — `src/software_factory/runners/claude_local.py`, `src/software_factory/runners/__init__.py` (pairs: T059)
 - [ ] T061 [VERIFY: check] The core and the `Runner` protocol are unchanged by this feature (FR-002)
       check: `git diff --exit-code origin/main -- src/software_factory/core.py src/software_factory/runner.py`
-- [ ] T062 [VERIFY: check] PR 2 suite is green with 0 skipped
+- [ ] T062 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-012, SC-004) (amended: A-009)
       check: `uv run pytest -q`
 
 ---
@@ -154,7 +154,7 @@
 - [ ] T073 [SKIP-TDD: Taskfile wiring only; the timing logic is exercised by T074] Add `runner:time` (three timed full-suite runs, as 003's `journeys:time`) writing `specs/004-claude-local-runner/timings.md` — `Taskfile.yml`
 - [ ] T074 [VERIFY: check] Three timed runs each pass with 0 skipped and add under 30 s (SC-004)
       check: `task runner:time`
-- [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped
+- [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004) (amended: A-010)
       check: `uv run pytest -q`
 
 ---
@@ -184,13 +184,13 @@
 - [ ] T086 [SKIP-TDD: Taskfile wiring and an empty result file; the logic is tested by T076-T081] Add `task acceptance:claude-local` calling `scripts/acceptance_claude_local.py` and create `specs/004-claude-local-runner/acceptance-runs.md` with its header — `Taskfile.yml`, `specs/004-claude-local-runner/acceptance-runs.md`
 - [ ] T087 [RED] Write failing test: `tests/contract/test_sc_coverage.py` holds `004/SC-001` to `004/SC-006`, each mapped to the artifact `plan.md` names, and every listed node id exists in real collection — `tests/contract/test_sc_coverage.py::test_every_004_success_criterion_has_named_tests` (004/SC-001..004/SC-006)
 - [ ] T088 [GREEN] Add the `004/SC-nnn` mapping (SC-004 to `timings.md`, SC-005 to `acceptance-runs.md`, SC-006 to `s4-findings.md`) — `tests/contract/test_sc_coverage.py` (pairs: T087)
-- [ ] T089 [VERIFY: check] PR 4 suite is green with 0 skipped
+- [ ] T089 [VERIFY: check] PR 4 suite is green with 0 skipped (FR-012, SC-004) (amended: A-011)
       check: `uv run pytest -q`
 - [ ] T090 [VERIFY: attest] One real paid acceptance run passes (SC-005, FR-013, FR-014)
       attest: Angel runs `SF_ACCEPTANCE=1 task acceptance:claude-local`, types `yes`, and the checked-in `acceptance-runs.md` gains one `pass` line with token usage recorded and 0 sessions left after teardown. 
 - [ ] T091 [VERIFY: attest] Follow-up issues exist and #16 closes (FR-015)
       attest: links, in the PR body, to GitHub issues for Codex, pi and Kimi harness runners, the sandbox placement, cloud runners, and validating runner args at seal time; the PR body contains `Closes #16`.
-- [ ] T092 [VERIFY: attest] The quickstart works on a clean checkout (US2, US6)
+- [ ] T092 [VERIFY: attest] The quickstart works on a clean checkout (US2, US6; SC-001, SC-005) (amended: A-012)
       attest: Angel follows `specs/004-claude-local-runner/quickstart.md` and notes any step that fails; the file is corrected in the same PR.
 
 ---

@@ -115,11 +115,8 @@ an `[unverified]` row has a decision rule that T001 applies once the live spike 
 
 ## R5. Environment allowlist
 
-- **Decision**: One module constant `ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "LC_ALL", "TERM",
-  "TMPDIR", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME")` plus
-  `ANTHROPIC_API_KEY` **only** if T001 shows the operator's login is API-key based (the CLI under
-  test reports `authMethod: oauth_token`, which lives in the config directory, so the key stays out
-  by default). `git` gets its own minimal env (`PATH`, `HOME`, `GIT_*` unset).
+- **Decision**: One module constant `ENV_ALLOWLIST = ("PATH", "HOME", "USER")` (S4 row 34: `LOGNAME` breaks login, nothing else is needed). The earlier longer list is superseded.
+  `git` gets its own minimal env (`PATH`, `HOME`, `GIT_*` unset).
 - **Rationale**: Constitution V. Both directions are tested (spec US5 scenario 1).
 - **Rule**: if T001 shows a needed credential variable is missing from this list, add it to the
   constant, never read the environment wholesale.

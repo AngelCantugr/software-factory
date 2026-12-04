@@ -224,3 +224,71 @@ issue: PR #23 Codex P2
 #### why
 A-001 removed max_budget_cents, so no sealed value exists to convert; the test must instead prove no budget flag reaches the argv.
 
+### A-009 · amend · T062
+date: 2026-12-04
+issue: implement audit --strict
+
+#### was
+```markdown
+- [ ] T062 [VERIFY: check] PR 2 suite is green with 0 skipped
+```
+
+#### now
+```markdown
+- [ ] T062 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-012, SC-004)
+```
+
+#### why
+The strict pre-submit audit refuses a [VERIFY] task that cites no FR or SC; this one verifies SC-004 without naming it.
+
+### A-010 · amend · T075
+date: 2026-12-04
+issue: implement audit --strict
+
+#### was
+```markdown
+- [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped
+```
+
+#### now
+```markdown
+- [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004)
+```
+
+#### why
+The strict pre-submit audit refuses a [VERIFY] task that cites no FR or SC; this one verifies SC-004 without naming it.
+
+### A-011 · amend · T089
+date: 2026-12-04
+issue: implement audit --strict
+
+#### was
+```markdown
+- [ ] T089 [VERIFY: check] PR 4 suite is green with 0 skipped
+```
+
+#### now
+```markdown
+- [ ] T089 [VERIFY: check] PR 4 suite is green with 0 skipped (FR-012, SC-004)
+```
+
+#### why
+The strict pre-submit audit refuses a [VERIFY] task that cites no FR or SC; this one verifies SC-004 without naming it.
+
+### A-012 · amend · T092
+date: 2026-12-04
+issue: implement audit --strict
+
+#### was
+```markdown
+- [ ] T092 [VERIFY: attest] The quickstart works on a clean checkout (US2, US6)
+```
+
+#### now
+```markdown
+- [ ] T092 [VERIFY: attest] The quickstart works on a clean checkout (US2, US6; SC-001, SC-005)
+```
+
+#### why
+The strict pre-submit audit refuses a [VERIFY] task that cites no FR or SC; the quickstart walks US2 and US6, which SC-001 and SC-005 measure.
+
