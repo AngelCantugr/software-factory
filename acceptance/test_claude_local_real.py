@@ -335,7 +335,7 @@ def test_real_claude_local_launch(tmp_path):
             f"the interrupted launch must have one session, saw {listed2}"
         )
         _, core4 = build_core()
-        settled = core4.resolve("operator", order_id2)
+        settled = core4.resolve("core", order_id2)
         assert settled == "running", (
             f"resolve must settle the order running, got {settled!r}"
         )
