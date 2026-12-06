@@ -134,33 +134,40 @@
 
 **Goal**: US3 and US4. A crash between launch and commit finds the session, not a second one; no runner text leaks.
 
+### Full model id
+
+- [x] T093 [RED] Write failing test (parametrized: the alias `haiku`, `sonnet`, an empty string, `claude`, `claude-` and a model with a space): `parse_launch_args` raises `RunnerError`, and `claude-sonnet-5-5` and `claude-haiku-5-5` still parse — `tests/unit/test_claude_local_args.py::test_model_must_be_a_full_id` (FR-005) (from: T062)
+- [x] T094 [GREEN] Refuse a `model` that is not a full id of the form `claude-<name>-<version>` — `src/software_factory/runners/claude_local_args.py` (FR-005) (from: T062) (pairs: T093)
+
 ### Lookup
 
-- [ ] T063 [RED] Write failing test (real process kill with `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the 60 s launch grace): kill between launch and commit, restart, resolve; the order is `running` with the same handle and the stub recorded exactly one start; repeated for 20 orders in fresh stores, 10 of them crashed. A second test forges a `late_handle` race through the store (as 003 FR-008b does) and ends with the stored handle equal to the listed `id`; a third lists a session with `state: done` and still gets its `id`; a fourth launches with a well-formed 40-hex `base_sha` absent from the repository and, through `OrderCore` with the clock past the launch grace, the order ends `failed` with `LAUNCH_NOT_FOUND` — `tests/integration/test_claude_local_crash.py::test_crash_between_launch_and_commit_finds_the_session` (FR-003, FR-004, FR-008, SC-001; US2 scenario 5, US3) (amended: A-007)
-- [ ] T064 [GREEN] Implement `lookup` over the bounded listing: exactly one entry whose `name == factory/<order_id>` and `realpath(cwd)` equals the order worktree returns its `id`, other names and cwds are ignored, `state` is not consulted, and it issues only listing calls — `src/software_factory/runners/claude_local.py` (pairs: T063)
+- [x] T063 [RED] Write failing test (real process kill with `tests/support/procs_kill.py` and `tests/integration/_crash_helpers.py`, clock injected past the 60 s launch grace): kill between launch and commit, restart, resolve; the order is `running` with the same handle and the stub recorded exactly one start; repeated for 20 orders in fresh stores, 10 of them crashed. A second test forges a `late_handle` race through the store (as 003 FR-008b does) and ends with the stored handle equal to the listed `id`; a third lists a session with `state: done` and still gets its `id`; a fourth launches with a well-formed 40-hex `base_sha` absent from the repository and, through `OrderCore` with the clock past the launch grace, the order ends `failed` with `LAUNCH_NOT_FOUND` — `tests/integration/test_claude_local_crash.py::test_crash_between_launch_and_commit_finds_the_session` (FR-003, FR-004, FR-008, SC-001; US2 scenario 5, US3) (amended: A-007)
+- [x] T064 [GREEN] Implement `lookup` over the bounded listing: exactly one entry whose `name == factory/<order_id>` and `realpath(cwd)` equals the order worktree returns its `id`, other names and cwds are ignored, `state` is not consulted, and it issues only listing calls — `src/software_factory/runners/claude_local.py` (pairs: T063)
 
-- [ ] T065 [RED] Write failing test: with no receipt, no checkout and an empty listing `lookup` returns `None` and the stub records only listing calls, nothing else — `tests/integration/test_claude_local_lookup.py::test_unknown_order_returns_none` (FR-008; Edge Cases)
-- [ ] T066 [GREEN] Return `None` when the listing has no entry and there is neither a receipt nor a checkout — `src/software_factory/runners/claude_local.py` (pairs: T065)
-- [ ] T067 [RED] Write failing test (stub `delay`, injected `sleep`): a receipt with a listing empty for two calls returns the handle on the third try; empty for all three tries returns `None` after exactly 3 listing calls and 2 injected sleeps of 1 s — `tests/integration/test_claude_local_lookup.py::test_slow_listing_is_retried_then_none` (FR-008; plan Risks)
-- [ ] T068 [GREEN] Add the bounded retry (3 tries, 1 s, injectable `sleep`) — `src/software_factory/runners/claude_local.py` (pairs: T067)
-- [ ] T069 [RED] Write failing test (parametrized: listing timeout, non-zero exit, invalid JSON, two entries for the order): `lookup` raises a bare `RunnerError` — `tests/integration/test_claude_local_lookup.py::test_unreadable_or_ambiguous_listing_is_inconclusive` (FR-008)
-- [ ] T070 [GREEN] Map listing failures and duplicates to `RunnerError()` — `src/software_factory/runners/claude_local.py` (pairs: T069)
+- [x] T065 [RED] Write failing test: with no receipt, no checkout and an empty listing `lookup` returns `None` and the stub records only listing calls, nothing else — `tests/integration/test_claude_local_lookup.py::test_unknown_order_returns_none` (FR-008; Edge Cases)
+- [x] T066 [GREEN] Return `None` when the listing has no entry and there is neither a receipt nor a checkout — `src/software_factory/runners/claude_local.py` (pairs: T065)
+- [x] T067 [RED] Write failing test (stub `delay`, injected `sleep`): a receipt with a listing empty for two calls returns the handle on the third try; empty for all three tries returns `None` after exactly 3 listing calls and 2 injected sleeps of 1 s — `tests/integration/test_claude_local_lookup.py::test_slow_listing_is_retried_then_none` (FR-008; plan Risks)
+- [x] T068 [GREEN] Add the bounded retry (3 tries, 1 s, injectable `sleep`) — `src/software_factory/runners/claude_local.py` (pairs: T067)
+- [x] T069 [RED] Write failing test (parametrized: listing timeout, non-zero exit, invalid JSON, two entries for the order): `lookup` raises a bare `RunnerError` — `tests/integration/test_claude_local_lookup.py::test_unreadable_or_ambiguous_listing_is_inconclusive` (FR-008)
+- [x] T070 [GREEN] Map listing failures and duplicates to `RunnerError()` — `src/software_factory/runners/claude_local.py` (pairs: T069)
 
 ### Crash and `late_handle`
 
 
 ### Text never leaks (lookup side)
 
-- [ ] T071 [RED] Write failing test (two cases: invalid listing with a canary, two sessions for one order with a canary): 0 occurrences of the canary in the exception message and chain, the store directory and its export — `tests/integration/test_claude_local_text.py::test_lookup_failures_never_carry_runner_text` (FR-009, SC-002)
-- [ ] T072 [GREEN] Remove any runner text from the `lookup` failure path — `src/software_factory/runners/claude_local.py` (pairs: T071)
+- [x] T071 [RED] Write failing test (two cases: invalid listing with a canary, two sessions for one order with a canary): 0 occurrences of the canary in the exception message and chain, the store directory and its export — `tests/integration/test_claude_local_text.py::test_lookup_failures_never_carry_runner_text` (FR-009, SC-002)
+- [x] T072 [GREEN] Remove any runner text from the `lookup` failure path — `src/software_factory/runners/claude_local.py` (pairs: T071)
 
 ### Timings
 
-- [ ] T073 [SKIP-TDD: Taskfile wiring only; the timing logic is exercised by T074] Add `runner:time` (three timed full-suite runs, as 003's `journeys:time`) writing `specs/004-claude-local-runner/timings.md` — `Taskfile.yml`
-- [ ] T074 [VERIFY: check] Three timed runs each pass with 0 skipped and add under 30 s (SC-004)
+- [x] T073 [SKIP-TDD: Taskfile wiring only; the timing logic is exercised by T074] Add `runner:time` (three timed full-suite runs, as 003's `journeys:time`) writing `specs/004-claude-local-runner/timings.md` — `Taskfile.yml`
+- [x] T074 [VERIFY: check] Three timed runs each pass with 0 skipped and add under 30 s (SC-004)
       check: `task runner:time`
-- [ ] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004) (amended: A-010)
+      evidence: check exit=0 tree=7531227de2e93d07dbbdcab8ae65f624fa6b0c6d log-sha256=1fa6fed0626dc643a042b3ba8dc06314a2e557155926f31a6e64cbe1abc44a88 at=2026-12-04T08:03:14Z
+- [x] T075 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-012, SC-004) (amended: A-010)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=462d33fa9d7c9195b6d5fb9d409f8b41f274208e log-sha256=01725f45a3b39f6eea38103e35affabdf4ed74527aa62bae537cb6b98f2d4da7 at=2026-12-04T08:04:38Z
 
 ---
 

@@ -25,6 +25,7 @@ from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     LaunchArgs,
     build_env,
+    is_safe_order_id,
     parse_launch_args,
 )
 from software_factory.safe_paths import open_root
@@ -33,6 +34,8 @@ RUNNER_ID = "claude@local"
 _HANDLE = re.compile(r"backgrounded · ([0-9a-f]{8}) · ")
 _SESSION_ID = re.compile(r"[0-9a-f]{8}")
 _LISTING_MAX_BYTES = 1024 * 1024
+_LOOKUP_TRIES = 3
+_LOOKUP_PAUSE = 1
 
 
 @dataclass(frozen=True)
@@ -136,7 +139,38 @@ class ClaudeLocalRunner:
         return handle
 
     def lookup(self, order_id: str) -> str | None:
+        """Handle of the one listed session for the order, else None (FR-008).
+
+        Reads only. A failed, invalid or ambiguous listing is one argument-less RunnerError.
+        """
+        failed = False
+        try:
+            return self._lookup(order_id)
+        except Exception:  # noqa: BLE001 - no OS or runner text may escape (FR-009)
+            failed = True
+        assert failed
         raise RunnerError()
+
+    def _lookup(self, order_id: str) -> str | None:
+        if not is_safe_order_id(order_id):
+            raise RunnerError()
+        order_dir = self._root / order_id
+        worktree = order_dir / "work"
+        # Only an order that was started (receipt and checkout) can be slow to show up.
+        tries = (
+            _LOOKUP_TRIES
+            if (order_dir / "receipt.json").exists() and os.path.lexists(worktree)
+            else 1
+        )
+        for attempt in range(tries):
+            if attempt:
+                self._sleep(_LOOKUP_PAUSE)
+            listed = self._listed_ids(order_id, worktree)
+            if len(listed) > 1:
+                raise RunnerError()
+            if listed:
+                return listed[0]
+        return None
 
     @staticmethod
     def _is_refused(path: Path, *, must_exist: bool) -> bool:
