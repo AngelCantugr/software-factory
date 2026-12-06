@@ -15,6 +15,9 @@ Configuration (environment variables, set by a per-test wrapper because the runn
 * ``STUB_CANARY``: string printed on stdout and stderr in mode ``canary``.
 * ``STUB_DELAY``: N, the number of listing calls that list nothing in mode ``delay``.
 
+``claude stop <id>`` is recorded and succeeds; ``claude rm <id>`` is recorded and drops that session
+from the listing state.
+
 State files live next to ``STUB_LOG`` so they survive across processes (each call is a new process):
 ``<STUB_LOG>.sessions`` (JSON list of started sessions) and ``<STUB_LOG>.listings`` (the durable count
 of listing calls, used by mode ``delay``).
@@ -85,6 +88,14 @@ def _start(argv):
     print(f"backgrounded · {entry['id']} · {name}")
 
 
+def _drop(session_id):
+    """`claude rm <id>`: remove the session from the listing state."""
+    path = _state_path(".sessions")
+    if path is not None:
+        kept = [s for s in _load_sessions() if s["id"] != session_id]
+        path.write_text(json.dumps(kept))
+
+
 def _next_listing_count():
     """Increment and return the durable listing-call counter (1 on the first listing)."""
     path = _state_path(".listings")
@@ -129,6 +140,8 @@ def main(argv):
         return 1
     if argv[:1] == ["agents"]:
         _list(argv, mode)
+    elif argv[:1] == ["rm"] and len(argv) > 1:
+        _drop(argv[1])
     elif "--bg" in argv:
         _start(argv)
     return 0

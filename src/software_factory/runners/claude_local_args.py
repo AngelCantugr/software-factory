@@ -9,6 +9,8 @@ from software_factory.runners._proc import RunnerError
 
 ENV_ALLOWLIST = ("PATH", "HOME", "USER")
 ALLOWED_PERMISSION_MODES = frozenset({"acceptEdits", "dontAsk", "plan"})
+# Below Linux's 128 KiB single-argument limit (research.md R4b).
+MAX_BRIEF_BYTES = 100 * 1024
 _ARG_KEYS = frozenset({"brief", "repo", "base_sha", "branch", "permission_mode"})
 _SAFE_ORDER_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 _BASE_SHA = re.compile(r"[0-9a-f]{40}")
@@ -47,7 +49,11 @@ def _valid(order_id: object, launch_description: object) -> bool:
     model = launch_description.get("model")
     if not (isinstance(model, str) and _FULL_MODEL_ID.fullmatch(model)):
         return False
-    if not _non_empty_str(args["brief"]):
+    brief = args["brief"]
+    if (
+        not _non_empty_str(brief)
+        or len(brief.encode("utf-8", "surrogatepass")) > MAX_BRIEF_BYTES
+    ):
         return False
     repo = args["repo"]
     if not (_non_empty_str(repo) and PurePosixPath(repo).is_absolute()):

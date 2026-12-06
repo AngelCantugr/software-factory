@@ -231,3 +231,13 @@ def test_env_allowlist_has_a_single_definition():
         "ENV_ALLOWLIST must be defined in exactly one place, claude_local_args.py (FR-006), "
         f"found {definitions!r}"
     )
+
+
+def test_brief_is_capped_at_100_kib_of_encoded_bytes(tmp_path):
+    parse = _parse("briefs over 100 KiB are refused before any checkout (research R4b)")
+    limit = 100 * 1024
+    ok = parse(ORDER_ID, _description(str(tmp_path), brief="a" * limit))
+    assert len(ok.brief) == limit, "a brief of exactly 100 KiB is accepted"
+    for brief in ("a" * (limit + 1), "a" * 131_072, "é" * (limit // 2 + 1)):
+        with pytest.raises(RunnerError):
+            parse(ORDER_ID, _description(str(tmp_path), brief=brief))
