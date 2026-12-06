@@ -52,6 +52,7 @@ def _valid(order_id: object, launch_description: object) -> bool:
     brief = args["brief"]
     if (
         not _non_empty_str(brief)
+        or "\0" in brief
         or len(brief.encode("utf-8", "surrogatepass")) > MAX_BRIEF_BYTES
     ):
         return False

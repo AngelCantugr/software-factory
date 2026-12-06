@@ -241,3 +241,9 @@ def test_brief_is_capped_at_100_kib_of_encoded_bytes(tmp_path):
     for brief in ("a" * (limit + 1), "a" * 131_072, "é" * (limit // 2 + 1)):
         with pytest.raises(RunnerError):
             parse(ORDER_ID, _description(str(tmp_path), brief=brief))
+
+
+def test_brief_with_an_embedded_nul_is_refused(tmp_path):
+    parse = _parse("a NUL cannot be an argv element, so it is refused before any checkout")
+    with pytest.raises(RunnerError):
+        parse(ORDER_ID, _description(str(tmp_path), brief="hello\0world"))

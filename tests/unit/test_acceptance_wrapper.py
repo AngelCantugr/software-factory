@@ -19,7 +19,7 @@ import json
 import os
 import pty
 import re
-import select
+import selectors
 import subprocess
 import sys
 import time
@@ -112,9 +112,12 @@ class Env:
         os.write(master, answer.encode())
         chunks = []
         deadline = time.monotonic() + 60
+        # DefaultSelector (epoll/kqueue) has no FD_SETSIZE limit, unlike select.select.
+        selector = selectors.DefaultSelector()
+        selector.register(master, selectors.EVENT_READ)
         try:
             while time.monotonic() < deadline:
-                if select.select([master], [], [], 0.2)[0]:
+                if selector.select(0.2):
                     try:
                         data = os.read(master, 4096)
                     except OSError:
@@ -129,6 +132,7 @@ class Env:
             proc.kill()
             rc = proc.wait()
         finally:
+            selector.close()
             os.close(master)
         return subprocess.CompletedProcess(
             proc.args, rc, b"".join(chunks).decode(errors="replace"), ""
