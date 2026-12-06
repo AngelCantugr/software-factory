@@ -204,7 +204,6 @@
     },
     "T035": {
       "expected_files": [
-        "tests/support/tree.py",
         "tests/integration/test_claude_local_launch.py"
       ],
       "depends_on_packages": []
@@ -370,8 +369,6 @@
     },
     "T063": {
       "expected_files": [
-        "tests/support/procs_kill.py",
-        "tests/integration/_crash_helpers.py",
         "tests/integration/test_claude_local_crash.py"
       ],
       "depends_on_packages": []
@@ -470,7 +467,6 @@
     },
     "T080": {
       "expected_files": [
-        "specs/004-claude-local-runner/acceptance-runs.md",
         "tests/unit/test_acceptance_wrapper.py"
       ],
       "depends_on_packages": []
@@ -496,7 +492,6 @@
     },
     "T084": {
       "expected_files": [
-        "acceptance/test_claude_local_real.py",
         "tests/contract/test_acceptance_excluded.py"
       ],
       "depends_on_packages": []

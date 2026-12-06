@@ -7,7 +7,7 @@ No new store table, no schema change. Everything below is either a value inside 
 
 | Field | Type | Rule |
 |---|---|---|
-| `model` | string | existing core rule (non-empty); passed as `--model` |
+| `model` | string | a full model id of the form `claude-<name>-<version>` (for example `claude-sonnet-5-5`); an alias such as `haiku` is refused because it can resolve to a different model than sealed (S4 rows 3 and 12); passed as `--model` (amended: A-013)
 | `args.brief` | string | non-empty; the session prompt; scanned at seal with the rest of `launch_description` |
 | `args.repo` | string | absolute path of an existing git repository |
 | `args.base_sha` | string | 40 lowercase hex, an existing commit of `repo` |

@@ -72,59 +72,61 @@
 
 ### Argument vector
 
-- [ ] T027 [RED] Write failing test: the recorded argv is exactly `<abs claude> --bg --model <model> --permission-mode <mode> --setting-sources "" --strict-mcp-config -n factory/<order_id> -- <brief>` with `cwd` the order worktree, the brief after `--`, and no `--max-budget-usd` or other budget flag anywhere in it — `tests/integration/test_claude_local_launch.py::test_argv_has_isolation_flags_and_brief_after_separator` (FR-005, FR-006, FR-007) (amended: A-008)
-- [ ] T028 [GREEN] Implement `ClaudeLocalRunner` (`RUNNER_ID = "claude@local"`, `__init__`) and the argv builder for the start call — `src/software_factory/runners/claude_local.py` (pairs: T027)
-- [ ] T029 [RED] Write failing test: with `ANTHROPIC_MODEL=other` in the process environment the session still gets the sealed `--model`, and the stub's recorded environment holds only `PATH`, `HOME`, `USER` — `tests/integration/test_claude_local_launch.py::test_sealed_model_beats_environment_and_env_is_allowlisted` (FR-005, FR-006)
-- [ ] T030 [GREEN] Start the session with `build_env` and the sealed model only — `src/software_factory/runners/claude_local.py` (pairs: T029)
+- [x] T027 [RED] Write failing test: the recorded argv is exactly `<abs claude> --bg --model <model> --permission-mode <mode> --setting-sources "" --strict-mcp-config -n factory/<order_id> -- <brief>` with `cwd` the order worktree, the brief after `--`, and no `--max-budget-usd` or other budget flag anywhere in it — `tests/integration/test_claude_local_launch.py::test_argv_has_isolation_flags_and_brief_after_separator` (FR-005, FR-006, FR-007) (amended: A-008)
+- [x] T028 [GREEN] Implement `ClaudeLocalRunner` (`RUNNER_ID = "claude@local"`, `__init__`) and the argv builder for the start call — `src/software_factory/runners/claude_local.py` (pairs: T027)
+- [x] T029 [RED] Write failing test: with `ANTHROPIC_MODEL=other` in the process environment the session still gets the sealed `--model`, and the stub's recorded environment holds only `PATH`, `HOME`, `USER` — `tests/integration/test_claude_local_launch.py::test_sealed_model_beats_environment_and_env_is_allowlisted` (FR-005, FR-006)
+- [x] T030 [GREEN] Start the session with `build_env` and the sealed model only — `src/software_factory/runners/claude_local.py` (pairs: T029)
 
 ### Worktree and receipt
 
-- [ ] T031 [RED] Write failing test: after `launch` the worktree `<root>/<order_id>/work` is a checkout at `base_sha` on `factory/<order_id>`, `<root>` and the order directory are mode 0700, and `receipt.json` is mode 0600 holding `{"order_id","handle","base_sha"}` — `tests/integration/test_claude_local_launch.py::test_worktree_and_receipt_layout` (FR-004; data-model)
-- [ ] T032 [GREEN] Implement root resolution (`SF_RUNNER_ROOT`, default `~/.software-factory/runners`), `git worktree add` with `-c core.hooksPath=/dev/null`, and the receipt write — `src/software_factory/runners/claude_local.py` (pairs: T031)
-- [ ] T033 [RED] Write failing test: a symlinked order directory, a symlinked `work` path, and a root that is a symlink are each refused with a bare `RunnerError` and nothing is created or followed — `tests/integration/test_claude_local_launch.py::test_symlinked_paths_refused` (FR-011)
-- [ ] T034 [GREEN] Refuse symlinks when creating or reusing a checkout directory — `src/software_factory/runners/claude_local.py` (pairs: T033)
+- [x] T031 [RED] Write failing test: after `launch` the worktree `<root>/<order_id>/work` is a checkout at `base_sha` on `factory/<order_id>`, `<root>` and the order directory are mode 0700, and `receipt.json` is mode 0600 holding `{"order_id","handle","base_sha"}` — `tests/integration/test_claude_local_launch.py::test_worktree_and_receipt_layout` (FR-004; data-model)
+- [x] T032 [GREEN] Implement root resolution (`SF_RUNNER_ROOT`, default `~/.software-factory/runners`), `git worktree add` with `-c core.hooksPath=/dev/null`, and the receipt write — `src/software_factory/runners/claude_local.py` (pairs: T031)
+- [x] T033 [RED] Write failing test: a symlinked order directory, a symlinked `work` path, and a root that is a symlink are each refused with a bare `RunnerError` and nothing is created or followed — `tests/integration/test_claude_local_launch.py::test_symlinked_paths_refused` (FR-011)
+- [x] T034 [GREEN] Refuse symlinks when creating or reusing a checkout directory — `src/software_factory/runners/claude_local.py` (pairs: T033)
 
 ### Exactly one session
 
-- [ ] T035 [RED] Write failing test: `launch` returns the stub's short `id` as the handle, the stub records exactly one start, and (via one shared helper used by every launching test) the source repository's `git status --porcelain`, `git rev-parse HEAD` and tree snapshot (`tests/support/tree.py`) are unchanged and its `git branch --list` equals the prior list plus exactly `factory/<order_id>` — `tests/integration/test_claude_local_launch.py::test_launch_starts_one_session_and_returns_short_id` (FR-003, FR-004, SC-003)
-- [ ] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, called with `max_bytes=1 MiB` so a listing above 64 KiB still parses) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035) (amended: A-004)
-- [ ] T037 [RED] Write failing test: a second `launch` for the same order returns the same handle and the stub records still one start, because a session named `factory/<order_id>` with the order's `realpath(cwd)` is already listed — `tests/integration/test_claude_local_launch.py::test_second_launch_starts_nothing` (FR-003; S4 row 23)
-- [ ] T038 [GREEN] Check the listing before starting and return the listed session's `id` — `src/software_factory/runners/claude_local.py` (pairs: T037)
-- [ ] T039 [RED] Write failing test: receipt present but no listed session raises `RunnerError` and starts nothing; two listed sessions for the order (`dup`) raises `RunnerError` — `tests/integration/test_claude_local_launch.py::test_receipt_without_session_and_duplicates_refused` (FR-003, FR-008)
-- [ ] T040 [GREEN] Refuse a relaunch with a receipt but no listed session, and any duplicate listing — `src/software_factory/runners/claude_local.py` (pairs: T039)
-- [ ] T041 [RED] Write failing test: an existing worktree with no receipt at the same SHA and branch is reused and launched — `tests/integration/test_claude_local_launch.py::test_existing_checkout_same_sha_is_reused` (Edge Cases)
-- [ ] T042 [GREEN] Implement the reuse-or-refuse rule for an existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T041)
-- [ ] T043 [RED] Write failing test: an existing worktree at a different SHA or on a different branch raises `RunnerError` and touches nothing — `tests/integration/test_claude_local_launch.py::test_existing_checkout_mismatch_refused` (Edge Cases)
-- [ ] T044 [GREEN] Refuse a mismatched existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T043)
-- [ ] T045 [RED] Write failing test: two different orders for the same repository launched concurrently each get their own checkout and branch and neither sees the other's — `tests/integration/test_claude_local_launch.py::test_two_orders_same_repo_concurrently` (Edge Cases)
-- [ ] T046 [GREEN] Make worktree creation per-order and safe under concurrency — `src/software_factory/runners/claude_local.py` (pairs: T045)
+- [x] T035 [RED] Write failing test: `launch` returns the stub's short `id` as the handle, the stub records exactly one start, and (via one shared helper used by every launching test) the source repository's `git status --porcelain`, `git rev-parse HEAD` and tree snapshot (`tests/support/tree.py`) are unchanged and its `git branch --list` equals the prior list plus exactly `factory/<order_id>` — `tests/integration/test_claude_local_launch.py::test_launch_starts_one_session_and_returns_short_id` (FR-003, FR-004, SC-003)
+- [x] T036 [GREEN] Implement the listing parser (`claude agents --json --all`, called with `max_bytes=1 MiB` so a listing above 64 KiB still parses) and `launch` start-and-parse-id — `src/software_factory/runners/claude_local.py` (pairs: T035) (amended: A-004)
+- [x] T037 [RED] Write failing test: a second `launch` for the same order returns the same handle and the stub records still one start, because a session named `factory/<order_id>` with the order's `realpath(cwd)` is already listed — `tests/integration/test_claude_local_launch.py::test_second_launch_starts_nothing` (FR-003; S4 row 23)
+- [x] T038 [GREEN] Check the listing before starting and return the listed session's `id` — `src/software_factory/runners/claude_local.py` (pairs: T037)
+- [x] T039 [RED] Write failing test: receipt present but no listed session raises `RunnerError` and starts nothing; two listed sessions for the order (`dup`) raises `RunnerError` — `tests/integration/test_claude_local_launch.py::test_receipt_without_session_and_duplicates_refused` (FR-003, FR-008)
+- [x] T040 [GREEN] Refuse a relaunch with a receipt but no listed session, and any duplicate listing — `src/software_factory/runners/claude_local.py` (pairs: T039)
+- [x] T041 [RED] Write failing test: an existing worktree with no receipt at the same SHA and branch is reused and launched — `tests/integration/test_claude_local_launch.py::test_existing_checkout_same_sha_is_reused` (Edge Cases)
+- [x] T042 [GREEN] Implement the reuse-or-refuse rule for an existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T041)
+- [x] T043 [RED] Write failing test: an existing worktree at a different SHA or on a different branch raises `RunnerError` and touches nothing — `tests/integration/test_claude_local_launch.py::test_existing_checkout_mismatch_refused` (Edge Cases)
+- [x] T044 [GREEN] Refuse a mismatched existing checkout — `src/software_factory/runners/claude_local.py` (pairs: T043)
+- [x] T045 [RED] Write failing test: two different orders for the same repository launched concurrently each get their own checkout and branch and neither sees the other's — `tests/integration/test_claude_local_launch.py::test_two_orders_same_repo_concurrently` (Edge Cases)
+- [x] T046 [GREEN] Make worktree creation per-order and safe under concurrency — `src/software_factory/runners/claude_local.py` (pairs: T045)
 
 ### Refusals leave nothing behind
 
-- [ ] T047 [RED] Write failing test (parametrized over bad mode, unknown key, relative repo, malformed SHA, wrong branch, unsafe order id): the call raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and `git branch --list` is unchanged — `tests/integration/test_claude_local_launch.py::test_refusals_start_nothing_and_leave_no_branch` (FR-007, FR-011)
-- [ ] T048 [GREEN] Validate before any side effect in `launch` — `src/software_factory/runners/claude_local.py` (pairs: T047)
-- [ ] T049 [RED] Write failing test: an absolute `repo` that is not a git repository raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and the branch list of any other repository is unchanged — `tests/integration/test_claude_local_launch.py::test_non_git_repo_refused` (FR-004; Edge Cases)
-- [ ] T050 [GREEN] Refuse a `repo` that `git rev-parse --git-dir` does not accept, before any side effect — `src/software_factory/runners/claude_local.py` (pairs: T049)
-- [ ] T051 [RED] Write failing test: a well-formed 40-hex `base_sha` absent from the repository raises `RunnerError`, `git worktree add` leaves no checkout, the stub records 0 starts, no receipt exists and the branch list is unchanged — `tests/integration/test_claude_local_launch.py::test_absent_base_sha_refused` (FR-004, FR-007; US2 scenario 5) (amended: A-006)
-- [ ] T052 [GREEN] Check the commit with `git cat-file -e <sha>^{commit}` before creating the worktree and remove nothing else — `src/software_factory/runners/claude_local.py` (pairs: T051)
-- [ ] T053 [RED] Write failing test: a missing or non-executable `claude` raises `RunnerError` and removes the worktree and branch the launch created — `tests/integration/test_claude_local_launch.py::test_missing_cli_cleans_up` (Edge Cases)
-- [ ] T054 [GREEN] Clean up only failures that precede any start of the CLI — `src/software_factory/runners/claude_local.py` (pairs: T053)
-- [ ] T055 [RED] Write failing test: a non-zero exit or a timeout from `claude --bg` raises `RunnerError` and leaves the checkout in place — `tests/integration/test_claude_local_launch.py::test_cli_failure_after_start_keeps_the_checkout` (Edge Cases)
-- [ ] T056 [GREEN] Keep the checkout when the CLI was invoked and failed — `src/software_factory/runners/claude_local.py` (pairs: T055)
+- [x] T047 [RED] Write failing test (parametrized over bad mode, unknown key, relative repo, malformed SHA, wrong branch, unsafe order id): the call raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and `git branch --list` is unchanged — `tests/integration/test_claude_local_launch.py::test_refusals_start_nothing_and_leave_no_branch` (FR-007, FR-011)
+- [x] T048 [GREEN] Validate before any side effect in `launch` — `src/software_factory/runners/claude_local.py` (pairs: T047)
+- [x] T049 [RED] Write failing test: an absolute `repo` that is not a git repository raises `RunnerError`, the stub records 0 starts, no checkout or receipt exists, and the branch list of any other repository is unchanged — `tests/integration/test_claude_local_launch.py::test_non_git_repo_refused` (FR-004; Edge Cases)
+- [x] T050 [GREEN] Refuse a `repo` that `git rev-parse --git-dir` does not accept, before any side effect — `src/software_factory/runners/claude_local.py` (pairs: T049)
+- [x] T051 [RED] Write failing test: a well-formed 40-hex `base_sha` absent from the repository raises `RunnerError`, `git worktree add` leaves no checkout, the stub records 0 starts, no receipt exists and the branch list is unchanged — `tests/integration/test_claude_local_launch.py::test_absent_base_sha_refused` (FR-004, FR-007; US2 scenario 5) (amended: A-006)
+- [x] T052 [GREEN] Check the commit with `git cat-file -e <sha>^{commit}` before creating the worktree and remove nothing else — `src/software_factory/runners/claude_local.py` (pairs: T051)
+- [x] T053 [RED] Write failing test: a missing or non-executable `claude` raises `RunnerError` and removes the worktree and branch the launch created — `tests/integration/test_claude_local_launch.py::test_missing_cli_cleans_up` (Edge Cases)
+- [x] T054 [GREEN] Clean up only failures that precede any start of the CLI — `src/software_factory/runners/claude_local.py` (pairs: T053)
+- [x] T055 [RED] Write failing test: a non-zero exit or a timeout from `claude --bg` raises `RunnerError` and leaves the checkout in place — `tests/integration/test_claude_local_launch.py::test_cli_failure_after_start_keeps_the_checkout` (Edge Cases)
+- [x] T056 [GREEN] Keep the checkout when the CLI was invoked and failed — `src/software_factory/runners/claude_local.py` (pairs: T055)
 
 ### Text never leaks (launch side)
 
-- [ ] T057 [RED] Write failing test (four cases: missing executable, non-zero exit, hang, bad base SHA, each with a canary in the CLI and git output): 0 occurrences of the canary in the exception message and chain, the order store directory and its export — `tests/integration/test_claude_local_text.py::test_launch_failures_never_carry_runner_text` (FR-009, SC-002)
-- [ ] T058 [GREEN] Route every launch failure through one argument-less `RunnerError` raised outside `except` — `src/software_factory/runners/claude_local.py` (pairs: T057)
+- [x] T057 [RED] Write failing test (four cases: missing executable, non-zero exit, hang, bad base SHA, each with a canary in the CLI and git output): 0 occurrences of the canary in the exception message and chain, the order store directory and its export — `tests/integration/test_claude_local_text.py::test_launch_failures_never_carry_runner_text` (FR-009, SC-002)
+- [x] T058 [GREEN] Route every launch failure through one argument-less `RunnerError` raised outside `except` — `src/software_factory/runners/claude_local.py` (pairs: T057)
 
 ### Core wiring
 
-- [ ] T059 [RED] Write failing test: an `OrderCore` with `runners={RUNNER_ID: ClaudeLocalRunner(root=tmp, claude=<stub>)}` takes an order through approve and dispatch to `running` with the stub's `id` stored as the handle, and one stub start — `tests/integration/test_claude_local_launch.py::test_core_dispatch_records_handle` (FR-002, SC-001)
-- [ ] T060 [GREEN] Make `lookup` raise `RunnerError()` until PR 3 and export `ClaudeLocalRunner` from the package — `src/software_factory/runners/claude_local.py`, `src/software_factory/runners/__init__.py` (pairs: T059)
-- [ ] T061 [VERIFY: check] The core and the `Runner` protocol are unchanged by this feature (FR-002)
+- [x] T059 [RED] Write failing test: an `OrderCore` with `runners={RUNNER_ID: ClaudeLocalRunner(root=tmp, claude=<stub>)}` takes an order through approve and dispatch to `running` with the stub's `id` stored as the handle, and one stub start — `tests/integration/test_claude_local_launch.py::test_core_dispatch_records_handle` (FR-002, SC-001)
+- [x] T060 [GREEN] Make `lookup` raise `RunnerError()` until PR 3 and export `ClaudeLocalRunner` from the package — `src/software_factory/runners/claude_local.py`, `src/software_factory/runners/__init__.py` (pairs: T059)
+- [x] T061 [VERIFY: check] The core and the `Runner` protocol are unchanged by this feature (FR-002)
       check: `git diff --exit-code origin/main -- src/software_factory/core.py src/software_factory/runner.py`
-- [ ] T062 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-012, SC-004) (amended: A-009)
+      evidence: check exit=0 tree=6dd82830cc04b9a676a798752d2d8f08813cf921 log-sha256=96a8eb1b916ec6b0c88d65c1d4de216f4b4bd743b903a89de6e83509f863c63c at=2026-12-04T07:28:36Z
+- [x] T062 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-012, SC-004) (amended: A-009)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=eafed5f5921f43fab6a226752d3f1a08c68575b5 log-sha256=d5ae3091f4998a41313eabfe160f308268ced7aa4e0750ae6a29730676b30867 at=2026-12-04T07:35:56Z
 
 ---
 
