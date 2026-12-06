@@ -201,7 +201,7 @@
       evidence: check exit=0 tree=2425c5f7e0eb4ba8bfe5b94aeecac697795b4ce2 log-sha256=b2a48f9830aa797e6f6653cb8bf2e80717b498e689014560da3180f6c364cb53 at=2026-12-04T08:28:24Z
 - [ ] T090 [VERIFY: attest] One real paid acceptance run passes (SC-005, FR-013, FR-014)
       attest: Angel runs `SF_ACCEPTANCE=1 task acceptance:claude-local`, types `yes`, and the checked-in `acceptance-runs.md` gains one `pass` line with token usage recorded and 0 sessions left after teardown. 
-- [ ] T091 [VERIFY: attest] Follow-up issues exist and #16 closes (FR-015)
+- [x] T091 [VERIFY: attest] Follow-up issues exist and #16 closes (FR-015)
       attest: links, in the PR body, to GitHub issues for Codex, pi and Kimi harness runners, the sandbox placement, cloud runners, and validating runner args at seal time; the PR body contains `Closes #16`.
 - [ ] T092 [VERIFY: attest] The quickstart works on a clean checkout (US2, US6; SC-001, SC-005) (amended: A-012)
       attest: Angel follows `specs/004-claude-local-runner/quickstart.md` and notes any step that fails; the file is corrected in the same PR.
