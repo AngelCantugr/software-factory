@@ -67,3 +67,78 @@ tasks:
 
         sys.exit(1 if failed else 0)
         PY
+
+  runner:time:
+    # SC-004: three full-suite runs against a baseline run without the claude-local tests; write each
+    # run's exit status, skipped count, wall seconds, seconds added over the baseline and tree result
+    # (via tests/support/tree.py) to timings.md. A failing run does not stop the loop; the task exits
+    # non-zero at the end if any run failed, skipped a test or added 30 seconds or more.
+    desc: "Run the suite three times and write status, skips, duration, time added by the claude-local tests and tree result to specs/004-claude-local-runner/timings.md."
+    cmds:
+      - |
+        uv run python - <<'PY'
+        import importlib.util
+        import re
+        import subprocess
+        import sys
+        import time
+
+        spec = importlib.util.spec_from_file_location("tree_helper", "tests/support/tree.py")
+        tree = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tree)
+
+        timings = "specs/004-claude-local-runner/timings.md"
+        limit = 30.0
+
+        def snap():
+            files = tree.snapshot(".")  # the snapshot already skips .git, .spec-kit-dev and caches
+            files.pop(timings, None)
+            return files
+
+        def run_suite(extra):
+            start = time.monotonic()
+            done = subprocess.run(
+                ["uv", "run", "pytest", "-q", *extra], capture_output=True, text=True
+            )
+            seconds = time.monotonic() - start
+            sys.stdout.write(done.stdout[-2000:])
+            found = re.search(r"(\d+) skipped", done.stdout)
+            return done.returncode, int(found.group(1)) if found else 0, seconds
+
+        _, _, baseline = run_suite(["--ignore-glob=*test_claude_*"])
+        header = (
+            "baseline without the claude-local tests: %.1f s\n\n"
+            "| run | exit status | skipped | seconds | added seconds | tree result |\n"
+            "| --- | --- | --- | --- | --- | --- |\n" % baseline
+        )
+        with open(timings, "w") as out:  # each invocation is one batch of three runs
+            out.write(header)
+        failed = False
+        for run in (1, 2, 3):
+            before = snap()
+            status, skipped, seconds = run_suite([])
+            added = seconds - baseline
+            changes = tree.diff(before, snap())
+            paths = (
+                ["added " + p for p in changes["added"]]
+                + ["changed " + p for p in changes["changed"]]
+                + ["removed " + p for p in changes["removed"]]
+            )
+            result = "clean" if not paths else ", ".join(paths)
+            failed = failed or status != 0 or skipped != 0 or added >= limit
+            with open(timings, "a") as out:
+                out.write(
+                    "| %d | %d | %d | %.1f | %.1f | %s |\n"
+                    % (run, status, skipped, seconds, added, result)
+                )
+
+        sys.exit(1 if failed else 0)
+        PY
+
+  acceptance:claude-local:
+    # FR-013, FR-014: opt-in, paid, real-CLI run. Without SF_ACCEPTANCE=1 it prints why and exits 0;
+    # with it, it asks for a typed `yes` on a terminal that names the model. Never part of `task test`.
+    desc: "Opt-in paid acceptance run of the claude-local runner against the real CLI (SF_ACCEPTANCE=1)."
+    interactive: true
+    cmds:
+      - uv run python scripts/acceptance_claude_local.py

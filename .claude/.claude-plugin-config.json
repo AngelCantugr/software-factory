@@ -3,6 +3,11 @@
     "hooks": {
       "dependency_checks": {
         "command": "uv run pytest -q"
+      },
+      "unattended": {
+        "commands": [
+          "uv run pytest -q"
+        ]
       }
     }
   }

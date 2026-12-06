@@ -1,0 +1,557 @@
+{
+  "generated_by": "senior-software-engineer review, tasks-stage",
+  "schema_version": 1,
+  "tasks": {
+    "T001": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "specs/004-claude-local-runner/s4-findings.md"
+      ]
+    },
+    "T002": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T003": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/__init__.py"
+      ]
+    },
+    "T004": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_proc.py"
+      ]
+    },
+    "T005": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/_proc.py"
+      ]
+    },
+    "T006": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_proc.py"
+      ]
+    },
+    "T007": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/_proc.py"
+      ]
+    },
+    "T008": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_proc.py"
+      ]
+    },
+    "T009": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/_proc.py"
+      ]
+    },
+    "T010": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_args.py"
+      ]
+    },
+    "T011": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_args.py"
+      ]
+    },
+    "T012": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_args.py"
+      ]
+    },
+    "T013": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_args.py"
+      ]
+    },
+    "T014": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_args.py"
+      ]
+    },
+    "T015": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_args.py"
+      ]
+    },
+    "T016": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_args.py"
+      ]
+    },
+    "T017": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_args.py"
+      ]
+    },
+    "T018": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_args.py"
+      ]
+    },
+    "T019": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_args.py"
+      ]
+    },
+    "T020": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_stub.py"
+      ]
+    },
+    "T021": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/fakes/claude_stub.py"
+      ]
+    },
+    "T022": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_stub.py"
+      ]
+    },
+    "T023": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/fakes/claude_stub.py"
+      ]
+    },
+    "T024": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_stub.py"
+      ]
+    },
+    "T025": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/fakes/claude_stub.py"
+      ]
+    },
+    "T026": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T027": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T028": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T029": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T030": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T031": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T032": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T033": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T034": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T035": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T036": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T037": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T038": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T039": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T040": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T041": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T042": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T043": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T044": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T045": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T046": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T047": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T048": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T049": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T050": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T051": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T052": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T053": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T054": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T055": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T056": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T057": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_text.py"
+      ]
+    },
+    "T058": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T059": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
+      ]
+    },
+    "T060": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py",
+        "src/software_factory/runners/__init__.py"
+      ]
+    },
+    "T061": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T062": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T063": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_crash.py"
+      ]
+    },
+    "T064": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T065": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_lookup.py"
+      ]
+    },
+    "T066": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T067": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_lookup.py"
+      ]
+    },
+    "T068": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T069": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_lookup.py"
+      ]
+    },
+    "T070": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T071": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_claude_local_text.py"
+      ]
+    },
+    "T072": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T073": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "Taskfile.yml"
+      ]
+    },
+    "T074": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T075": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T076": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_acceptance_wrapper.py"
+      ]
+    },
+    "T077": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "scripts/acceptance_claude_local.py"
+      ]
+    },
+    "T078": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_acceptance_wrapper.py"
+      ]
+    },
+    "T079": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "scripts/acceptance_claude_local.py"
+      ]
+    },
+    "T080": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_acceptance_wrapper.py"
+      ]
+    },
+    "T081": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "scripts/acceptance_claude_local.py"
+      ]
+    },
+    "T082": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_acceptance_teardown.py"
+      ]
+    },
+    "T083": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "acceptance/teardown.py",
+        "tests/fakes/claude_stub.py"
+      ]
+    },
+    "T084": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/contract/test_acceptance_excluded.py"
+      ]
+    },
+    "T085": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "acceptance/test_claude_local_real.py"
+      ]
+    },
+    "T086": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "Taskfile.yml",
+        "specs/004-claude-local-runner/acceptance-runs.md"
+      ]
+    },
+    "T087": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/contract/test_sc_coverage.py"
+      ]
+    },
+    "T088": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/contract/test_sc_coverage.py"
+      ]
+    },
+    "T089": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T090": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T091": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T092": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "specs/004-claude-local-runner/quickstart.md"
+      ]
+    },
+    "T093": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_args.py"
+      ]
+    },
+    "T094": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_args.py"
+      ]
+    }
+  }
+}
