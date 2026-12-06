@@ -16,50 +16,53 @@
 
 **Goal**: the verified S4 record, the bounded subprocess helper, argument validation, the environment allowlist, and the stand-in executable. Nothing launches yet.
 
-- [ ] T001 [VERIFY: attest] S4 record complete for the launch path (FR-001, SC-006)
+- [x] T001 [VERIFY: attest] S4 record complete for the launch path (FR-001, SC-006)
       attest: Angel confirms `specs/004-claude-local-runner/s4-findings.md` rows 1-37 are final, and that no `[unverified]` row left is relied on by `plan.md`'s decision rules.
-- [ ] T002 [VERIFY: attest] Spend source and cap question closed in `s4-findings.md` (FR-001, SC-005)
+      evidence: attest at=2026-12-04T16:57:16Z — Angel, 2026-12-04T16:56:58Z, in the project thread: "confirmed" (answering the card: Confirm T001 and T002 attests so layers 1 and 2 can be submitted?).
+- [x] T002 [VERIFY: attest] Spend source and cap question closed in `s4-findings.md` (FR-001, SC-005)
       attest: Angel confirms rows 36-37 (token usage in the transcript; `--bg` does not enforce `--max-budget-usd`) and the 2026-12-03 ruling that orders carry no spend cap are recorded in `s4-findings.md` and `spec.md` (amendments A-001, A-002). Nothing waits on this.
-- [ ] T003 [SKIP-TDD: empty package marker, no behaviour] Create `src/software_factory/runners/__init__.py` (empty).
+      evidence: attest at=2026-12-04T16:57:17Z — Angel, 2026-12-04T16:56:58Z, in the project thread: "confirmed" (answering the card: Confirm T001 and T002 attests so layers 1 and 2 can be submitted?).
+- [x] T003 [SKIP-TDD: empty package marker, no behaviour] Create `src/software_factory/runners/__init__.py` (empty).
 
 ### Bounded subprocess
 
-- [ ] T004 [RED] Write failing test: a timeout and a non-zero exit each raise a bare `RunnerError` with `args == ()`, no `__cause__`, no `__context__`, and no runner text anywhere in `repr(exc)` — `tests/unit/test_claude_local_proc.py::test_failure_raises_bare_runner_error` (FR-009, FR-010)
-- [ ] T005 [GREEN] Implement `RunnerError` and a minimal `run_bounded(argv, *, timeout, env, cwd=None) -> bytes` that kills the child on timeout and raises the bare error on timeout or non-zero exit (raise outside `except`) — `src/software_factory/runners/_proc.py` (pairs: T004)
-- [ ] T006 [RED] Write failing test: stdout is read through an anonymous temporary file; with the default `max_bytes` (64 KiB) a child printing 1 MiB returns at most 64 KiB, with `max_bytes=1 MiB` a 200 KiB child output comes back whole; stderr never appears in the return — `tests/unit/test_claude_local_proc.py::test_stdout_bounded_and_stderr_discarded` (FR-009, FR-010) (amended: A-005)
-- [ ] T007 [GREEN] Add a per-call `max_bytes` bound (default 64 KiB), anonymous stdout capture and `stderr=DEVNULL` to `run_bounded` — `src/software_factory/runners/_proc.py` (pairs: T006) (amended: A-003)
-- [ ] T008 [RED] Write failing test: arguments are passed verbatim with no shell, so an argument of `; echo pwned` or `$(id)` reaches the child unchanged — `tests/unit/test_claude_local_proc.py::test_args_are_not_interpreted_by_a_shell` (FR-010)
-- [ ] T009 [GREEN] Make `run_bounded` pass argv as a list with `shell=False` and an explicit `env`, so metacharacters in an argument are never interpreted — `src/software_factory/runners/_proc.py` (pairs: T008)
+- [x] T004 [RED] Write failing test: a timeout and a non-zero exit each raise a bare `RunnerError` with `args == ()`, no `__cause__`, no `__context__`, and no runner text anywhere in `repr(exc)` — `tests/unit/test_claude_local_proc.py::test_failure_raises_bare_runner_error` (FR-009, FR-010)
+- [x] T005 [GREEN] Implement `RunnerError` and a minimal `run_bounded(argv, *, timeout, env, cwd=None) -> bytes` that kills the child on timeout and raises the bare error on timeout or non-zero exit (raise outside `except`) — `src/software_factory/runners/_proc.py` (pairs: T004)
+- [x] T006 [RED] Write failing test: stdout is read through an anonymous temporary file; with the default `max_bytes` (64 KiB) a child printing 1 MiB returns at most 64 KiB, with `max_bytes=1 MiB` a 200 KiB child output comes back whole; stderr never appears in the return — `tests/unit/test_claude_local_proc.py::test_stdout_bounded_and_stderr_discarded` (FR-009, FR-010) (amended: A-005)
+- [x] T007 [GREEN] Add a per-call `max_bytes` bound (default 64 KiB), anonymous stdout capture and `stderr=DEVNULL` to `run_bounded` — `src/software_factory/runners/_proc.py` (pairs: T006) (amended: A-003)
+- [x] T008 [RED] Write failing test: arguments are passed verbatim with no shell, so an argument of `; echo pwned` or `$(id)` reaches the child unchanged — `tests/unit/test_claude_local_proc.py::test_args_are_not_interpreted_by_a_shell` (FR-010)
+- [x] T009 [GREEN] Make `run_bounded` pass argv as a list with `shell=False` and an explicit `env`, so metacharacters in an argument are never interpreted — `src/software_factory/runners/_proc.py` (pairs: T008)
 
 ### Argument validation
 
-- [ ] T010 [RED] Write failing test: a valid sealed `launch_description` parses to a frozen `LaunchArgs` carrying `model`, `brief`, `repo`, `base_sha`, `branch`, `permission_mode` — `tests/unit/test_claude_local_args.py::test_valid_args_parse` (FR-005, FR-007)
-- [ ] T011 [GREEN] Implement `LaunchArgs` and `parse_launch_args(order_id, launch_description)` for the valid case — `src/software_factory/runners/claude_local_args.py` (pairs: T010)
-- [ ] T012 [RED] Write failing test (parametrized): `permission_mode` of `bypassPermissions`, `auto`, `manual`, `""`, `None`, or absent raises `RunnerError`; `acceptEdits`, `dontAsk`, `plan` pass — `tests/unit/test_claude_local_args.py::test_permission_mode_allowlist` (FR-007)
-- [ ] T013 [GREEN] Enforce the allowed modes `acceptEdits | dontAsk | plan` — `src/software_factory/runners/claude_local_args.py` (pairs: T012)
-- [ ] T014 [RED] Write failing test (parametrized): an unknown key in `args`, a non-object `args`, an empty or non-string `brief`, and an empty `model` each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_shape_refusals` (FR-005; Edge Cases)
-- [ ] T015 [GREEN] Enforce exact `args` keys and types — `src/software_factory/runners/claude_local_args.py` (pairs: T014)
-- [ ] T016 [RED] Write failing test (parametrized): a relative or missing `repo`, a `base_sha` that is not 40 lowercase hex, a `branch` other than `factory/<order_id>`, and an `order_id` that is not a safe single path component (`..`, `a/b`, empty, leading `-`, NUL) each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_repo_sha_branch_and_order_id_refused` (FR-004, FR-011)
-- [ ] T017 [GREEN] Enforce absolute `repo`, 40-hex `base_sha`, `branch == factory/<order_id>` and the safe `order_id` pattern — `src/software_factory/runners/claude_local_args.py` (pairs: T016)
+- [x] T010 [RED] Write failing test: a valid sealed `launch_description` parses to a frozen `LaunchArgs` carrying `model`, `brief`, `repo`, `base_sha`, `branch`, `permission_mode` — `tests/unit/test_claude_local_args.py::test_valid_args_parse` (FR-005, FR-007)
+- [x] T011 [GREEN] Implement `LaunchArgs` and `parse_launch_args(order_id, launch_description)` for the valid case — `src/software_factory/runners/claude_local_args.py` (pairs: T010)
+- [x] T012 [RED] Write failing test (parametrized): `permission_mode` of `bypassPermissions`, `auto`, `manual`, `""`, `None`, or absent raises `RunnerError`; `acceptEdits`, `dontAsk`, `plan` pass — `tests/unit/test_claude_local_args.py::test_permission_mode_allowlist` (FR-007)
+- [x] T013 [GREEN] Enforce the allowed modes `acceptEdits | dontAsk | plan` — `src/software_factory/runners/claude_local_args.py` (pairs: T012)
+- [x] T014 [RED] Write failing test (parametrized): an unknown key in `args`, a non-object `args`, an empty or non-string `brief`, and an empty `model` each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_shape_refusals` (FR-005; Edge Cases)
+- [x] T015 [GREEN] Enforce exact `args` keys and types — `src/software_factory/runners/claude_local_args.py` (pairs: T014)
+- [x] T016 [RED] Write failing test (parametrized): a relative or missing `repo`, a `base_sha` that is not 40 lowercase hex, a `branch` other than `factory/<order_id>`, and an `order_id` that is not a safe single path component (`..`, `a/b`, empty, leading `-`, NUL) each raise `RunnerError` — `tests/unit/test_claude_local_args.py::test_repo_sha_branch_and_order_id_refused` (FR-004, FR-011)
+- [x] T017 [GREEN] Enforce absolute `repo`, 40-hex `base_sha`, `branch == factory/<order_id>` and the safe `order_id` pattern — `src/software_factory/runners/claude_local_args.py` (pairs: T016)
 
 ### Environment allowlist
 
-- [ ] T018 [RED] Write failing test: from a polluted environment (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LOGNAME`, `SHELL`, `TMPDIR`, `AWS_SECRET_ACCESS_KEY`, `PATH`, `HOME`, `USER`) `build_env` keeps exactly `PATH`, `HOME`, `USER` and nothing else, and `ENV_ALLOWLIST == ("PATH", "HOME", "USER")` is the only definition — `tests/unit/test_claude_local_args.py::test_build_env_keeps_only_the_allowlist` (FR-006; S4 row 34)
-- [ ] T019 [GREEN] Implement `ENV_ALLOWLIST` and `build_env(environ)` — `src/software_factory/runners/claude_local_args.py` (pairs: T018)
+- [x] T018 [RED] Write failing test: from a polluted environment (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LOGNAME`, `SHELL`, `TMPDIR`, `AWS_SECRET_ACCESS_KEY`, `PATH`, `HOME`, `USER`) `build_env` keeps exactly `PATH`, `HOME`, `USER` and nothing else, and `ENV_ALLOWLIST == ("PATH", "HOME", "USER")` is the only definition — `tests/unit/test_claude_local_args.py::test_build_env_keeps_only_the_allowlist` (FR-006; S4 row 34)
+- [x] T019 [GREEN] Implement `ENV_ALLOWLIST` and `build_env(environ)` — `src/software_factory/runners/claude_local_args.py` (pairs: T018)
 
 ### Stand-in executable
 
-- [ ] T020 [RED] Write failing test: running the stub as `claude --bg ...` in mode `ok` prints `backgrounded · <8 hex> · <name>`, appends one JSON line (argv, selected environment, cwd) to its log, and `agents --json --all --cwd <dir>` lists that session with the keys `pid, id, cwd, kind, startedAt, sessionId, name, status, state` — `tests/unit/test_claude_stub.py::test_ok_mode_records_and_lists` (FR-012)
-- [ ] T021 [GREEN] Implement the stand-in `claude` (mode `ok`, durable call log, `--bg` and `agents --json --all --cwd`) — `tests/fakes/claude_stub.py` (pairs: T020)
-- [ ] T022 [RED] Write failing test: mode `fail` exits non-zero, mode `hang` sleeps past any timeout, and mode `canary` prints the canary string on stdout, stderr and in its exit text — `tests/unit/test_claude_stub.py::test_fail_hang_and_canary_modes` (FR-012; SC-002)
-- [ ] T023 [GREEN] Implement stub modes `fail`, `hang` and `canary` — `tests/fakes/claude_stub.py` (pairs: T022)
-- [ ] T024 [RED] Write failing test: mode `dup` lists two entries for one name, `badjson` prints invalid JSON from `agents`, and `delay` lists nothing for the first N listing calls — `tests/unit/test_claude_stub.py::test_listing_modes` (FR-012; SC-002)
-- [ ] T025 [GREEN] Implement stub listing modes `dup`, `badjson` and `delay` — `tests/fakes/claude_stub.py` (pairs: T024)
+- [x] T020 [RED] Write failing test: running the stub as `claude --bg ...` in mode `ok` prints `backgrounded · <8 hex> · <name>`, appends one JSON line (argv, selected environment, cwd) to its log, and `agents --json --all --cwd <dir>` lists that session with the keys `pid, id, cwd, kind, startedAt, sessionId, name, status, state` — `tests/unit/test_claude_stub.py::test_ok_mode_records_and_lists` (FR-012)
+- [x] T021 [GREEN] Implement the stand-in `claude` (mode `ok`, durable call log, `--bg` and `agents --json --all --cwd`) — `tests/fakes/claude_stub.py` (pairs: T020)
+- [x] T022 [RED] Write failing test: mode `fail` exits non-zero, mode `hang` sleeps past any timeout, and mode `canary` prints the canary string on stdout, stderr and in its exit text — `tests/unit/test_claude_stub.py::test_fail_hang_and_canary_modes` (FR-012; SC-002)
+- [x] T023 [GREEN] Implement stub modes `fail`, `hang` and `canary` — `tests/fakes/claude_stub.py` (pairs: T022)
+- [x] T024 [RED] Write failing test: mode `dup` lists two entries for one name, `badjson` prints invalid JSON from `agents`, and `delay` lists nothing for the first N listing calls — `tests/unit/test_claude_stub.py::test_listing_modes` (FR-012; SC-002)
+- [x] T025 [GREEN] Implement stub listing modes `dup`, `badjson` and `delay` — `tests/fakes/claude_stub.py` (pairs: T024)
 
 ### Layer check
 
-- [ ] T026 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-012, SC-004)
+- [x] T026 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-012, SC-004)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=03c4354bee5e84366faa288374302d5a13440b57 log-sha256=484e5b5267a004bc277e4a29d09c0c4aa6885597e3655fa14a9855a34038b7c5 at=2026-12-04T06:40:44Z
 
 ---
 
