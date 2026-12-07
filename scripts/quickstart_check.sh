@@ -55,6 +55,21 @@ echo "== Step 4: cleanup check =="
 left=$(git branch --list 'factory/*')
 if [ -z "$left" ]; then pass "no factory/* branches"; else bad "leftover branches:"; printf '%s\n' "$left"; fi
 
+unverified=""
+if [ -n "${SF_RUNNER_ROOT:-}" ]; then
+  if [ ! -d "$SF_RUNNER_ROOT" ]; then
+    bad "SF_RUNNER_ROOT is not a directory: $SF_RUNNER_ROOT"
+  elif ls -d "$SF_RUNNER_ROOT"/ord_* >/dev/null 2>&1; then
+    bad "leftover ord_* directories under $SF_RUNNER_ROOT"
+    ls -d "$SF_RUNNER_ROOT"/ord_*
+  else
+    pass "no ord_* directories under $SF_RUNNER_ROOT"
+  fi
+else
+  unverified=" (runner-root ord_* leftovers NOT checked: set SF_RUNNER_ROOT=<root> to check)"
+  echo "NOTE  SF_RUNNER_ROOT unset; the ord_* directory check of quickstart step 4 was skipped"
+fi
+
 echo
-[ $fail -eq 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
+if [ $fail -eq 0 ]; then echo "ALL CHECKS PASSED$unverified"; else echo "SOME CHECKS FAILED"; fi
 exit $fail
