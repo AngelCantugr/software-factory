@@ -103,7 +103,7 @@ acceptance/test_claude_local_observe_real.py     # PR 5
 acceptance/teardown.py                           # PR 5: tolerate a checkout already removed
 scripts/acceptance_claude_local.py               # PR 5: `SF_ACCEPTANCE_TARGET` and runs file
 Taskfile.yml                                     # PR 5: acceptance:claude-local-observe, observation:time
-specs/005-claude-local-observation/timings.md    # PR 5: suite seconds on main before 005 and after
+specs/005-claude-local-observation/timings.md    # PR 5: suite seconds without and with the 005 tests
 ```
 
 **Structure Decision**: `core.py` (604 lines) and `claude_local.py` (474) each get one sibling module
@@ -118,7 +118,7 @@ for the new concern instead of growing further.
 - PR 3: the exact reason-code set (`unit/test_errors.py`), the actor table (`unit/test_actors.py`, which
   will not fail by itself), `support/audit.py` with a case in `unit/test_book_audit.py`.
 - PR 4: `unit/test_order_book.py::test_cancel_sealed_and_running`, the expected events in
-  `journeys/test_book.py`, `journeys/test_swarm_mixed.py`.
+  `journeys/test_book.py`.
 - PR 5: `unit/test_acceptance_wrapper.py` (pytest target), `unit/test_acceptance_teardown.py`.
 
 `tests/contract/test_store_seam.py` forbids some words anywhere in `src`; new code must avoid them.

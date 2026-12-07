@@ -9,7 +9,7 @@ documented but not observed; each such row has a rule for what happens if S7 see
 
 **Decision**: map the listing's `state` like this.
 
-| `state` listed | `poll` | stopped? (cancel, release) | source |
+| `state` listed | `poll` | stopped? (cancel, and release after `stop`) | source |
 |---|---|---|---|
 | `working` | `running` | no | S4 row 21 |
 | `blocked` | `running` | no | docs |
@@ -43,7 +43,8 @@ the session started still running, the spec is amended before PR 2 (candidate: s
 
 ## R3: Removing a session and its checkout
 
-**Decision**: `release` refuses unless every matching entry is in a stopped state, then runs
+**Decision**: `release` refuses unless every matching entry's `state` is `done`, `stopped` or `failed`
+(a finished session may still list `pid` and `status: idle` until it is stopped), then runs
 `claude stop <id>` and `claude rm <id>` with no extra flags, confirms none is listed, then runs
 `git worktree remove --force <checkout>` under the per-repository lock. It never runs
 `git worktree prune` and never deletes a branch.
