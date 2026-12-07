@@ -107,7 +107,8 @@ def test_successful_dispatch(core, store, runner):
     )
     assert order["launch_attempt"] is None
     assert runner.launch_count(order_id) == 1, "the runner gets exactly one launch (FR-007)"
-    assert runner.calls == [(order_id, FIELDS["launch_description"])], (
+    sealed_launch = {**FIELDS["launch_description"], "time_limit_seconds": 21600}
+    assert runner.calls == [(order_id, sealed_launch)], (
         "the runner receives the sealed launch description (FR-007)"
     )
     events = store.read_events(order_id)

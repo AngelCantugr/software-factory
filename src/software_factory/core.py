@@ -55,6 +55,8 @@ _REQUIRED_AT_SEAL = (
 )
 _SCANNED_FIELDS = ("intent", "brief", "repo", "conventions", "memories", "launch_description")
 _HEX = frozenset("0123456789abcdefABCDEF")
+_DEFAULT_TIME_LIMIT_SECONDS = 6 * 60 * 60
+_MAX_TIME_LIMIT_SECONDS = 24 * 60 * 60
 
 
 def _is_empty(value) -> bool:
@@ -107,8 +109,20 @@ def _check_keys(value, path: str = "") -> None:
             _check_keys(item, f"{path}[{index}]")
 
 
+def _check_time_limit(launch_description: dict) -> None:
+    """Refuse a named limit that is not a whole number of seconds in range (005 FR-008)."""
+    if "time_limit_seconds" not in launch_description:
+        return
+    limit = launch_description["time_limit_seconds"]
+    # bool is an int subclass, so `true` would otherwise seal as a one-second limit.
+    is_whole = isinstance(limit, int) and not isinstance(limit, bool)
+    if not (is_whole and 1 <= limit <= _MAX_TIME_LIMIT_SECONDS):
+        raise FactoryError(ReasonCode.INVALID_FIELD, field="launch_description.time_limit_seconds")
+
+
 def _check_valid(draft: dict) -> None:
     _check_types(draft)
+    _check_time_limit(draft["launch_description"])
     base_sha = draft["base_sha"]
     if not (isinstance(base_sha, str) and len(base_sha) == 40 and _HEX.issuperset(base_sha)):
         raise FactoryError(ReasonCode.INVALID_FIELD, field="base_sha")
@@ -257,8 +271,14 @@ class OrderCore:
             raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
         _scan_draft(draft)
         now = self._clock().isoformat()
+        # Defaulted here, not in the draft, so the request hash covers the limit (005 FR-008).
+        launch_description = {
+            "time_limit_seconds": _DEFAULT_TIME_LIMIT_SECONDS,
+            **draft["launch_description"],
+        }
         request = {
-            **order["draft"],
+            **draft,
+            "launch_description": launch_description,
             "order_id": order_id,
             "target_branch": f"factory/{order_id}",
         }

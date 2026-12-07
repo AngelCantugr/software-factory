@@ -78,7 +78,8 @@ def test_crash_before_seal_commit(
     returned = retry.seal_order("operator", order_id)
 
     request = store.read_request(order_id)
-    for name, value in FIELDS.items():
+    sealed_launch = {**FIELDS["launch_description"], "time_limit_seconds": 21600}
+    for name, value in {**FIELDS, "launch_description": sealed_launch}.items():
         assert request.get(name) == value, f"the sealed request must hold field {name}"
     assert request.get("order_id") == order_id
     assert request.get("target_branch") == f"factory/{order_id}"
