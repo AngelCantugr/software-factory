@@ -142,3 +142,8 @@ tasks:
     interactive: true
     cmds:
       - uv run python scripts/acceptance_claude_local.py
+
+  quickstart:check:
+    desc: "Walk the 004 quickstart (T092): suite and cleanup checks; pass --with-acceptance via CLI_ARGS to add the paid step."
+    cmds:
+      - scripts/quickstart_check.sh {{.CLI_ARGS}}

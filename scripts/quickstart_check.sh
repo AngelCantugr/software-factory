@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Walk specs/004-claude-local-runner/quickstart.md (T092) in one command.
+#   scripts/quickstart_check.sh                    steps 2 and 4 (free, no real CLI)
+#   scripts/quickstart_check.sh --with-acceptance  adds step 3 (PAID: real sessions)
+# Step 1, the spike, is recorded in s4-findings.md and is not repeated here.
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 2
+fail=0
+pass() { printf 'PASS  %s\n' "$1"; }
+bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
+
+sessions() { claude agents --json --all 2>/dev/null | grep -c 'factory/ord_' || true; }
+
+echo "== Step 2: default suite (no spend) =="
+out=$(uv run pytest -q 2>&1); rc=$?
+printf '%s\n' "$out" | tail -3
+if [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi skipped; then
+  pass "suite passes with 0 skipped"
+else
+  bad "suite failed or skipped tests"
+fi
+
+if [ "${1:-}" = "--with-acceptance" ]; then
+  echo "== Step 3: real-CLI acceptance (PAID; type yes at the prompt) =="
+  if SF_ACCEPTANCE=1 task acceptance:claude-local; then pass "acceptance exit 0"; else bad "acceptance failed"; fi
+  if command -v claude >/dev/null; then
+    n=$(sessions)
+    [ "$n" = "0" ] && pass "0 sessions named factory/ord_* remain" || bad "$n factory/ord_* sessions remain (claude stop <id>; claude rm <id>)"
+  else
+    bad "claude not on PATH; cannot check leftover sessions"
+  fi
+  if grep -q '| pass |' specs/004-claude-local-runner/acceptance-runs.md; then
+    pass "acceptance-runs.md has a pass line"
+  else
+    bad "acceptance-runs.md has no pass line (commit the line your run printed)"
+  fi
+fi
+
+echo "== Step 4: cleanup check =="
+left=$(git branch --list 'factory/*')
+if [ -z "$left" ]; then pass "no factory/* branches"; else bad "leftover branches:"; printf '%s\n' "$left"; fi
+
+echo
+[ $fail -eq 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
+exit $fail
