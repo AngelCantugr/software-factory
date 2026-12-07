@@ -16,16 +16,16 @@
     },
     "T003": {
       "expected_files": [
-        "tests/unit/test_time_limit.py",
-        "tests/unit/test_seal.py",
-        "tests/integration/test_seal_crash.py",
-        "tests/integration/test_dispatch_launch.py"
+        "tests/unit/test_time_limit.py"
       ],
       "depends_on_packages": []
     },
     "T004": {
       "expected_files": [
-        "src/software_factory/core.py"
+        "src/software_factory/core.py",
+        "tests/unit/test_seal.py",
+        "tests/integration/test_seal_crash.py",
+        "tests/integration/test_dispatch_launch.py"
       ],
       "depends_on_packages": []
     },
@@ -110,8 +110,7 @@
     },
     "T015": {
       "expected_files": [
-        "tests/integration/test_observation_poll.py",
-        "tests/integration/test_claude_local_text.py"
+        "tests/integration/test_observation_poll.py"
       ],
       "depends_on_packages": [
         "."
@@ -120,7 +119,8 @@
     "T016": {
       "expected_files": [
         "src/software_factory/runners/claude_local.py",
-        "src/software_factory/runners/claude_local_control.py"
+        "src/software_factory/runners/claude_local_control.py",
+        "tests/integration/test_claude_local_text.py"
       ],
       "depends_on_packages": [
         "."
@@ -160,8 +160,7 @@
     },
     "T021": {
       "expected_files": [
-        "tests/integration/test_observation_release.py",
-        "tests/integration/test_claude_local_text.py"
+        "tests/integration/test_observation_release.py"
       ],
       "depends_on_packages": [
         "."
@@ -170,7 +169,8 @@
     "T022": {
       "expected_files": [
         "src/software_factory/runners/claude_local_control.py",
-        "src/software_factory/runners/claude_local.py"
+        "src/software_factory/runners/claude_local.py",
+        "tests/integration/test_claude_local_text.py"
       ],
       "depends_on_packages": [
         "."
@@ -210,8 +210,7 @@
     },
     "T027": {
       "expected_files": [
-        "tests/integration/test_observation_commit.py",
-        "tests/integration/test_claude_local_text.py"
+        "tests/integration/test_observation_commit.py"
       ],
       "depends_on_packages": [
         "."
@@ -219,7 +218,8 @@
     },
     "T028": {
       "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
+        "src/software_factory/runners/claude_local_control.py",
+        "tests/integration/test_claude_local_text.py"
       ],
       "depends_on_packages": [
         "."
@@ -259,8 +259,7 @@
     },
     "T033": {
       "expected_files": [
-        "tests/integration/test_observation_release.py",
-        "tests/integration/test_claude_local_text.py"
+        "tests/integration/test_observation_release.py"
       ],
       "depends_on_packages": [
         "."
@@ -268,7 +267,8 @@
     },
     "T034": {
       "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
+        "src/software_factory/runners/claude_local_control.py",
+        "tests/integration/test_claude_local_text.py"
       ],
       "depends_on_packages": [
         "."
@@ -339,8 +339,7 @@
     },
     "T043": {
       "expected_files": [
-        "tests/integration/test_observe.py",
-        "tests/unit/test_actors.py"
+        "tests/integration/test_observe.py"
       ],
       "depends_on_packages": [
         "."
@@ -350,7 +349,8 @@
       "expected_files": [
         "src/software_factory/run_control.py",
         "src/software_factory/core.py",
-        "src/software_factory/lifecycle.py"
+        "src/software_factory/lifecycle.py",
+        "tests/unit/test_actors.py"
       ],
       "depends_on_packages": [
         "."
@@ -551,8 +551,7 @@
     },
     "T069": {
       "expected_files": [
-        "tests/integration/test_observe.py",
-        "tests/unit/test_actors.py"
+        "tests/integration/test_observe.py"
       ],
       "depends_on_packages": [
         "."
@@ -560,7 +559,8 @@
     },
     "T070": {
       "expected_files": [
-        "src/software_factory/run_control.py"
+        "src/software_factory/run_control.py",
+        "tests/unit/test_actors.py"
       ],
       "depends_on_packages": [
         "."
@@ -574,9 +574,7 @@
     },
     "T072": {
       "expected_files": [
-        "tests/integration/test_cancel_teardown.py",
-        "tests/unit/test_order_book.py",
-        "tests/journeys/test_book.py"
+        "tests/integration/test_cancel_teardown.py"
       ],
       "depends_on_packages": [
         "."
@@ -585,7 +583,9 @@
     "T073": {
       "expected_files": [
         "src/software_factory/core.py",
-        "src/software_factory/run_control.py"
+        "src/software_factory/run_control.py",
+        "tests/unit/test_order_book.py",
+        "tests/journeys/test_book.py"
       ],
       "depends_on_packages": [
         "."
@@ -609,8 +609,7 @@
     },
     "T076": {
       "expected_files": [
-        "tests/integration/test_cancel_teardown.py",
-        "tests/unit/test_actors.py"
+        "tests/integration/test_cancel_teardown.py"
       ],
       "depends_on_packages": [
         "."
@@ -619,7 +618,8 @@
     "T077": {
       "expected_files": [
         "src/software_factory/run_control.py",
-        "src/software_factory/lifecycle.py"
+        "src/software_factory/lifecycle.py",
+        "tests/unit/test_actors.py"
       ],
       "depends_on_packages": [
         "."
@@ -723,8 +723,7 @@
     "T090": {
       "expected_files": [
         "Taskfile.yml",
-        ".gitignore",
-        "specs/005-claude-local-observation/timings.md"
+        ".gitignore"
       ],
       "depends_on_packages": [
         "."
