@@ -156,8 +156,11 @@ def test_in_flight_marker_lifecycle(core, store, runner):
     assert marker["pid"] == os.getpid(), "the marker names the dispatching process"
     assert isinstance(marker["process_token"], str) and marker["process_token"]
     assert marker["started_at"] == NOW
-    with open("/proc/self/stat") as stat:
-        own_start = int(stat.read().rsplit(")", 1)[1].split()[19])
+    try:
+        with open("/proc/self/stat") as stat:
+            own_start = int(stat.read().rsplit(")", 1)[1].split()[19])
+    except FileNotFoundError:
+        own_start = None  # no /proc (macOS): the core records None where unavailable
     assert marker["pid_start"] == own_start, "the marker records the dispatching process start time"
     assert during["response"] is None, "no handle is stored before launch returns"
     after = store.read_order(order_id)
