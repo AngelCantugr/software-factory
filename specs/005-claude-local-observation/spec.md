@@ -16,8 +16,10 @@ lets one runner work end to end before any other runner is added." Source:
 
 ### Session 2026-12-07
 
-- Q: How is it proven that a finished run's work can be found and survives teardown? → A: The finished acceptance order makes one commit, which must be on `factory/<order-id>` after collect and after release. If no allowed permission mode can commit, this spec is amended before planning.
+- Q: How is it proven that a finished run's work can be found and survives teardown? → A: The finished acceptance order's work ends up in a commit that must be on `factory/<order-id>` after collect and after release. (Who makes that commit is the third question below.)
 - Q: May a failure reported by the CLI make an order `failed` (constitution III)? → A: Yes. It records the harness's own failure, keeps the branch and checkout, and the plan justifies the deviation.
+- Q: No allowed permission mode lets a session commit on its own (the CLI's permission docs: `acceptEdits` does not auto-approve `git commit`, `dontAsk` denies it, `plan` edits nothing; checked 2026-12-07, not yet observed). Who commits? → A (proposed at planning, awaiting Angel): the factory. `collect` commits what a finished run left in its checkout to `factory/<order-id>`. Sessions get no new permission. This replaces the first answer above: the acceptance order writes a file, and the factory commits it.
+- Q: Must the S7 spike run before the plan is written? → A (proposed at planning, awaiting Angel): no. The plan states what it assumes and a rule for each answer; the spike is the first task, runs before any adapter code, and an answer outside the rules amends this spec.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -34,8 +36,8 @@ Tests and the acceptance task call it now; the gateway calls it on an interval l
 
 A spike (S7) records, as a checked-in file, what the installed Claude Code CLI reports for a session
 that finished, failed, was stopped, is waiting for a human, was killed from outside, or survived a
-restart; where a session's last-activity time can be read; what `stop` and `rm` do; and whether a
-session in each allowed permission mode can commit its work.
+restart; where a session's last-activity time can be read; what `stop` and `rm` do; and what a session
+does at a permission prompt nobody answers.
 
 **Why this priority**: Constitution VIII. S4 observed only two session states (`working`, `done`), saw
 that a stopped session also reads `done` (row 31), and found no last-activity key in the listing (rows
@@ -49,9 +51,9 @@ command run and the output observed, and each unanswered question is marked `[un
 
 1. **Given** the installed CLI, **When** the spike drives a session into each of the six situations,
    **Then** the findings state the exact `state` and `status` values listed for each.
-2. **Given** a finished spike, **When** the plan is written, **Then** it cites the findings for every
-   CLI behaviour it relies on, and any answer that breaks a requirement below amends this spec first.
-   This includes finding that no allowed permission mode can commit.
+2. **Given** a finished spike, **When** adapter work starts, **Then** every CLI behaviour the plan
+   relies on has been checked against the findings, and any answer that breaks a requirement below
+   amends this spec first. This includes any answer that breaks the factory's own commit (FR-005).
 
 ---
 
@@ -177,7 +179,7 @@ cheaply.
 **Acceptance Scenarios**:
 
 1. **Given** the opt-in and Angel's confirmation, **When** the task runs with a first order whose brief
-   asks for exactly one commit, **Then** `factory/<order-id>` holds at least 1 commit past the sealed
+   asks it to write one file, **Then** `factory/<order-id>` holds at least 1 commit past the sealed
    base after the outputs are collected, the same tip is there after teardown, the three orders end
    respectively `running` with `run_finished` (then torn down), `cancelled`, and `failed` with
    `RUN_TIMED_OUT`, with 0 sessions and 0 checkouts left, and one line is appended to
@@ -208,6 +210,13 @@ cheaply.
   later call retries.
 - The checkout directory was already removed by hand: teardown still removes the session record and
   the stale worktree entry; the outputs report the checkout as absent.
+- A session in `acceptEdits` can edit files but cannot run other shell commands, including `git
+  commit`: such a command waits for approval until the time limit, and the timed-out run's
+  uncommitted work is discarded. Briefs must not ask the session to commit.
+- The outputs of a `RUN_FAILED` order are found by hand (`<root>/<order-id>/work` and
+  `factory/<order-id>`); the outputs operation answers only finished runs.
+- The sealed request no longer matches its hash: an owed teardown still stops the session, skips the
+  release and records `teardown_incomplete`; the teardown operation fails with `HASH_MISMATCH`.
 - An order sealed before this feature has no sealed limit: 21600 seconds applies. Its hash does not
   cover that value; the plan justifies this against constitution I (only test orders exist today).
 - An order that ended `failed` with `LAUNCH_NOT_FOUND` has no handle: its leftover checkout is still
@@ -227,7 +236,7 @@ cheaply.
   externally-killed and post-restart session; a source for last-activity time; whether `stop` ends the
   processes the session started; the exit behaviour of `stop` and `rm` on a finished, already-stopped
   and already-removed session; whether `rm` on the installed version touches a runner-made worktree
-  with uncommitted changes; and whether a session in `acceptEdits`, `dontAsk` and `plan` can commit.
+  with uncommitted changes; and what a `--bg` session does at a permission prompt nobody answers.
   A claim not run is marked `[unverified]`.
 - **FR-002**: The `Runner` interface MUST gain `poll`, `cancel`, `collect` and a teardown operation
   (`release`) for a stored handle, implemented for `claude@local`. The core MUST NOT test the runner id
@@ -241,10 +250,14 @@ cheaply.
 - **FR-004**: `cancel` MUST kill every session of the order and return normally only when the listing
   shows none of them running; no matching session is success. Calling it again MUST succeed with the
   same end state. If it cannot confirm the stop it MUST raise.
-- **FR-005**: `collect` MUST return the branch name `factory/<order-id>` and the checkout directory,
-  or "checkout absent". Both values MUST be composed by the factory from its own root and the order id,
-  never taken from CLI or session output. It MUST NOT read the checkout's contents, commit, merge or
-  push.
+- **FR-005**: `collect` MUST commit anything uncommitted in the checkout (tracked changes and
+  untracked files that are not ignored) to `factory/<order-id>`, then return that branch name and the
+  checkout directory, or "checkout absent" without running git. With nothing uncommitted it makes no
+  commit. Both returned values MUST be composed by the factory from its own root and the order id,
+  never taken from CLI or session output. The commit MUST run no hook and take no git configuration
+  from the checkout: the git directory comes from the sealed repository, never from a file in the
+  checkout, and signing is off. (Filters Angel's own configuration defines still run; research R4.) A checkout that holds a nested `.git`, or is not on `factory/<order-id>`,
+  MUST raise and commit nothing. It MUST NOT merge or push.
 - **FR-006**: `release` MUST remove the order's sessions from the CLI listing, then the checkout
   directory and its git worktree entry, including uncommitted changes. It MUST NOT delete the branch,
   MUST refuse while a session of the order is running, and MUST succeed when already done.
@@ -278,7 +291,8 @@ cheaply.
   event; if `collect` fails, nothing is recorded and a later observation retries. The core MUST offer
   an outputs operation (actor `core` or `operator`) that returns the branch and the checkout, or
   "checkout absent" (also after teardown), for a `running` order whose run is recorded finished, and
-  refuses any other order with `INVALID_TRANSITION`. It MUST NOT move any order to `delivered` or
+  refuses any other order with `INVALID_TRANSITION`. If `collect` fails there, the call fails with
+  `OUTPUTS_UNAVAILABLE`. It MUST NOT move any order to `delivered` or
   `partial`.
 - **FR-012**: Cancelling a `running` order MUST record `cancelled` (as 001 does) and then call
   `cancel` and `release`. This replaces 001 FR-017's "recorded only". The order stays `cancelled`
@@ -298,8 +312,8 @@ cheaply.
   cannot complete fails with `TEARDOWN_INCOMPLETE`.
 - **FR-015**: Each of `run_finished`, the `failed` or `cancelled` transition and `released` MUST be
   recorded at most once per order, including under concurrent calls. An observation that learns
-  nothing new adds no event; `stop_unconfirmed` is added once until a stop is confirmed, and
-  `teardown_incomplete` once until the order is `released`. The lifecycle transition table is
+  nothing new adds no event; `stop_unconfirmed` is added at most once per order, and
+  `teardown_incomplete` at most once per order. The lifecycle transition table is
   unchanged.
 - **FR-016**: The runner MUST keep 004's rules for every new command: no CLI, git or OS text in any
   return value, exception, log or store file (one argument-less error); a bounded timeout, no shell,
@@ -320,8 +334,8 @@ cheaply.
 - **Outputs**: the branch `factory/<order-id>` and the checkout directory (or absent).
 - **Run events**: `run_finished`, `stop_unconfirmed`, `teardown_incomplete`, `released`, each carrying
   only fixed fields.
-- **Reason codes**: `RUN_TIMED_OUT`, `RUN_FAILED`, `STOP_UNCONFIRMED` and
-  `TEARDOWN_INCOMPLETE` join the existing enumeration.
+- **Reason codes**: `RUN_TIMED_OUT`, `RUN_FAILED`, `STOP_UNCONFIRMED`, `TEARDOWN_INCOMPLETE` and
+  `OUTPUTS_UNAVAILABLE` join the existing enumeration.
 - **S7 findings**: the checked-in record of CLI behaviour that the plan cites.
 
 ## Success Criteria *(mandatory)*
@@ -341,6 +355,8 @@ cheaply.
   and records its token usage.
 - **SC-006**: The default suite passes with 0 skipped and 0 expected-to-fail tests and grows by less
   than 30 seconds on the 4-core reference environment.
+- **SC-007**: In a real git repository with a hook and a rewritten `.git` file planted in the
+  checkout, `collect` runs neither, and a clean checkout gains 0 commits.
 
 ## Assumptions
 
@@ -359,6 +375,10 @@ cheaply.
   and discards uncommitted work. No model-reachable entry point exists yet (001 FR-018).
 - `release` extends the exploration's port table. Whether the order id travels with the handle, and how
   the runner learns the sealed repository at teardown, are plan decisions.
+- The factory's commits are unsigned, run no repository hooks and are not secret-scanned. Delivery
+  must scan every commit past the base before anything is pushed.
+- The time limit is wall-clock: a machine that sleeps past it times the run out at the next
+  observation. The core owns the `time_limit_seconds` key for every runner.
 - Token usage is recorded for acceptance runs only, as in 004. Recording it per order is not part of
   this feature.
 - As in 004, the acceptance run dispatches without a prompt per order; the plan justifies it against
