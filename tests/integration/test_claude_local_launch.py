@@ -123,9 +123,10 @@ def test_sealed_model_beats_environment_and_env_is_allowlisted(tmp_path, monkeyp
         "USER": "tester",
     }, "the stub's recorded environment must hold exactly PATH, HOME, USER (FR-006)"
     received = json.loads(envfile.read_text())
-    received.pop(
-        "LC_CTYPE", None
-    )  # the Python wrapper's own locale coercion, not the runner's
+    for interpreter_added in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING"):
+        received.pop(
+            interpreter_added, None
+        )  # added by the Python wrapper's interpreter (locale coercion, macOS), not the runner
     assert received == {"PATH": env["PATH"], "HOME": env["HOME"], "USER": "tester"}, (
         "the process the runner starts must receive only PATH, HOME, USER; "
         "ANTHROPIC_MODEL, ANTHROPIC_API_KEY and LOGNAME must be absent (FR-006)"

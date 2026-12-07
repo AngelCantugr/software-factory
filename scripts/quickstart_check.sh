@@ -26,10 +26,16 @@ print(sum(1 for s in data if isinstance(s, dict) and str(s.get("name", "")).star
 echo "== Step 2: default suite (no spend) =="
 out=$(uv run pytest -q 2>&1); rc=$?
 printf '%s\n' "$out" | tail -3
-if [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi skipped; then
+skipped=$(printf '%s' "$out" | grep -qi skipped && echo yes || echo no)
+if [ $rc -ne 0 ]; then
+  bad "suite failed"
+elif [ "$skipped" = no ]; then
   pass "suite passes with 0 skipped"
+elif [ "$(uname -s)" != "Linux" ]; then
+  # tests/integration/test_resolve.py reads process start identity from /proc and skips elsewhere.
+  pass "suite passes (skips are expected off Linux: process start identity is read from /proc)"
 else
-  bad "suite failed or skipped tests"
+  bad "suite skipped tests on Linux"
 fi
 
 if [ "${1:-}" = "--with-acceptance" ]; then
@@ -57,7 +63,9 @@ if [ -z "$left" ]; then pass "no factory/* branches"; else bad "leftover branche
 
 unverified=""
 if [ -n "${SF_RUNNER_ROOT:-}" ]; then
-  if [ ! -d "$SF_RUNNER_ROOT" ]; then
+  if [ ! -e "$SF_RUNNER_ROOT" ]; then
+    pass "runner root does not exist, so no ord_* leftovers: $SF_RUNNER_ROOT"
+  elif [ ! -d "$SF_RUNNER_ROOT" ]; then
     bad "SF_RUNNER_ROOT is not a directory: $SF_RUNNER_ROOT"
   elif ls -d "$SF_RUNNER_ROOT"/ord_* >/dev/null 2>&1; then
     bad "leftover ord_* directories under $SF_RUNNER_ROOT"
