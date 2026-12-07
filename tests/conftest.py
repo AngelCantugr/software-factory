@@ -85,10 +85,20 @@ def pytest_collection_modifyitems(config, items):
         items[:] = kept
 
 
+# The one skip that is expected: process start identity is read from /proc, so a platform
+# without it (macOS) cannot run that test. Any other skip, or this one where /proc exists, fails.
+_NO_PROC_SKIP = "process start identity is read from /proc"
+
+
+def _expected_skip(report) -> bool:
+    reason = str(report.longrepr[2]) if isinstance(report.longrepr, tuple) else ""
+    return _NO_PROC_SKIP in reason and not os.path.exists("/proc/self/stat")
+
+
 def pytest_sessionfinish(session, exitstatus):
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is None:
         return
-    skipped = reporter.stats.get("skipped", [])
+    skipped = [r for r in reporter.stats.get("skipped", []) if not _expected_skip(r)]
     if skipped and session.exitstatus == 0:
         session.exitstatus = 1
