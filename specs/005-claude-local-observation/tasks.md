@@ -23,8 +23,9 @@
 - [x] T004 [GREEN] Default `time_limit_seconds` to 21600 in `_seal_order` before the hash is computed, without mutating the stored draft — `src/software_factory/core.py`; also update the expectations that compare a sealed request to its draft in `tests/unit/test_seal.py`, `tests/integration/test_seal_crash.py` and `tests/integration/test_dispatch_launch.py` (FR-008) (pairs: T003)
 - [x] T005 [RED] Write failing test (parametrized): `0`, `-1`, `86401`, `1.5`, `"60"`, `True` and `None` are each refused at seal with `INVALID_FIELD` and `field == "launch_description.time_limit_seconds"`, the order stays `draft`; `1` and `86400` seal unchanged — `tests/unit/test_time_limit.py::test_limit_bounds_and_types` (FR-008)
 - [x] T006 [GREEN] Refuse anything but an `int` (not `bool`) from 1 to 86400 at seal — `src/software_factory/core.py` (FR-008) (pairs: T005)
-- [ ] T007 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-017, SC-006)
+- [x] T007 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-017, SC-006)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=c03898f5d4f3ad6dd90c460adc8d2ace10fb9a3c log-sha256=29a5644a77b4ae1a5f90d5492934e87c53ab9c1f683aac1dd10b7db31ee1f832 at=2026-12-07T23:50:51Z
 
 ---
 
