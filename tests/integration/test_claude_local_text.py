@@ -8,14 +8,20 @@ and file contents alike; the stand-in executables themselves (which must contain
 it) live in `bin/` and are the only thing excluded.
 """
 
+import json
 import os
+import subprocess
 import sys
 import traceback
 
+import pytest
+
+from software_factory.runner import Poll
 from software_factory.runners._proc import RunnerError
 from tests.integration._claude_local_helpers import (
     ORDER_ID,
     STUB,
+    calls,
     launch_description,
     make_repo,
     make_runner,
@@ -276,3 +282,166 @@ def _walk_files(base):
                     content = handle.read()
             found.append((name.encode(), content))
     return found
+
+
+# `claude` stand-in for observation of a launched run (005). Each call appends the environment it
+# received to `envs`, writes the canary to stderr, and runs the shared stub with the mode `modes` gives
+# that command; a failing command carries the canary on stdout too, ahead of whatever the stub prints.
+_OBSERVED_CLAUDE = """#!{python}
+import json, os, sys
+with open({envs!r}, "a") as handle:
+    handle.write(json.dumps(dict(os.environ)) + "\\n")
+command = sys.argv[1]
+mode = {modes!r}.get(command, "ok")
+print({canary!r}, file=sys.stderr)
+if mode != "ok":
+    print({canary!r})
+    os.environ["STUB_" + command.upper() + "_MODE"] = mode
+sys.stdout.flush()
+sys.stderr.flush()
+os.environ["STUB_MODE"] = "ok"
+os.environ["STUB_LOG"] = {log!r}
+os.environ["STUB_CANARY"] = {canary!r}
+os.execv({python!r}, [{python!r}, {stub!r}] + sys.argv[1:])
+"""
+
+# The observation operations under test: name -> call on a launched order.
+_OPERATIONS = {
+    "poll": lambda runner, handle, description: runner.poll(ORDER_ID, handle),
+}
+
+# (operation, case, stand-in modes by command, fields overwritten in the listed session, expected)
+# `expected` is RunnerError, or the value the operation must return despite the canary it was shown.
+_OBSERVED_OUTPUTS = [
+    ("poll", "non-zero-exit", {"agents": "canary"}, {}, RunnerError),
+    ("poll", "hang", {"agents": "hang"}, {}, RunnerError),
+    ("poll", "invalid-listing", {"agents": "badjson"}, {}, RunnerError),
+    ("poll", "malformed-id", {}, {"id": CANARY}, RunnerError),
+    ("poll", "missing-executable", {}, {}, RunnerError),
+    ("poll", "unrecognized-state", {}, {"state": CANARY}, Poll("unknown", None)),
+    ("poll", "malformed-session-id", {}, {"sessionId": CANARY}, Poll("finished", None)),
+    ("poll", "extra-field", {}, {"note": CANARY}, Poll("finished", None)),
+]
+
+
+def _observed_claude(base, modes):
+    path = base / "bin" / "claude"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        _OBSERVED_CLAUDE.format(
+            python=sys.executable,
+            envs=str(base / "envs.jsonl"),
+            modes=modes,
+            log=str(base / "stub.log"),
+            stub=str(STUB),
+            canary=CANARY,
+        )
+    )
+    path.chmod(0o755)
+    return path
+
+
+def _launched_order(base, env):
+    """Launch one order with a well-behaved stand-in; return (handle, launch description)."""
+    repo, sha = make_repo(base)
+    description = launch_description(repo, sha)
+    runner = make_runner(base, _observed_claude(base, {}), env)
+    return runner.launch(ORDER_ID, description), description
+
+
+@pytest.mark.parametrize(
+    ("operation", "case", "modes", "session_fields", "expected"),
+    _OBSERVED_OUTPUTS,
+    ids=[f"{row[0]}-{row[1]}" for row in _OBSERVED_OUTPUTS],
+)
+def test_observation_failures_never_carry_runner_text(
+    tmp_path, operation, case, modes, session_fields, expected
+):
+    """005 FR-016: 0 canary occurrences in what an observation returns or raises."""
+    from software_factory.runners.claude_local import ClaudeLocalRunner, Timeouts
+
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    handle, description = _launched_order(tmp_path, env)
+    sessions_file = tmp_path / "stub.log.sessions"
+    sessions = [{**s, **session_fields} for s in json.loads(sessions_file.read_text())]
+    sessions_file.write_text(json.dumps(sessions))
+    claude = _observed_claude(tmp_path, modes)
+    if case == "missing-executable":
+        claude = tmp_path / "bin" / f"absent-{CANARY}"
+    runner = ClaudeLocalRunner(
+        root=tmp_path / "runner-root",
+        claude=str(claude),
+        env=env,
+        timeouts=Timeouts(start=1.5),
+    )
+    before = len(calls(tmp_path / "stub.log"))
+
+    try:
+        result, exc = _OPERATIONS[operation](runner, handle, description), None
+    except Exception as raised:  # noqa: BLE001 - the test inspects what was raised
+        result, exc = None, raised
+
+    if case != "missing-executable":
+        assert len(calls(tmp_path / "stub.log")) > before, (
+            "the stand-in must have run, or the canary was never shown to the runner"
+        )
+    if expected is RunnerError:
+        assert type(exc) is RunnerError, (
+            f"{operation} must raise RunnerError, got raised={exc!r} result={result!r}"
+        )
+        text = _exception_text(exc)
+    else:
+        assert exc is None, f"{operation} must return, raised {exc!r}"
+        text = f"{result!s}\n{result!r}"
+    assert text.count(CANARY) == 0, (
+        "the canary must occur 0 times in the return value, or in the exception message, args, "
+        f"repr, cause, context and traceback (FR-016); found {text.count(CANARY)}"
+    )
+    if expected is RunnerError:
+        assert exc.args == () and _chain(exc) == [exc], (
+            "the failure must be one argument-less error with no chain (FR-016)"
+        )
+    else:
+        assert result == expected
+
+
+@pytest.mark.parametrize("operation", list(_OPERATIONS))
+def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation):
+    """005 FR-016: list-form commands, no shell, only PATH, HOME, USER, no spend cap."""
+    allowed = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    extra = {"ANTHROPIC_API_KEY": "sk-should-not-leak", "LOGNAME": "tester"}
+    for name, value in extra.items():  # also real, in case the runner reads them
+        monkeypatch.setenv(name, value)
+    handle, description = _launched_order(tmp_path, allowed)
+    runner = make_runner(tmp_path, tmp_path / "bin" / "claude", {**allowed, **extra})
+    envs = tmp_path / "envs.jsonl"
+    envs.unlink()
+    started = []
+
+    class RecordingPopen(subprocess.Popen):
+        def __init__(self, args, *rest, **kwargs):
+            started.append((args, kwargs))
+            super().__init__(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+
+    _OPERATIONS[operation](runner, handle, description)
+
+    assert started, f"{operation} must have run at least one command"
+    for args, kwargs in started:
+        assert isinstance(args, list) and not kwargs.get("shell"), (
+            f"commands take a list of arguments and no shell (FR-016): {args!r}"
+        )
+        assert kwargs.get("env") == allowed, (
+            f"{args!r} must get exactly PATH, HOME, USER (FR-016)"
+        )
+        assert not any("budget" in str(arg) for arg in args), (
+            f"no spend cap may be passed (FR-016): {args!r}"
+        )
+    received = [json.loads(line) for line in envs.read_text().splitlines()]
+    assert received, "the stand-in must have recorded the environment it received"
+    for environment in received:
+        # added by the Python stand-in's own interpreter (locale coercion, macOS), not the runner
+        environment.pop("LC_CTYPE", None)
+        environment.pop("__CF_USER_TEXT_ENCODING", None)
+        assert environment == allowed

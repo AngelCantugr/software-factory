@@ -23,16 +23,18 @@ from pathlib import Path
 
 from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
+    CHECKOUT_DIR,
+    SESSION_ID,
     LaunchArgs,
     build_env,
     is_safe_order_id,
     parse_launch_args,
 )
+from software_factory.runners.claude_local_control import ClaudeLocalControl
 from software_factory.safe_paths import open_root
 
 RUNNER_ID = "claude@local"
 _HANDLE = re.compile(r"backgrounded · ([0-9a-f]{8}) · ")
-_SESSION_ID = re.compile(r"[0-9a-f]{8}")
 _LISTING_MAX_BYTES = 1024 * 1024
 _LOOKUP_TRIES = 3
 _LOOKUP_PAUSE = 1
@@ -49,7 +51,7 @@ class Timeouts:
 DEFAULT_TIMEOUTS = Timeouts()
 
 
-class ClaudeLocalRunner:
+class ClaudeLocalRunner(ClaudeLocalControl):
     """Starts one ``claude --bg`` session per order in its own git worktree."""
 
     RUNNER_ID = RUNNER_ID
@@ -88,7 +90,7 @@ class ClaudeLocalRunner:
     def _launch(self, order_id: str, launch_description: dict) -> str:
         args = parse_launch_args(order_id, launch_description)
         order_dir = self._root / order_id
-        worktree = order_dir / "work"
+        worktree = order_dir / CHECKOUT_DIR
         if self._is_inside(self._root, args.repo) or self._is_inside(
             self._root, self._checkout_root(args.repo)
         ):
@@ -117,11 +119,11 @@ class ClaudeLocalRunner:
     def _launch_locked(
         self, args: LaunchArgs, order_id: str, order_dir: Path, worktree: Path
     ) -> str:
-        listed = self._listed_ids(order_id, worktree)
+        listed = self._listed_sessions(order_id, worktree)
         if len(listed) > 1:
             raise RunnerError()
         if listed:
-            return listed[0]
+            return listed[0]["id"]
         if (order_dir / "receipt.json").exists():
             raise RunnerError()
         created = not os.path.lexists(worktree)
@@ -155,7 +157,7 @@ class ClaudeLocalRunner:
         if not is_safe_order_id(order_id):
             raise RunnerError()
         order_dir = self._root / order_id
-        worktree = order_dir / "work"
+        worktree = order_dir / CHECKOUT_DIR
         # Only an order that was started (receipt and checkout) can be slow to show up.
         tries = (
             _LOOKUP_TRIES
@@ -165,11 +167,11 @@ class ClaudeLocalRunner:
         for attempt in range(tries):
             if attempt:
                 self._sleep(_LOOKUP_PAUSE)
-            listed = self._listed_ids(order_id, worktree)
+            listed = self._listed_sessions(order_id, worktree)
             if len(listed) > 1:
                 raise RunnerError()
             if listed:
-                return listed[0]
+                return listed[0]["id"]
         return None
 
     @staticmethod
@@ -287,8 +289,8 @@ class ClaudeLocalRunner:
             env=self._env,
         )
 
-    def _listed_ids(self, order_id: str, worktree: Path) -> list[str]:
-        """Ids of the listed sessions named ``factory/<order_id>`` running in ``worktree``."""
+    def _listed_sessions(self, order_id: str, worktree: Path) -> list[dict]:
+        """Listing entries of the sessions named ``factory/<order_id>`` running in ``worktree``."""
         out = run_bounded(
             [
                 self._claude_exe(),
@@ -312,7 +314,7 @@ class ClaudeLocalRunner:
             raise RunnerError()
         name = f"factory/{order_id}"
         where = os.path.realpath(worktree)
-        ids = []
+        sessions = []
         for entry in entries:
             cwd = entry.get("cwd")
             if entry.get("name") != name or not isinstance(cwd, str):
@@ -320,10 +322,10 @@ class ClaudeLocalRunner:
             if os.path.realpath(cwd) != where:
                 continue
             session_id = entry.get("id")
-            if not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id):
+            if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
                 raise RunnerError()
-            ids.append(entry["id"])
-        return ids
+            sessions.append(entry)
+        return sessions
 
     def _git_out(self, *argv: str) -> str:
         return (
