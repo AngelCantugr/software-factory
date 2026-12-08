@@ -164,8 +164,9 @@
 
 - [ ] T080 [RED] Write failing test: 20 repeated and concurrent observes and cancels of one order produce exactly 1 status transition and 1 `released` event, and 0 `cancel` or `release` calls for a second running order; a version conflict injected at the `released` write neither repeats the transition or the runner calls nor turns a successful cancel into `INVALID_TRANSITION`, and writes nothing if `released` already exists — `tests/integration/test_run_concurrency.py::test_twenty_concurrent_calls_record_once` and `::test_conflict_while_recording_release` (FR-015; SC-002)
 - [ ] T081 [GREEN] Record the teardown outcome in its own `_retrying` step that re-reads the events and writes nothing if `released` exists — `src/software_factory/run_control.py` (FR-015) (pairs: T080)
-- [ ] T082 [VERIFY: check] PR 4 suite is green with 0 skipped (FR-017, SC-002)
+- [x] T082 [VERIFY: check] PR 4 suite is green with 0 skipped (FR-017, SC-002)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=a954243b49b0a6054c11682b4d6219f72a3b7bbc log-sha256=c37eb52b4ff2ba402e597aef47b927f2a8078fda943fcc11bbfdbfd37d7362b1 at=2026-12-08T21:55:14Z
 
 ---
 
