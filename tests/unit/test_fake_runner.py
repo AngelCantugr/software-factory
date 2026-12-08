@@ -1,11 +1,14 @@
 """The fake runner keeps a durable call log and can fail, block or die on demand (research R6)."""
 
+import datetime
+import inspect
 import json
 import multiprocessing
 import threading
 
 import pytest
 
+import software_factory.runner as port
 from tests.fakes.runner import FakeRunner
 
 EXIT_CODE = 23
@@ -74,10 +77,10 @@ def test_fake_logs_durably_and_switches_work(tmp_path):
     )
     worker.start()
     worker.join(timeout=0.3)
-    assert worker.is_alive(), "launch must block until release() is called"
-    blocking.release()
+    assert worker.is_alive(), "launch must block until open_launch_gate() is called"
+    blocking.open_launch_gate()
     worker.join(timeout=10)
-    assert not worker.is_alive(), "launch must return after release()"
+    assert not worker.is_alive(), "launch must return after open_launch_gate()"
     assert len(outcome) == 1
 
     # os._exit after recording a launch, in a spawned child; the log survives the crash.
@@ -152,3 +155,109 @@ def test_default_launch_return_unchanged(tmp_path):
     runner = FakeRunner(tmp_path / "default.jsonl")
 
     assert runner.launch("order-d", {"cmd": "x"}) == {"order_id": "order-d"}
+
+
+# FR-002 and contracts/runner-observation.md: the four operations added to the Runner interface.
+OBSERVATION_PARAMETERS = {
+    "poll": ["order_id", "handle"],
+    "cancel": ["order_id", "handle"],
+    "collect": ["order_id", "handle", "launch_description"],
+    "release": ["order_id", "handle", "launch_description"],
+}
+
+
+def _call(runner, method, order_id):
+    arguments = {
+        "order_id": order_id,
+        "handle": "0a1b2c3d",
+        "launch_description": {"cmd": "x"},
+    }
+    return getattr(runner, method)(
+        *(arguments[name] for name in OBSERVATION_PARAMETERS[method])
+    )
+
+
+def test_observation_methods_are_logged_and_scriptable(tmp_path):
+    missing_types = [n for n in ("Poll", "Outputs") if not hasattr(port, n)]
+    assert missing_types == [], (
+        f"FR-002: software_factory.runner must export {missing_types} for poll and collect"
+    )
+    seen_at = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
+    poll_value = port.Poll(state="finished", last_activity=seen_at)
+    assert (poll_value.state, poll_value.last_activity) == ("finished", seen_at)
+    assert port.Poll("running", None).last_activity is None
+    outputs_value = port.Outputs(branch="factory/order-a", checkout="/runs/order-a/work")
+    assert (outputs_value.branch, outputs_value.checkout) == (
+        "factory/order-a",
+        "/runs/order-a/work",
+    )
+    assert port.Outputs("factory/order-a", None).checkout is None
+
+    for method, parameters in OBSERVATION_PARAMETERS.items():
+        declared = getattr(port.Runner, method, None)
+        assert declared is not None, f"FR-002: the Runner interface must declare {method}"
+        assert list(inspect.signature(declared).parameters) == ["self", *parameters], (
+            f"FR-002: Runner.{method} must take {parameters}"
+        )
+
+    absent = [
+        name
+        for method in OBSERVATION_PARAMETERS
+        for name in (method, f"{method}_count", f"{method}_returns", f"raise_on_{method}")
+        if not hasattr(FakeRunner, name)
+    ]
+    assert absent == [], f"FR-002: FakeRunner must offer {absent}"
+
+    # Each method returns what it was told to, independently of the other three.
+    log = tmp_path / "observe.jsonl"
+    runner = FakeRunner(log)
+    scripted = {
+        "poll": poll_value,
+        "cancel": object(),
+        "collect": outputs_value,
+        "release": object(),
+    }
+    for method, value in scripted.items():
+        assert getattr(runner, f"{method}_count")("order-a") == 0
+        getattr(runner, f"{method}_returns")(value)
+    for method, value in scripted.items():
+        assert _call(runner, method, "order-a") is value, (
+            f"FR-002: {method} must return the value given to {method}_returns"
+        )
+    _call(runner, "poll", "order-a")
+    _call(runner, "release", "order-b")
+
+    # One durable line per call, in call order; counts are per order and per method.
+    assert [(r.get("order_id"), r.get("method")) for r in _records(log)] == [
+        ("order-a", "poll"),
+        ("order-a", "cancel"),
+        ("order-a", "collect"),
+        ("order-a", "release"),
+        ("order-a", "poll"),
+        ("order-b", "release"),
+    ], "FR-002: every poll, cancel, collect and release call must be logged"
+    fresh = FakeRunner(log)
+    expected_counts = {
+        "order-a": {"poll": 2, "cancel": 1, "collect": 1, "release": 1},
+        "order-b": {"poll": 0, "cancel": 0, "collect": 0, "release": 1},
+    }
+    for order_id, counts in expected_counts.items():
+        for method, count in counts.items():
+            assert getattr(fresh, f"{method}_count")(order_id) == count, (
+                f"FR-002: {method}_count({order_id!r}) must be {count}, read from the log"
+            )
+
+    # Each method raises what it was told to, is still logged, and leaves the others alone.
+    for failing in OBSERVATION_PARAMETERS:
+        raising = FakeRunner(tmp_path / f"raise-{failing}.jsonl")
+        error = _CustomError(f"MARKER-{failing}")
+        getattr(raising, f"raise_on_{failing}")(error)
+        with pytest.raises(_CustomError) as caught:
+            _call(raising, failing, "order-r")
+        assert caught.value is error, f"FR-002: {failing} must raise the given exception"
+        assert getattr(raising, f"{failing}_count")("order-r") == 1, (
+            f"FR-002: a {failing} call that raises must still be logged"
+        )
+        for other in OBSERVATION_PARAMETERS:
+            if other != failing:
+                _call(raising, other, "order-r")

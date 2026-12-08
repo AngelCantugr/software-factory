@@ -19,6 +19,12 @@ Contract pinned here (tests/fakes/claude_stub.py, run as a subprocess):
 * ``claude --bg -n <name> ...`` prints ``backgrounded · <8 hex> · <name>`` (S4 row 18).
 * ``claude agents --json --all --cwd <dir>`` prints a JSON array of the sessions started with that
   realpath cwd, each with the keys of S4 row 21.
+* ``claude stop <id>`` marks a working or blocked session ``stopped`` and drops its ``pid`` and
+  ``status`` (s7-findings.md Q1).
+* ``claude_stub.set_state(log_path, session_id, state, keep_process=...)`` sets one session's
+  ``state``, keeping or dropping its ``pid`` and ``status``, without adding to the call log.
+* ``STUB_STOP_MODE``, ``STUB_RM_MODE`` and ``STUB_AGENTS_MODE`` make only that command ``fail``,
+  ``hang`` or ``canary``; a command that did so changes no session.
 """
 
 import json
@@ -29,6 +35,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from tests.fakes import claude_stub
 
 STUB = Path(__file__).resolve().parent.parent / "fakes" / "claude_stub.py"
 KEYS = {"pid", "id", "cwd", "kind", "startedAt", "sessionId", "name", "status", "state"}
@@ -229,3 +237,112 @@ def test_listing_modes(tmp_path):
     assert counts == [0, 0, 1], (
         f"delay N=2 must list nothing for 2 calls, then the session; got {counts}"
     )
+
+
+PROCESS_KEYS = {"pid", "status"}
+
+
+def _by_id(env, work):
+    return {entry["id"]: entry for entry in _entries(env, work)}
+
+
+def _start_id(env, work):
+    match = BACKGROUNDED.match(_start(env, work).stdout.strip())
+    assert match, "--bg must print the id of the started session"
+    return match.group(1)
+
+
+def _finishes(args, env, work):
+    """The completed process, or None when the command was still running after 2 s."""
+    try:
+        return _run(args, env, work, timeout=2)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def test_stop_states_and_per_command_failures(tmp_path):
+    work = _work(tmp_path)
+    env = _env(tmp_path)
+    log = tmp_path / "calls.jsonl"
+    target, bystander = _start_id(env, work), _start_id(env, work)
+    untouched = _by_id(env, work)[bystander]
+
+    assert _run(["stop", target], env, work).returncode == 0, "stop must exit 0"
+    after = _by_id(env, work)
+    assert not PROCESS_KEYS & set(after[target]), (
+        f"FR-017: stop must drop pid and status, got {after[target]!r}"
+    )
+    assert after[bystander] == untouched, "FR-017: stop must change only the named session"
+
+    assert hasattr(claude_stub, "set_state"), (
+        "FR-017: the stand-in must offer set_state to set a session's state"
+    )
+    for state in ("working", "blocked"):
+        session = _start_id(env, work)
+        calls_before = log.read_text()
+        claude_stub.set_state(log, session, state, keep_process=True)
+        assert log.read_text() == calls_before, "set_state must not look like a CLI call"
+        entry = _by_id(env, work)[session]
+        assert entry["state"] == state and PROCESS_KEYS <= set(entry), (
+            f"FR-017: set_state({state!r}, keep_process=True) must keep pid and status, "
+            f"got {entry!r}"
+        )
+        assert _run(["stop", session], env, work).returncode == 0
+        entry = _by_id(env, work)[session]
+        assert entry["state"] == "stopped" and not PROCESS_KEYS & set(entry), (
+            f"FR-017: stop of a {state} session must mark it stopped and drop pid and "
+            f"status, got {entry!r}"
+        )
+    claude_stub.set_state(log, bystander, "failed", keep_process=False)
+    entry = _by_id(env, work)[bystander]
+    assert entry["state"] == "failed" and not PROCESS_KEYS & set(entry), (
+        f"FR-017: set_state(keep_process=False) must drop pid and status, got {entry!r}"
+    )
+
+    for command in ("stop", "rm", "agents"):
+        for mode in ("fail", "hang", "canary"):
+            case = tmp_path / f"{command}-{mode}"
+            case.mkdir()
+            case_work = _work(case)
+            ok = _env(case)
+            session = _start_id(ok, case_work)
+            claude_stub.set_state(
+                case / "calls.jsonl", session, "working", keep_process=True
+            )
+            before = _by_id(ok, case_work)
+            broken = _env(
+                case,
+                STUB_CANARY=CANARY,
+                **{f"STUB_{command.upper()}_MODE": mode},
+            )
+            commands = {
+                "stop": ["stop", session],
+                "rm": ["rm", session],
+                "agents": ["agents", "--json", "--all", "--cwd", str(case_work)],
+            }
+
+            result = _finishes(commands[command], broken, case_work)
+
+            label = f"FR-017: {command} in mode {mode}"
+            if mode == "hang":
+                assert result is None, f"{label} must still be running after 2 s"
+            else:
+                assert result is not None, f"{label} must exit, not hang"
+                assert result.returncode != 0, f"{label} must exit non-zero"
+            if mode == "canary":
+                assert CANARY in result.stdout and CANARY in result.stderr, (
+                    f"{label} must print the canary on stdout and stderr"
+                )
+            assert _by_id(ok, case_work) == before, f"{label} must change no session"
+
+            # The other commands still work; listing goes first because rm removes the session.
+            for other in ("agents", "stop", "rm"):
+                if other == command:
+                    continue
+                done = _finishes(commands[other], broken, case_work)
+                assert done is not None and done.returncode == 0, (
+                    f"{label} must leave {other} working"
+                )
+            assert _start(broken, case_work).returncode == 0, (
+                f"{label} must leave --bg working"
+            )
