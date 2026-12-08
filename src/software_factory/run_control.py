@@ -101,6 +101,31 @@ class RunControl:
         # Raised outside the `except` block: inside it the runner's exception would be chained.
         raise FactoryError(ReasonCode.OUTPUTS_UNAVAILABLE)
 
+    def teardown_order(self, actor, order_id):
+        """Release a finished or ended run on request and return the order's status (005 FR-014).
+
+        An ended order's session is stopped before the release; a finished run's is not. An order
+        already released is left alone.
+        """
+        check_actor("teardown_order", actor)
+        order = self._store.read_order(order_id)
+        status = order["status"]
+        events = self._event_types(order_id)
+        finished = status == "running" and "run_finished" in events
+        ended = status in ("failed", "cancelled") and bool(order.get("response"))
+        if not (finished or ended):
+            raise FactoryError(ReasonCode.INVALID_TRANSITION)
+        if "released" in events:
+            return status
+        runner = self._runner_for(self._store.read_request(order_id))
+        status, failure = self._teardown(runner, order, stop=ended)
+        if failure is None:
+            return status
+        if failure is ReasonCode.TEARDOWN_INCOMPLETE:
+            # Raises HASH_MISMATCH when an altered request is why the release was skipped.
+            self._verified_request(order_id)
+        raise FactoryError(failure)
+
     def _teardown_cancelled(self, order_id):
         """Stop and release a run just cancelled, raising how far it fell short (005 FR-012)."""
         order = self._store.read_order(order_id)
@@ -155,25 +180,26 @@ class RunControl:
             for event in events
         )
 
-    def _teardown(self, runner, order):
-        """Stop the run, release what it holds and record the outcome.
+    def _teardown(self, runner, order, *, stop=True):
+        """Stop the run unless ``stop`` is false, release what it holds and record the outcome.
 
         Returns the order's status and the reason code of a teardown that did not finish, else
-        ``None``. A runner failure is recorded rather than raised, so a later observation retries.
+        ``None``. A runner failure is recorded rather than raised, so a later call can retry.
         """
         order_id = order["order_id"]
-        type_, reason = self._stop_and_release(runner, order_id, order["response"]["handle"])
+        type_, reason = self._stop_and_release(runner, order_id, order["response"]["handle"], stop)
         status = self._retrying(lambda: self._commit_teardown(order_id, type_, reason))
         return status, reason
 
-    def _stop_and_release(self, runner, order_id, handle):
+    def _stop_and_release(self, runner, order_id, handle, stop):
         """Return the event type and reason that say how far the teardown got."""
         incomplete = ("teardown_incomplete", ReasonCode.TEARDOWN_INCOMPLETE)
-        try:
-            runner.cancel(order_id, handle)
-        except Exception:  # noqa: BLE001 - the runner's exception is never stored or chained
-            # `release` is never tried on a session whose stop is not confirmed.
-            return "stop_unconfirmed", ReasonCode.STOP_UNCONFIRMED
+        if stop:
+            try:
+                runner.cancel(order_id, handle)
+            except Exception:  # noqa: BLE001 - the runner's exception is never stored or chained
+                # `release` is never tried on a session whose stop is not confirmed.
+                return "stop_unconfirmed", ReasonCode.STOP_UNCONFIRMED
         # Checked after `cancel`, which takes nothing from the request: a bad one still gets stopped.
         try:
             request = self._verified_request(order_id)
