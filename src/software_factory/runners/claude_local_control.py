@@ -22,7 +22,9 @@ from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
     SESSION_ID,
+    LaunchArgs,
     is_safe_order_id,
+    parse_launch_args,
 )
 
 # research.md R1 as confirmed by s7-findings.md Q1; any other listed value is "unknown".
@@ -64,6 +66,12 @@ _SHORTBSDINFO_WORDS = 16
 _MAXPATHLEN = 1024
 # What Linux appends to the /proc cwd of a directory that has been removed.
 _DELETED = " (deleted)"
+# Added to the host's hook and fsmonitor settings for the factory's own commit (research.md R4).
+_COMMIT_CONFIG = ("-c", "commit.gpgsign=false", "-c", "diff.ignoreSubmodules=all")
+# A repository's whole list of configuration names; a longer one is refused, never cut.
+_CONFIG_NAMES_MAX_BYTES = 1024 * 1024
+# The names that define a hook in configuration; group 1 is the hook's name.
+_HOOK_KEY = re.compile(r"hook\.(.*)\.(?:command|event)", re.DOTALL)
 
 
 def _is_stopped(session: dict) -> bool:
@@ -75,7 +83,7 @@ def _is_stopped(session: dict) -> bool:
 
 
 def _require_no_symlink(path: Path) -> None:
-    """Refuse a symlink at any component of ``path``, so a planted link cannot aim the kill."""
+    """Refuse a symlink at any component of ``path``, so a planted link cannot redirect us."""
     for component in (*reversed(path.parents), path):
         try:
             mode = os.lstat(component).st_mode
@@ -83,6 +91,73 @@ def _require_no_symlink(path: Path) -> None:
             return  # nothing exists from here down
         if stat.S_ISLNK(mode):
             raise RunnerError()
+
+
+def _is_real_directory(path: Path) -> bool:
+    """False when ``path`` is absent or anything else, a symlink to a directory included."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    return stat.S_ISDIR(mode)
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _require_no_nested_git(checkout: Path) -> None:
+    """Refuse a ``.git`` entry below the top level: git would not commit what it covers.
+
+    ``os.walk`` does not follow symlinks, and by default would skip an unreadable directory.
+    """
+    for directory, subdirectories, files in os.walk(checkout, onerror=_raise):
+        if directory == str(checkout):
+            if ".git" in subdirectories:
+                subdirectories.remove(".git")  # the checkout's own, which is never read
+        # Any letter case: git finds ".GIT" too on a case-insensitive disk.
+        elif any(name.casefold() == ".git" for name in (*subdirectories, *files)):
+            raise RunnerError()
+
+
+def _worktree_git_dir(common_dir: Path, checkout: Path) -> Path:
+    """The one git directory of the sealed repository that was made for ``checkout``.
+
+    Found from the repository's side: the session can rewrite the checkout's ``.git`` file to
+    aim git at configuration of its choosing, so that file is never read.
+    """
+    wanted = str(checkout / ".git")
+    found = []
+    for entry in (Path(os.path.realpath(common_dir)) / "worktrees").iterdir():
+        try:
+            recorded = os.fsdecode((entry / "gitdir").read_bytes()).removesuffix("\n")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        # git records a path relative to the entry under worktree.useRelativePaths.
+        if os.path.normpath(os.path.join(entry, recorded)) == wanted:
+            found.append(entry)
+    if len(found) != 1:
+        raise RunnerError()
+    return found[0]
+
+
+def _hooks_off(config_names: bytes) -> list[str]:
+    """``-c`` arguments that disable every hook the NUL-separated configuration names define.
+
+    Neither core.hooksPath nor --no-verify reaches a hook defined in configuration.
+    """
+    hooks = set()
+    # fsdecode round-trips any bytes back into argv, so no name is altered on the way.
+    for key in os.fsdecode(config_names).split("\0"):
+        if match := _HOOK_KEY.fullmatch(key):
+            if "=" in match[1]:
+                raise RunnerError()  # -c would end the key there and disable nothing
+            hooks.add(match[1])
+    return [
+        argument
+        for hook in sorted(hooks)
+        for argument in ("-c", f"hook.{hook}.enabled=false")
+    ]
 
 
 def _require_on_disk_spelling(root: Path) -> None:
@@ -241,6 +316,8 @@ class ClaudeLocalControl:
     _listed_sessions: Callable[[str, Path], list[dict]]
     _order_lock: Callable[[str], contextlib.AbstractContextManager[None]]
     _claude_exe: Callable[[], str]
+    _git: str
+    _git_out: Callable[..., str]
     _sleep: Callable[[float], None]
     _timeouts: Any  # the host's Timeouts
 
@@ -266,8 +343,16 @@ class ClaudeLocalControl:
         raise RunnerError()
 
     def collect(self, order_id: str, handle: str, launch_description: dict) -> Outputs:
-        _require_valid_input(order_id, handle)
-        raise RunnerError()  # collecting is not built yet
+        """Commit what the run left uncommitted to the order's branch; never merge or push.
+
+        An absent checkout is reported as ``checkout=None``; a refusal is a bare RunnerError
+        and commits nothing (FR-005).
+        """
+        try:
+            return self._collect(order_id, handle, launch_description)
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        raise RunnerError()
 
     def release(self, order_id: str, handle: str, launch_description: dict) -> None:
         _require_valid_input(order_id, handle)
@@ -297,6 +382,65 @@ class ClaudeLocalControl:
             self._kill_processes_in(checkout)
             if not all(map(_is_stopped, self._listed_sessions(order_id, checkout))):
                 raise RunnerError()
+
+    def _collect(self, order_id: str, handle: str, launch_description: dict) -> Outputs:
+        _require_valid_input(order_id, handle)
+        args = parse_launch_args(order_id, launch_description)
+        order_dir = self._root / order_id
+        checkout = order_dir / CHECKOUT_DIR
+        # Before the lock, which would otherwise write through a linked root.
+        _require_no_symlink(order_dir)
+        with self._order_lock(order_id):
+            if not _is_real_directory(checkout):
+                return Outputs(args.branch, None)
+            self._commit_leftovers(args, checkout)
+        return Outputs(args.branch, str(checkout))
+
+    def _commit_leftovers(self, args: LaunchArgs, checkout: Path) -> None:
+        _require_no_nested_git(checkout)
+        common_dir = self._git_out(
+            "-C", args.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"
+        )
+        git_dir = _worktree_git_dir(Path(common_dir), checkout)
+        located = (f"--git-dir={git_dir}", f"--work-tree={checkout}")
+        hooks_off = _hooks_off(self._config_names(located))
+
+        def git(*argv: str) -> str:
+            return self._git_out(*_COMMIT_CONFIG, *hooks_off, *located, *argv)
+
+        # A detached HEAD makes symbolic-ref fail, which raises as well.
+        if git("symbolic-ref", "HEAD") != f"refs/heads/{args.branch}":
+            raise RunnerError()
+        # Explicit, so that a status.showUntrackedFiles=no setting cannot hide new files.
+        if git("status", "--porcelain", "--untracked-files=normal"):
+            git("add", "-A")
+            git("commit", "--no-verify", "-m", f"{args.branch}: work left by the run")
+
+    def _config_names(self, located: tuple[str, str]) -> bytes:
+        """Names (no values) of all the configuration git reads at ``located``; read-only.
+
+        Run directly because ``_git_out`` would alter bytes that are not UTF-8.
+        """
+        out = run_bounded(
+            [
+                self._git,
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                *located,
+                "config",
+                "--list",
+                "--name-only",
+                "-z",
+            ],
+            timeout=self._timeouts.git,
+            env=self._env,
+            max_bytes=_CONFIG_NAMES_MAX_BYTES + 1,
+        )
+        if len(out) > _CONFIG_NAMES_MAX_BYTES:
+            raise RunnerError()
+        return out
 
     def _stop_and_remove(self, session_id: str) -> None:
         for command in ("stop", "rm"):
