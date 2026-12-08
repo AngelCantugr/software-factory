@@ -136,8 +136,9 @@
 - [x] T068 [GREEN] Add `get_outputs` and its actor row — `src/software_factory/run_control.py`, `src/software_factory/lifecycle.py` (FR-011) (pairs: T067)
 - [x] T069 [RED] Write failing test (parametrized): `get_outputs` refuses `model` with `INVALID_ACTOR`, an unknown id with `ORDER_NOT_FOUND`, a `draft`, a not-yet-finished `running` and a `failed` order with `INVALID_TRANSITION`, a tampered request with `HASH_MISMATCH`, and a raising `collect` with `OUTPUTS_UNAVAILABLE` and no chain — `tests/integration/test_observe.py::test_outputs_refusals`; a canary raised by `collect` reaches no error message or chain (FR-011)
 - [x] T070 [GREEN] Add the refusals of `get_outputs` — `src/software_factory/run_control.py`; also add the `get_outputs` row to the expected table in `tests/unit/test_actors.py` (FR-011) (pairs: T069)
-- [ ] T071 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-017, SC-001, SC-003)
+- [x] T071 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-017, SC-001, SC-003)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=91657e284b371dcf7bff03d999c2b6f960eaf674 log-sha256=f52450be0086e413c2f8087920ec9270f9961f2f228897cea7b637675b5106b7 at=2026-12-08T19:03:39Z
 
 ---
 
