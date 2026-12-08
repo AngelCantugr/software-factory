@@ -80,6 +80,27 @@ class RunControl:
             status = self._teardown(runner, order)
         return _observation(status, run, last_activity)
 
+    def get_outputs(self, actor, order_id):
+        """Return where a finished run's work is, writing nothing to the store (005 FR-011).
+
+        Only a ``running`` order with its run recorded finished has outputs to hand over.
+        """
+        check_actor("get_outputs", actor)
+        order = self._store.read_order(order_id)
+        if order["status"] != "running" or "run_finished" not in self._event_types(order_id):
+            raise FactoryError(ReasonCode.INVALID_TRANSITION)
+        request = self._verified_request(order_id)
+        runner = self._runner_for(request)
+        try:
+            outputs = runner.collect(
+                order_id, order["response"]["handle"], request["launch_description"]
+            )
+            return {"branch": outputs.branch, "checkout": outputs.checkout}
+        except Exception:  # noqa: BLE001 - the runner's exception is never stored or chained
+            pass
+        # Raised outside the `except` block: inside it the runner's exception would be chained.
+        raise FactoryError(ReasonCode.OUTPUTS_UNAVAILABLE)
+
     def _runner_for(self, request):
         runner_id = request.get("runner_id")
         if not isinstance(runner_id, str) or runner_id not in self._runners:
