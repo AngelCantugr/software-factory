@@ -1,4 +1,4 @@
-"""`ClaudeLocalRunner.cancel` and the bounded locks (spec FR-004, FR-007, FR-016).
+"""`ClaudeLocalRunner.cancel`, `release` and the bounded locks (spec FR-004, FR-006, FR-007, FR-016).
 
 `cancel` sends SIGKILL to real processes. Every process these tests expect to die is spawned here
 with its working directory under ``tmp_path``, and ``signals`` (autouse) installs the guard of
@@ -28,13 +28,17 @@ from tests.fakes.claude_stub import set_state
 from tests.integration._claude_local_helpers import (
     ORDER_ID,
     STUB,
+    branch_names,
     calls,
+    git_out,
     launch_description,
+    make_git_logger,
     make_repo,
     make_wrapper,
     start_calls,
 )
 from tests.support import signal_guard
+from tests.support.tree import diff, snapshot
 
 _OTHER_ORDER = "ord-0002"
 # The contract's macOS scan command; Linux reads /proc/<pid>/cwd instead (research.md R2).
@@ -692,3 +696,341 @@ def test_locks_have_a_bounded_wait(tmp_path, case):
     assert raised is None, (
         f"{case}: once the lock is free the same call must succeed, raised {raised!r}"
     )
+
+
+_BRANCH = f"factory/{ORDER_ID}"
+_TEARDOWN_CANARY = "CANARY"  # also what the stand-in prints in its `canary` mode
+
+
+def _launched_with_work(base):
+    """Launch one order whose branch is past the base and whose checkout holds uncommitted work."""
+    repo, _ = make_repo(base)
+    source = base / "source-repo"
+    (source / "tracked.txt").write_text("base\n")
+    git_out(repo, "add", "-A")
+    git_out(repo, "commit", "-q", "-m", "files")
+    base_sha = git_out(repo, "rev-parse", "HEAD")
+    wrapper, log, _ = make_wrapper(base)
+    description = launch_description(repo, base_sha)
+    handle = _runner(base, wrapper).launch(ORDER_ID, description)
+
+    checkout = _checkout(base)
+    (checkout / "committed.txt").write_text("committed by the run\n")
+    git_out(checkout, "add", "-A")
+    git_out(checkout, "commit", "-q", "-m", "work")
+    (checkout / "tracked.txt").write_text("uncommitted change\n")
+    (checkout / "untracked.txt").write_text("uncommitted file\n")
+    # The source repository is not clean either: teardown must leave that as it is.
+    (source / "local-notes.txt").write_text("not the factory's\n")
+
+    tip = git_out(repo, "rev-parse", f"refs/heads/{_BRANCH}")
+    assert tip != base_sha
+    set_state(log, handle, "done", keep_process=False)
+    return repo, wrapper, log, handle, description
+
+
+def _worktrees(repo):
+    """The real path of every worktree git lists, stale ones included."""
+    out = git_out(repo, "worktree", "list", "--porcelain")
+    return {
+        os.path.realpath(line.removeprefix("worktree "))
+        for line in out.splitlines()
+        if line.startswith("worktree ")
+    }
+
+
+def _kept(repo):
+    """What teardown must not change: branches, the order's branch tip, source status and HEAD."""
+    return {
+        "branches": branch_names(repo),
+        "tip": git_out(repo, "rev-parse", f"refs/heads/{_BRANCH}"),
+        "status": git_out(repo, "status", "--porcelain"),
+        "head": git_out(repo, "rev-parse", "HEAD"),
+    }
+
+
+def _assert_released(runner, handle, description, what):
+    result, raised = _try(runner.release, ORDER_ID, handle, description)
+    assert raised is None and result is None, (
+        f"{what}: release must return normally, got raised={raised!r} result={result!r}"
+    )
+
+
+def _assert_checkout_gone(base, repo, what):
+    checkout = _checkout(base)
+    assert not os.path.lexists(checkout), (
+        f"{what}: the checkout, uncommitted changes included, must be removed"
+    )
+    assert os.path.realpath(checkout) not in _worktrees(repo), (
+        f"{what}: git must no longer have a worktree entry for the checkout"
+    )
+
+
+def _assert_checkout_kept(base, what):
+    left = _checkout(base) / "untracked.txt"
+    assert left.is_file() and left.read_text() == "uncommitted file\n", (
+        f"{what}: the checkout and its uncommitted work must still be there"
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["one-session", "done-with-idle-process", "two-sessions"]
+)
+def test_release_removes_sessions_and_checkout_keeps_branch(tmp_path, signals, case):
+    """FR-006, FR-007, SC-004: sessions and checkout go; the branch and source repository stay."""
+    repo, wrapper, log, handle, description = _launched_with_work(tmp_path)
+    if case == "done-with-idle-process":
+        # A finished session lists `pid` and `status: idle` until stopped (s7-findings.md Q1).
+        (entry,) = _sessions(log)
+        _write_sessions(log, [{**entry, "pid": 999999, "status": "idle"}])
+    (entry,) = _sessions(log)
+    second = "00000000" if handle != "00000000" else "11111111"
+    ours = [entry, {**entry, "id": second}] if case == "two-sessions" else [entry]
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    others = [
+        {**entry, "id": "bbbbbbbb", "name": f"factory/{_OTHER_ORDER}"},
+        {**entry, "id": "cccccccc", "cwd": os.path.realpath(elsewhere)},
+    ]
+    _write_sessions(log, [*ours, *others])
+    receipt = tmp_path / "runner-root" / ORDER_ID / "receipt.json"
+    receipt_before = receipt.read_bytes()
+    before = _kept(repo)
+    runner = _runner(tmp_path, wrapper)
+
+    _assert_released(runner, handle, description, case)
+
+    ran = _stops_and_removals(log)
+    for session in ours:
+        for_session = [argv for argv in ran if argv[1:] == [session["id"]]]
+        assert for_session == [["stop", session["id"]], ["rm", session["id"]]], (
+            f"release must run `stop` then `rm` once each for session {session['id']}, "
+            f"ran {for_session}"
+        )
+    assert len(ran) == 2 * len(ours), (
+        f"release must stop and remove only this order's sessions, ran {ran}"
+    )
+    assert _sessions(log) == others, (
+        "release must leave 0 sessions of the order listed and every other session as it was"
+    )
+    _assert_checkout_gone(tmp_path, repo, case)
+    assert _kept(repo) == before, (
+        "release must keep the branch at the same commit and leave the source repository's "
+        "branches, status and HEAD unchanged"
+    )
+    assert receipt.is_file() and receipt.read_bytes() == receipt_before, (
+        "release must keep receipt.json"
+    )
+
+    _assert_released(runner, handle, description, "a second release")
+
+    assert _stops_and_removals(log) == ran, (
+        "a second release finds no session, so it must stop and remove nothing"
+    )
+    assert _sessions(log) == others
+    assert _kept(repo) == before, "a second release must change nothing"
+
+
+def test_release_after_checkout_removed_by_hand(tmp_path, signals):
+    """FR-006, FR-007, Edge Cases: the session and only this order's stale entry still go."""
+    repo, wrapper, log, handle, description = _launched_with_work(tmp_path)
+    runner = _runner(tmp_path, wrapper)
+    base_sha = description["args"]["base_sha"]
+    other_handle = runner.launch(
+        _OTHER_ORDER, launch_description(repo, base_sha, order_id=_OTHER_ORDER)
+    )
+    by_hand = tmp_path / "hand-made-worktree"
+    git_out(repo, "worktree", "add", "-q", "-b", "by-hand", str(by_hand), base_sha)
+    shutil.rmtree(by_hand)  # a second stale entry, which a `prune` would drop
+    checkout = _checkout(tmp_path)
+    shutil.rmtree(checkout)
+    others = [s for s in _sessions(log) if s["id"] == other_handle]
+    before = _kept(repo)
+    assert os.path.realpath(checkout) in _worktrees(repo)
+
+    _assert_released(runner, handle, description, "checkout removed by hand")
+
+    assert ["rm", handle] in _stops_and_removals(log) and _sessions(log) == others, (
+        "release must still remove this order's session, and no other order's, when the "
+        f"checkout was deleted by hand; listed {_sessions(log)}"
+    )
+    _assert_checkout_gone(tmp_path, repo, "checkout removed by hand")
+    assert os.path.realpath(by_hand) in _worktrees(repo), (
+        "release must leave another stale worktree entry alone (never prune)"
+    )
+    sibling = _checkout(tmp_path, _OTHER_ORDER)
+    assert sibling.is_dir() and os.path.realpath(sibling) in _worktrees(repo), (
+        "release must leave another order's checkout and worktree entry alone"
+    )
+    assert _kept(repo) == before, (
+        "release must keep every branch and leave the source repository unchanged"
+    )
+
+    _assert_released(runner, handle, description, "a second release")
+
+
+@pytest.mark.parametrize(
+    "case", ["session-still-listed", "git-file-rewritten", "source-repo-moved"]
+)
+def test_release_incomplete_raises(tmp_path, signals, case):
+    """FR-006, FR-016, SC-003, Edge Cases: incomplete teardown is a bare error and can be retried."""
+    repo, wrapper, log, handle, description = _launched_with_work(tmp_path)
+    before = _kept(repo)
+    claude, repo_now = wrapper, repo
+
+    if case == "session-still-listed":
+        claude, faults_file = _faulty_claude(tmp_path, log, {"rm": "canary"})
+
+        def repair():
+            faults_file.write_text("{}")
+
+    elif case == "git-file-rewritten":
+        decoy = tmp_path / f"{_TEARDOWN_CANARY}-decoy"
+        git_out(tmp_path, "init", "-q", str(decoy))
+        git_file = _checkout(tmp_path) / ".git"
+        original = git_file.read_text()
+        git_file.write_text(f"gitdir: {decoy / '.git'}\n")
+
+        def repair():
+            git_file.write_text(original)
+
+    else:
+        repo_now = str(tmp_path / f"{_TEARDOWN_CANARY}-moved-repo")
+        os.rename(repo, repo_now)
+
+        def repair():
+            os.rename(repo_now, repo)
+
+    runner = _runner(tmp_path, claude)
+
+    result, raised = _try(runner.release, ORDER_ID, handle, description)
+
+    _assert_bare_runner_error(raised, result, f"release with {case}")
+    shown = "".join(traceback.format_exception(raised)) + repr(raised) + str(raised)
+    assert _TEARDOWN_CANARY not in shown, (
+        "no CLI, git or path text may reach the error or its chain"
+    )
+    ran = _stops_and_removals(log)
+    assert ["stop", handle] in ran and ["rm", handle] in ran, (
+        f"release with {case} must have tried to stop and remove the session, ran {ran}"
+    )
+    listed = [s["id"] for s in _sessions(log)]
+    assert listed == ([handle] if case == "session-still-listed" else []), (
+        f"release with {case} must remove what it can of the sessions, listed {listed}"
+    )
+    # With a session still listed nothing else may go; otherwise git could not remove it.
+    _assert_checkout_kept(tmp_path, f"release with {case}")
+    assert _kept(repo_now) == before, (
+        "an incomplete release must keep the branch and leave the source repository unchanged"
+    )
+
+    repair()
+
+    _assert_released(runner, handle, description, f"once {case} is repaired")
+    assert _sessions(log) == []
+    _assert_checkout_gone(tmp_path, repo, f"once {case} is repaired")
+    assert _kept(repo) == before
+
+
+@pytest.mark.parametrize(
+    ("states", "keep_process"),
+    [
+        pytest.param(["working"], True, id="working"),
+        pytest.param(["working"], False, id="working-without-process"),
+        pytest.param(["blocked"], True, id="blocked"),
+        pytest.param(["paused"], False, id="unrecognized"),
+        pytest.param(["done", "working"], True, id="one-of-two-working"),
+    ],
+)
+@pytest.mark.parametrize("over", ["done", "stopped", "failed"])
+def test_release_refuses_while_running(tmp_path, signals, states, keep_process, over):
+    """FR-006: while any session of the order is not over, release touches nothing and raises."""
+    repo, wrapper, log, handle, description = _launched_with_work(tmp_path)
+    (entry,) = _sessions(log)
+    second = "00000000" if handle != "00000000" else "11111111"
+    process = {"pid": 999999, "status": "busy"} if keep_process else {}
+    sessions = [
+        {**entry, **process, "id": session_id, "state": state}
+        for session_id, state in zip([handle, second], states)
+    ]
+    _write_sessions(log, sessions)
+    before = _kept(repo)
+    runner = _runner(tmp_path, wrapper)
+
+    result, raised = _try(runner.release, ORDER_ID, handle, description)
+
+    _assert_bare_runner_error(raised, result, f"release of a {states} session")
+    ran = _stops_and_removals(log)
+    assert ran == [], (
+        f"release must run neither `stop` nor `rm` while a session is {states}, ran {ran}"
+    )
+    assert _sessions(log) == sessions
+    _assert_checkout_kept(tmp_path, f"release of a {states} session")
+    assert os.path.realpath(_checkout(tmp_path)) in _worktrees(repo)
+    assert _kept(repo) == before
+
+    # The refusal is about the state alone: the same sessions, once over, are released.
+    # Only a `done` session still lists a process (s7-findings.md Q1).
+    dropped = () if over == "done" else ("pid", "status")
+    _write_sessions(
+        log,
+        [
+            {**{k: v for k, v in s.items() if k not in dropped}, "state": over}
+            for s in sessions
+        ],
+    )
+
+    _assert_released(runner, handle, description, f"once every session is {over}")
+    assert _sessions(log) == []
+    _assert_checkout_gone(tmp_path, repo, f"once every session is {over}")
+
+
+@pytest.mark.parametrize("case", [*_SYMLINKS])
+def test_release_refuses_symlinks(tmp_path, signals, case):
+    """FR-006, FR-007: a linked root, order directory or checkout is refused before any command."""
+    repo, wrapper, log, handle, description = _launched_with_work(tmp_path)
+    git, git_log = make_git_logger(tmp_path)
+    runner = _runner(tmp_path, wrapper, git=str(git))
+    # The real directory moves outside and a link takes its place.
+    link = _SYMLINKS[case](tmp_path)
+    moved = tmp_path / "outside-the-root"
+    link.rename(moved)
+    link.symlink_to(moved, target_is_directory=True)
+    files_before = snapshot(moved)
+    listing = _sessions(log)
+    # The session lists the checkout where it now resolves, so that a listing made through the
+    # link finds it and there is something a late check could stop.
+    resolved = os.path.realpath(_checkout(tmp_path))
+    _write_sessions(log, [{**entry, "cwd": resolved} for entry in listing])
+    sessions_before = _sessions(log)
+    entries = tmp_path / "source-repo" / ".git" / "worktrees"
+    entries_before = sorted(os.listdir(entries))
+    before = _kept(repo)
+
+    result, raised = _try(runner.release, ORDER_ID, handle, description)
+
+    _assert_bare_runner_error(raised, result, f"release with {case}")
+    ran = _stops_and_removals(log)
+    assert ran == [], f"release with {case} must run no `stop` or `rm`, ran {ran}"
+    assert not git_log.exists(), (
+        f"release with {case} must run no git command, ran {git_log.read_text()}"
+    )
+    assert link.is_symlink() and diff(files_before, snapshot(moved)) == {
+        "added": [],
+        "changed": [],
+        "removed": [],
+    }, f"release with {case} must change nothing behind the link"
+    assert _sessions(log) == sessions_before
+    assert sorted(os.listdir(entries)) == entries_before
+    assert _kept(repo) == before
+
+    link.unlink()
+    moved.rename(link)
+    _write_sessions(log, listing)
+
+    _assert_released(runner, handle, description, f"once {case} is repaired")
+    assert _sessions(log) == [], "the release after the repair must remove the session"
+    assert git_log.exists(), (
+        "the release after the repair must remove the worktree with git"
+    )
+    _assert_checkout_gone(tmp_path, repo, f"once {case} is repaired")
