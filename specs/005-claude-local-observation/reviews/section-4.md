@@ -1,6 +1,6 @@
 # Review record — 005-claude-local-observation, section 4
 
-Mode: unattended (runs R-20261208T011001Z-a56a): 1 agent rulings
+Mode: unknown — no run record
 
 Tasks: T072-T082
 
@@ -11,7 +11,7 @@ Tasks: T072-T082
 - U-20261208T011001Z-a56a-011 (class tasks-amendment, PR 4/cancel, by controller) T073 updates tests/unit/test_order_book.py and tests/journeys/test_book.py, and T077 adds a row to tests/unit/test_actors.py. The GREEN implementer does not edit test files, so the RED writer of the same slice makes these edits. spec.md is unchanged.
 
 ## Parked
-- PR 4/concurrency: producer-blocked (dependents T082-T097)
+- none
 
 ## Stuck
 - none
@@ -82,4 +82,16 @@ Tasks: T072-T082
 - PR 4/concurrency: slice started (mode simple, tasks T080/T081)
 - PR 4/concurrency: pin hint (likely pin)
 - PR 4/concurrency: slice parked (round 1, reason producer-blocked)
+- PR 4/concurrency: unparked (by human)
+- PR 4/concurrency: tests kept without a build task on Angel's decision, commit e645d514b416325214a7a753fee7612aaa83d523
+```
+
+### T080/T081
+```
+- T080/T081: abandoned (reason: Angel chose to keep the T080 tests and not build T081: earlier slices already record teardown outcomes once\, so the tests passed on first run.)
+```
+
+### T082
+```
+- T082: verified (check exit 0, tree a954243b49b0a6054c11682b4d6219f72a3b7bbc, log sha256 c37eb52b4ff2ba402e597aef47b927f2a8078fda943fcc11bbfdbfd37d7362b1)
 ```
