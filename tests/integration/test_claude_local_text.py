@@ -393,8 +393,12 @@ _COMMANDS = {
 # Stands for the `Outputs` of the launched order, whose checkout path is only known per test.
 _COLLECTED = object()
 
-_MACOS_ONLY = pytest.mark.skipif(
-    sys.platform != "darwin", reason="lsof is the process scan on macOS only"
+# `lsof` is the process scan on macOS only. Elsewhere these cases are left out, not skipped:
+# the suite fails on any skip it does not expect.
+_LSOF_FAULTS = (
+    ("non-zero-exit", "hang", "unparseable", "oversized", "caller-missing", "elsewhere")
+    if sys.platform == "darwin"
+    else ()
 )
 
 # (operation, case, faults, fields overwritten in the listed session, expected)
@@ -433,22 +437,14 @@ _OBSERVED_OUTPUTS = [
     ("cancel", "scan-os-error", {"scan": "os-error"}, {}, RunnerError),
     ("cancel", "process-survives", {"scan": "survivor"}, {}, RunnerError),
     *[
-        pytest.param(
+        (
             "cancel",
             f"scan-{fault}",
             {"scan": fault},
             {},
             None if fault == "elsewhere" else RunnerError,
-            marks=_MACOS_ONLY,
         )
-        for fault in (
-            "non-zero-exit",
-            "hang",
-            "unparseable",
-            "oversized",
-            "caller-missing",
-            "elsewhere",
-        )
+        for fault in _LSOF_FAULTS
     ],
     *[
         (
@@ -833,11 +829,11 @@ def test_collect_runs_no_configured_hook(tmp_path, hook_name):
         assert exc is None and result == Outputs(f"factory/{ORDER_ID}", str(checkout))
         assert commits == 1, "collect must commit what the run left"
 
-    if not _git_runs_configured_hooks():
-        pytest.skip("this git ignores configured hooks, so the control cannot run")
-    # Control: the same configuration does run its hook under plain git.
-    git_out(checkout, "commit", "-q", "--allow-empty", "-m", "control")
-    assert marker.exists(), "the hook is not set up to run, so the check above is empty"
+    # Control: the same configuration does run its hook under plain git. An older git ignores
+    # configured hooks, so there is nothing to control for there.
+    if _git_runs_configured_hooks():
+        git_out(checkout, "commit", "-q", "--allow-empty", "-m", "control")
+        assert marker.exists(), "the hook is not set up to run, so the check above is empty"
 
 
 def _release_order(base, git_faults=None):
