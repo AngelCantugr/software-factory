@@ -68,8 +68,8 @@ _MAXPATHLEN = 1024
 _DELETED = " (deleted)"
 # Added to the host's hook and fsmonitor settings for the factory's own commit (research.md R4).
 _COMMIT_CONFIG = ("-c", "commit.gpgsign=false", "-c", "diff.ignoreSubmodules=all")
-# A repository's whole list of configuration names; a longer one is refused, never cut.
-_CONFIG_NAMES_MAX_BYTES = 1024 * 1024
+# Bound on git listings that must be read whole; a longer one is refused, never cut.
+_GIT_LISTING_MAX_BYTES = 1024 * 1024
 # The names that define a hook in configuration; group 1 is the hook's name.
 _HOOK_KEY = re.compile(r"hook\.(.*)\.(?:command|event)", re.DOTALL)
 
@@ -315,6 +315,7 @@ class ClaudeLocalControl:
     _env: dict[str, str]
     _listed_sessions: Callable[[str, Path], list[dict]]
     _order_lock: Callable[[str], contextlib.AbstractContextManager[None]]
+    _repo_lock: Callable[[str], contextlib.AbstractContextManager[None]]
     _claude_exe: Callable[[], str]
     _git: str
     _git_out: Callable[..., str]
@@ -355,8 +356,17 @@ class ClaudeLocalControl:
         raise RunnerError()
 
     def release(self, order_id: str, handle: str, launch_description: dict) -> None:
-        _require_valid_input(order_id, handle)
-        raise RunnerError()  # removal is not built yet: never report it as done
+        """Remove the order's sessions, then its checkout and worktree entry; keep the branch.
+
+        Uncommitted work is discarded. A session that is not over, or a removal that cannot be
+        completed, is a bare RunnerError; once done, calling again succeeds (FR-006).
+        """
+        try:
+            self._release(order_id, handle, launch_description)
+            return
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        raise RunnerError()
 
     def _poll(self, order_id: str, handle: str) -> Poll:
         _require_valid_input(order_id, handle)
@@ -403,7 +413,7 @@ class ClaudeLocalControl:
         )
         git_dir = _worktree_git_dir(Path(common_dir), checkout)
         located = (f"--git-dir={git_dir}", f"--work-tree={checkout}")
-        hooks_off = _hooks_off(self._config_names(located))
+        hooks_off = _hooks_off(self._config_names(*located))
 
         def git(*argv: str) -> str:
             return self._git_out(*_COMMIT_CONFIG, *hooks_off, *located, *argv)
@@ -416,10 +426,48 @@ class ClaudeLocalControl:
             git("add", "-A")
             git("commit", "--no-verify", "-m", f"{args.branch}: work left by the run")
 
-    def _config_names(self, located: tuple[str, str]) -> bytes:
-        """Names (no values) of all the configuration git reads at ``located``; read-only.
+    def _release(self, order_id: str, handle: str, launch_description: dict) -> None:
+        _require_valid_input(order_id, handle)
+        args = parse_launch_args(order_id, launch_description)
+        checkout = self._root / order_id / CHECKOUT_DIR
+        # Before the lock and any command: nothing may act through a planted link (FR-007).
+        _require_no_symlink(checkout)
+        with self._order_lock(order_id):
+            sessions = self._listed_sessions(order_id, checkout)
+            # A finished session may still list a process, which `stop` ends (research.md R3).
+            if not all(s.get("state") in _STOPPED_STATES for s in sessions):
+                raise RunnerError()
+            for session in sessions:
+                self._stop_and_remove(session["id"])
+            if self._listed_sessions(order_id, checkout):
+                raise RunnerError()  # a listed session keeps its checkout
+            self._remove_checkout(args.repo, checkout)
 
-        Run directly because ``_git_out`` would alter bytes that are not UTF-8.
+    def _remove_checkout(self, repo: str, checkout: Path) -> None:
+        """Remove this one worktree: no ``prune``, which would reach the user's other entries."""
+        with self._repo_lock(repo):
+            # Again, because the session could still write while it was being stopped.
+            _require_no_symlink(checkout)
+            if not os.path.lexists(checkout) and not self._is_worktree(repo, checkout):
+                return
+            hooks_off = _hooks_off(self._config_names("-C", repo))
+            self._git_out(
+                *hooks_off, "-C", repo, "worktree", "remove", "--force", str(checkout)
+            )
+
+    def _is_worktree(self, repo: str, checkout: Path) -> bool:
+        listing = self._git_whole("-C", repo, "worktree", "list", "--porcelain", "-z")
+        wanted = b"worktree " + os.fsencode(os.path.realpath(checkout))
+        return wanted in listing.split(b"\0")
+
+    def _config_names(self, *located: str) -> bytes:
+        """Names (no values) of all the configuration git reads at ``located``; read-only."""
+        return self._git_whole(*located, "config", "--list", "--name-only", "-z")
+
+    def _git_whole(self, *argv: str) -> bytes:
+        """All of git's output as bytes, or a RunnerError when it exceeds the bound.
+
+        Run directly because ``_git_out`` would cut it and alter bytes that are not UTF-8.
         """
         out = run_bounded(
             [
@@ -428,17 +476,13 @@ class ClaudeLocalControl:
                 "core.hooksPath=/dev/null",
                 "-c",
                 "core.fsmonitor=false",
-                *located,
-                "config",
-                "--list",
-                "--name-only",
-                "-z",
+                *argv,
             ],
             timeout=self._timeouts.git,
             env=self._env,
-            max_bytes=_CONFIG_NAMES_MAX_BYTES + 1,
+            max_bytes=_GIT_LISTING_MAX_BYTES + 1,
         )
-        if len(out) > _CONFIG_NAMES_MAX_BYTES:
+        if len(out) > _GIT_LISTING_MAX_BYTES:
             raise RunnerError()
         return out
 

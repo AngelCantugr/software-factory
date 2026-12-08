@@ -347,7 +347,8 @@ with open({envs!r}, "a") as handle:
 i = 0
 while argv[i].startswith("-"):
     i += 2 if argv[i] in ("-c", "-C") else 1
-fault = {faults!r}.get("git:" + argv[i])
+name = " ".join(argv[i : i + 2]) if argv[i] == "worktree" else argv[i]
+fault = {faults!r}.get("git:" + name)
 print({canary!r}, file=sys.stderr, flush=True)
 if fault:
     print({canary!r}, flush=True)
@@ -364,6 +365,9 @@ _OPERATIONS = {
     "collect": lambda runner, handle, description: runner.collect(
         ORDER_ID, handle, description
     ),
+    "release": lambda runner, handle, description: runner.release(
+        ORDER_ID, handle, description
+    ),
 }
 
 # The commands each operation runs on a launched order (`lsof` on macOS only; Linux reads /proc).
@@ -374,6 +378,15 @@ _COMMANDS = {
     "collect": {
         f"git {name}"
         for name in ("rev-parse", "config", "symbolic-ref", "status", "add", "commit")
+    },
+    # `worktree list` runs only when the checkout is already gone, as on a second release.
+    "release": {
+        "agents",
+        "stop",
+        "rm",
+        "git config",
+        "git worktree remove",
+        "git worktree list",
     },
 }
 
@@ -459,6 +472,47 @@ _OBSERVED_OUTPUTS = [
     ("collect", "nested-git", {"work": "nested-git"}, {}, RunnerError),
     ("collect", "unreadable-directory", {"work": "unreadable"}, {}, RunnerError),
     ("collect", "malformed-handle", {}, {}, RunnerError),
+    ("release", "listing-non-zero-exit", {"agents": "canary"}, {}, RunnerError),
+    ("release", "listing-hang", {"agents": "hang"}, {}, RunnerError),
+    ("release", "invalid-listing", {"agents": "badjson"}, {}, RunnerError),
+    ("release", "malformed-id", {}, {"id": CANARY}, RunnerError),
+    ("release", "missing-executable", {}, {}, RunnerError),
+    ("release", "session-not-over", {}, {"state": CANARY}, RunnerError),
+    ("release", "relisting-non-zero-exit", {"relisting": "canary"}, {}, RunnerError),
+    ("release", "relisting-hang", {"relisting": "hang"}, {}, RunnerError),
+    ("release", "invalid-relisting", {"relisting": "badjson"}, {}, RunnerError),
+    # `rm` removes the session whatever `stop` did; without `rm` it stays listed.
+    ("release", "stop-fails", {"stop": "canary"}, {}, None),
+    ("release", "stop-hang", {"stop": "hang"}, {}, None),
+    ("release", "rm-fails", {"rm": "canary"}, {}, RunnerError),
+    ("release", "rm-hang", {"rm": "hang"}, {}, RunnerError),
+    ("release", "extra-field", {}, {"note": CANARY}, None),
+    *[
+        (
+            "release",
+            f"git-{name.replace(' ', '-')}-{fault}",
+            {f"git:{name}": fault, **work},
+            {},
+            RunnerError,
+        )
+        for name, work in (
+            ("config", {}),
+            ("worktree remove", {}),
+            ("worktree list", {"work": "absent"}),
+        )
+        for fault in ("exit", "hang")
+    ],
+    # The canary as the list of configuration names, then as the list of worktrees.
+    ("release", "git-config-lie", {"git:config": "lie"}, {}, None),
+    (
+        "release",
+        "git-worktree-list-lie",
+        {"git:worktree list": "lie", "work": "absent"},
+        {},
+        None,
+    ),
+    ("release", "missing-git", {}, {}, RunnerError),
+    ("release", "malformed-handle", {}, {}, RunnerError),
 ]
 
 
@@ -499,7 +553,7 @@ def _git_subcommand(argv):
     i = 0
     while argv[i].startswith("-"):
         i += 2 if argv[i] in ("-c", "-C") else 1
-    return argv[i]
+    return " ".join(argv[i : i + 2]) if argv[i] == "worktree" else argv[i]
 
 
 def _leave_work(base):
@@ -586,8 +640,10 @@ def test_observation_failures_never_carry_runner_text(
         ),
     )
     unreadable = None
-    if operation == "collect":
+    if operation in ("collect", "release"):
         checkout = _leave_work(tmp_path)
+        if faults.get("work") == "absent":
+            checkout.rename(tmp_path / "moved-away")
         if expected is _COLLECTED:
             expected = Outputs(f"factory/{ORDER_ID}", str(checkout))
         if faults.get("work") == "nested-git":
@@ -632,13 +688,15 @@ def test_observation_failures_never_carry_runner_text(
     )
     if case == "malformed-handle":
         assert ran == [] and git_ran == [], "a malformed handle must run nothing"
-    elif operation == "collect":
-        for name in faults:
-            if name.startswith("git:") and expected is RunnerError:
+    else:
+        if operation != "collect" and case != "missing-executable":
+            assert "agents" in ran and set(faults) & {"stop", "rm"} <= set(ran), ran
+        for name in (k.removeprefix("git:") for k in faults if k.startswith("git:")):
+            if expected is RunnerError:
                 # The faulty command is the one that ended the operation: no git runs after it.
-                assert git_ran[-1] == name.removeprefix("git:"), git_ran
-    elif case != "missing-executable":
-        assert "agents" in ran and set(faults) - {"relisting", "scan"} <= set(ran), ran
+                assert git_ran[-1] == name, git_ran
+            else:
+                assert name in git_ran, git_ran
     if "relisting" in faults:
         assert ran.count("agents") == 2, ran
     if survivor is not None:
@@ -680,7 +738,7 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         {**allowed, **extra},
         git=_observed_git(tmp_path, {}),
     )
-    if operation == "collect":
+    if operation in ("collect", "release"):
         _leave_work(tmp_path)
     envs = tmp_path / "envs.jsonl"
     envs.unlink()
@@ -694,6 +752,8 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
     monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
 
     _OPERATIONS[operation](runner, handle, description)
+    if operation == "release":
+        _OPERATIONS[operation](runner, handle, description)
 
     assert guard.refused == [], "no process outside the test's own may be signalled"
     ran = {
@@ -778,3 +838,136 @@ def test_collect_runs_no_configured_hook(tmp_path, hook_name):
     # Control: the same configuration does run its hook under plain git.
     git_out(checkout, "commit", "-q", "--allow-empty", "-m", "control")
     assert marker.exists(), "the hook is not set up to run, so the check above is empty"
+
+
+def _release_order(base, git_faults=None):
+    """A launched order with work left in its checkout; return what a release needs."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(base), "USER": "tester"}
+    handle, description = _launched_order(base, env)
+    runner = make_runner(
+        base, base / "bin" / "claude", env, git=_observed_git(base, git_faults or {})
+    )
+    return env, runner, handle, description, _leave_work(base)
+
+
+def _git_calls(base):
+    log = base / "git.log"
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def test_release_removes_the_worktree_with_configured_hooks_disabled(tmp_path):
+    """005 FR-006: `git worktree remove` gets every configuration-defined hook switched off.
+
+    git 2.56 fires no hook on `worktree remove --force`, so no marker can show the difference there;
+    the marker covers a git that does, and the arguments are what pins the behaviour today.
+    """
+    _env, runner, handle, description, checkout = _release_order(tmp_path)
+    marker = tmp_path / "hook-ran"
+    script = tmp_path / "bin" / "hook"
+    script.write_text(f'#!/bin/sh\necho ran >> "{marker}"\n')
+    script.chmod(0o755)
+    # Written after the launch, whose own `git worktree add` is not under test.
+    with (tmp_path / "source-repo" / ".git" / "config").open("a") as config:
+        config.write(
+            f'[hook "x"]\n\tcommand = "{script}"\n'
+            "\tevent = post-checkout\n\tevent = post-index-change\n"
+            "\tevent = reference-transaction\n"
+        )
+
+    runner.release(ORDER_ID, handle, description)
+
+    assert not checkout.exists(), "release must remove the checkout"
+    assert not marker.exists(), "release must run no hook defined in configuration"
+    removals = [
+        argv
+        for argv in _git_calls(tmp_path)
+        if _git_subcommand(argv) == "worktree remove"
+    ]
+    assert len(removals) == 1, removals
+    before_command = removals[0][: removals[0].index("worktree")]
+    assert ("-c", "hook.x.enabled=false") in zip(before_command, before_command[1:]), (
+        f"`git worktree remove` must disable the configured hook: {removals[0]}"
+    )
+
+
+# `claude` stand-in for a session that, while it is being removed, moves its checkout aside and leaves
+# a symlink to `target` (holding a copy of the checkout's `.git` file) in its place.
+_SWAPPING_CLAUDE = """#!{python}
+import os, shutil, sys
+if sys.argv[1] == "rm":
+    shutil.copy({checkout!r} + "/.git", {target!r} + "/.git")
+    os.rename({checkout!r}, {aside!r})
+    os.symlink({target!r}, {checkout!r})
+os.environ["STUB_MODE"] = "ok"
+os.environ["STUB_LOG"] = {log!r}
+os.execv({python!r}, [{python!r}, {stub!r}] + sys.argv[1:])
+"""
+
+
+def test_release_refuses_a_checkout_swapped_for_a_symlink_while_stopping(tmp_path):
+    """005 FR-007: the checkout is checked again just before removal, so no link is followed."""
+    _env, runner, handle, description, checkout = _release_order(tmp_path)
+    target = tmp_path / "not-the-factorys"
+    target.mkdir()
+    (target / "keep.txt").write_text("mine\n")
+    claude = tmp_path / "bin" / "claude"
+    claude.write_text(
+        _SWAPPING_CLAUDE.format(
+            python=sys.executable,
+            checkout=str(checkout),
+            target=str(target),
+            aside=str(tmp_path / "moved-away"),
+            log=str(tmp_path / "stub.log"),
+            stub=str(STUB),
+        )
+    )
+
+    try:
+        result, exc = runner.release(ORDER_ID, handle, description), None
+    except RunnerError as raised:
+        result, exc = None, raised
+
+    assert checkout.is_symlink(), "the stand-in must have swapped the checkout"
+    assert exc is not None, f"release must refuse the symlink, returned {result!r}"
+    assert exc.args == () and _chain(exc) == [exc]
+    assert sorted(p.name for p in target.iterdir()) == [".git", "keep.txt"], (
+        "the symlink's target must be left alone"
+    )
+    assert (target / "keep.txt").read_text() == "mine\n"
+    assert "worktree remove" not in map(_git_subcommand, _git_calls(tmp_path))
+
+
+@pytest.mark.parametrize("lock", ["order", "repository"])
+def test_release_waits_for_the_order_and_repository_locks(tmp_path, lock):
+    """005 FR-016: release removes nothing while another holder has either lock, then gives up."""
+    from software_factory.runners.claude_local import ClaudeLocalRunner, Timeouts
+
+    env, holder, handle, description, checkout = _release_order(tmp_path)
+    runner = ClaudeLocalRunner(
+        root=tmp_path / "runner-root",
+        claude=str(tmp_path / "bin" / "claude"),
+        git=str(tmp_path / "bin" / "git"),
+        env=env,
+        timeouts=Timeouts(lock=0.2),
+    )
+    held = (
+        holder._order_lock(ORDER_ID)
+        if lock == "order"
+        else holder._repo_lock(description["args"]["repo"])
+    )
+
+    with held:
+        try:
+            result, exc = runner.release(ORDER_ID, handle, description), None
+        except RunnerError as raised:
+            result, exc = None, raised
+
+    assert exc is not None, f"release must give up on the {lock} lock, got {result!r}"
+    assert exc.args == () and _chain(exc) == [exc]
+    assert (checkout / CANARY).exists(), "the checkout must be left in place"
+    assert "worktree remove" not in map(_git_subcommand, _git_calls(tmp_path))
+    # Control: with the lock free the same release goes through.
+    runner.release(ORDER_ID, handle, description)
+    assert not checkout.exists()
