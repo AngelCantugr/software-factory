@@ -778,6 +778,38 @@
       "depends_on_packages": [
         "."
       ]
+    },
+    "T098": {
+      "expected_files": [
+        "tests/integration/test_observation_release.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T099": {
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T100": {
+      "expected_files": [
+        "tests/integration/test_observation_release.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T101": {
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
     }
   }
 }

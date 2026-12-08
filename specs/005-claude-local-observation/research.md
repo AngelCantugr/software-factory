@@ -31,15 +31,25 @@ for one of the six situations changes the row. If an externally killed or post-r
 
 ## R2: Confirming a kill
 
-**Decision**: `cancel` runs `claude stop <id>` for every matching session, ignores the exit status,
-then lists again. It succeeds only when every matching entry is gone, or is in a stopped state (R1)
-with no `pid` and no `status` key. Anything else raises. `pid` and `status` are present only while the
-process is alive (docs).
+**Decision** (spec FR-004): `cancel` runs `claude stop <id>` then `claude rm <id>` for every matching
+session, ignores both exit statuses, then kills the processes still working in the checkout, then lists
+and scans again. It succeeds only when every matching entry is gone, or is in a stopped state (R1) with
+no `pid` and no `status` key, and the second scan finds no process. Anything else raises.
 
-**S7 rules**: if a stopped session keeps a `pid` or `status`, the check becomes the state alone and
-`s7-findings.md` records that the process was confirmed dead by `ps`. If `stop` leaves processes that
-the session started still running, the spec is amended before PR 2 (candidate: signal the session
-`pid`'s process group before `stop`).
+**The scan**: processes of the current user whose working directory resolves to `<root>/<order_id>/work`
+or a path inside it. Linux reads `/proc/<pid>/cwd`; macOS runs `/usr/sbin/lsof -w -a -u <user> -d cwd
+-F pn`. The factory's own process and its ancestors are never signalled. Each match gets `SIGKILL`; a
+process that is already gone is not an error. A symlink at the root, the order directory or the checkout
+means nothing is signalled and `cancel` raises, so a planted link cannot point the kill elsewhere. A
+scan that cannot run or parse raises. Whether a process whose checkout was deleted under it still shows
+that path is `[unverified]`.
+
+**Rationale** (`s7-findings.md`): `stop` ends only the foreground command, a background command ends at
+`rm`, and a detached process survives both. Every detached process seen still had its working directory
+in the checkout, though nothing forces that.
+
+**Alternatives considered**: signalling the session's process group (each tool command has its own
+group); the session's process tree (a detached process has left it).
 
 ## R3: Removing a session and its checkout
 

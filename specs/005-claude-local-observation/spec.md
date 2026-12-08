@@ -247,9 +247,14 @@ cheaply.
   field or a file timestamp; anything that does not parse is none. `finished` and `failed` MUST come only from state values the spike
   verified; an absent session, two matching sessions or any other value is `unknown`. A listing that
   cannot be read or parsed MUST raise, which is distinct from `unknown`. `poll` changes nothing.
-- **FR-004**: `cancel` MUST kill every session of the order and return normally only when the listing
-  shows none of them running; no matching session is success. Calling it again MUST succeed with the
-  same end state. If it cannot confirm the stop it MUST raise.
+- **FR-004**: `cancel` MUST run `claude stop` and then `claude rm` for every session of the order, then (amended: A-001)
+  kill every process of Angel's user whose working directory is the order's checkout or inside it,
+  except the factory's own process and its ancestors. It returns normally only when the listing shows
+  none of the sessions running and a new scan finds no such process; no matching session and no such
+  process is success. Calling it again MUST succeed with the same end state. If it cannot confirm both,
+  including when processes cannot be scanned or the checkout path holds a symlink (it then signals no
+  process), it MUST raise. A process that has moved its working directory outside the checkout is out
+  of scope and may keep running.
 - **FR-005**: `collect` MUST commit anything uncommitted in the checkout (tracked changes and
   untracked files that are not ignored) to `factory/<order-id>`, then return that branch name and the
   checkout directory, or "checkout absent" without running git. With nothing uncommitted it makes no
@@ -348,9 +353,11 @@ cheaply.
   is exactly 1 status transition and 1 `released` event, and 0 stops of any other session.
 - **SC-003**: With a canary in every failing output (listing, stop, remove, git, hang, invalid
   listing), 0 occurrences across the store, its export, return values and exception chains.
-- **SC-004**: After every completed teardown there are 0 sessions listed for the order, 0 checkout
+- **SC-004**: After every completed teardown there are 0 sessions listed for the order, 0 checkout (amended: A-002)
   directories and worktree entries, the branch tip is the same commit as before teardown (including a
-  tip past the base), and the source repository's status and HEAD are unchanged.
+  tip past the base), and the source repository's status and HEAD are unchanged. After every `cancel`
+  that returns normally there are 0 processes of Angel's user working inside the checkout, other than
+  the factory's own and its ancestors.
 - **SC-005**: One real-CLI acceptance run passes all three orders with 0 sessions and 0 checkouts left,
   and records its token usage.
 - **SC-006**: The default suite passes with 0 skipped and 0 expected-to-fail tests and grows by less

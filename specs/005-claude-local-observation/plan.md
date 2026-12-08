@@ -172,7 +172,9 @@ still passing); SC-007 `test_observation_commit.py`.
 | S7 contradicts the documented states | rules in research; the state table is data in one place |
 | A running order cannot be torn down because the sealed request no longer verifies | `HASH_MISMATCH`; Angel cancels, then removes by hand (quickstart) |
 | A timeout fires just as the session finishes | accepted at or after the limit; commits on the branch survive, uncommitted changes do not |
-| A `stop` leaves child processes alive | S7 checks; amend before PR 2 |
+| A `stop` leaves child processes alive | `cancel` also runs `rm` and kills processes working in the checkout (FR-004, R2) |
+| A process leaves the checkout before `cancel` | out of scope (FR-004); a finished run's teardown does not scan at all |
+| Angel's own shell or editor is open inside a cancelled checkout | it is killed too; the checkout is removed right after |
 
 ## Complexity Tracking
 

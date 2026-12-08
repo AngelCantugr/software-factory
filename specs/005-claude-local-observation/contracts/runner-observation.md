@@ -7,7 +7,7 @@ described below.
 | Operation | Returns | Raises when | Core's reading of a raise |
 |---|---|---|---|
 | `poll(order_id, handle)` | `Poll` | listing fails, times out or does not parse | `unreadable`; nothing changes |
-| `cancel(order_id, handle)` | `None` | the stop is not confirmed | `stop_unconfirmed` |
+| `cancel(order_id, handle)` | `None` | the stop or the process kill is not confirmed | `stop_unconfirmed` |
 | `collect(order_id, handle, launch_description)` | `Outputs` | unsafe path, wrong branch, nested `.git` or a git failure | nothing recorded; the outputs operation fails `OUTPUTS_UNAVAILABLE` |
 | `release(order_id, handle, launch_description)` | `None` | a session is running, or removal is incomplete | `teardown_incomplete` |
 
@@ -19,7 +19,7 @@ valid sealed launch description (`parse_launch_args`).
 
 **A session of the order** is a listing entry with `name == factory/<order_id>` and
 `realpath(cwd) == realpath(<root>/<order_id>/work)`, with an 8-hex `id`. Nothing else is ever stopped
-or removed.
+or removed. `cancel` also kills processes working in the order's checkout (research R2).
 
 **Commands** (list form, no shell, environment `PATH`, `HOME`, `USER`):
 
@@ -27,9 +27,11 @@ or removed.
 |---|---|
 | `claude agents --json --all --cwd <checkout>` | 60 s (as 004), at most 1 MiB read |
 | `claude stop <id>`, `claude rm <id>` | 30 s; exit status ignored, the next listing decides |
+| `/usr/sbin/lsof -w -a -u <user> -d cwd -F pn` (macOS; Linux reads `/proc`) | 30 s, at most 1 MiB read |
 | `git -C <repo> -c core.hooksPath=/dev/null -c core.fsmonitor=false worktree remove --force <checkout>` | 20 s |
 
 - `poll`: states per research R1. Changes nothing.
+- `cancel`: `stop`, `rm`, scan, `SIGKILL`, then list and scan again (research R2).
 - `cancel` and `release`: hold the order's lock (the one `launch` holds), so they never interleave
   with a launch of the same order.
 - `release`: refuses a symlink at the root, the order directory or the checkout. Skips the git step

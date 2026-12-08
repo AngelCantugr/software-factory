@@ -35,7 +35,8 @@ claude agents --json --all
 ```
 
 Stop and remove the order's session by its short id (`claude stop <id>`, `claude rm <id>`), then
-retry the teardown, with the store root and order id filled in:
+kill anything still working in the order's checkout (`lsof -a -d cwd -F pn` lists each process with
+its directory), then retry the teardown, with the store root and order id filled in:
 
 ```bash
 uv run python -c "import sys; from software_factory.core import OrderCore; from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner as R; print(OrderCore(sys.argv[1], {RUNNER_ID: R()}).teardown_order('operator', sys.argv[2]))" STORE_ROOT ORDER_ID
