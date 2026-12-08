@@ -148,10 +148,10 @@
 
 ### Cancel
 
-- [ ] T072 [RED] Write failing test: cancelling a `running` order commits `cancelled` before the runner is called, then calls `cancel` and `release` once each and records one `released`, also when the run is already recorded finished (its checkout is discarded); cancelling a `sealed` order calls no runner — `tests/integration/test_cancel_teardown.py::test_cancel_running_stops_and_releases` (FR-012; Edge Cases)
-- [ ] T073 [GREEN] Have `cancel_order` run the teardown helper after the transition for a `running` order — `src/software_factory/core.py`, `src/software_factory/run_control.py`; also update `tests/unit/test_order_book.py::test_cancel_sealed_and_running` (its runner needs `cancel` and `release`) and the expected events in `tests/journeys/test_book.py` (FR-012) (pairs: T072)
-- [ ] T074 [RED] Write failing test (parametrized): a raising `cancel` records `stop_unconfirmed` and raises `STOP_UNCONFIRMED`; a raising `release`, or a tampered request, records `teardown_incomplete` and raises `TEARDOWN_INCOMPLETE`; the order stays `cancelled`, the error has no chain, and the next observation finishes the teardown — `tests/integration/test_cancel_teardown.py::test_cancel_reports_a_teardown_that_did_not_finish` (FR-012, FR-015)
-- [ ] T075 [GREEN] Raise the matching code from `cancel_order`, built outside any `except` — `src/software_factory/run_control.py` (FR-012) (pairs: T074)
+- [x] T072 [RED] Write failing test: cancelling a `running` order commits `cancelled` before the runner is called, then calls `cancel` and `release` once each and records one `released`, also when the run is already recorded finished (its checkout is discarded); cancelling a `sealed` order calls no runner — `tests/integration/test_cancel_teardown.py::test_cancel_running_stops_and_releases` (FR-012; Edge Cases)
+- [x] T073 [GREEN] Have `cancel_order` run the teardown helper after the transition for a `running` order — `src/software_factory/core.py`, `src/software_factory/run_control.py`; also update `tests/unit/test_order_book.py::test_cancel_sealed_and_running` (its runner needs `cancel` and `release`) and the expected events in `tests/journeys/test_book.py` (FR-012) (pairs: T072)
+- [x] T074 [RED] Write failing test (parametrized): a raising `cancel` records `stop_unconfirmed` and raises `STOP_UNCONFIRMED`; a raising `release`, or a tampered request, records `teardown_incomplete` and raises `TEARDOWN_INCOMPLETE`; the order stays `cancelled`, the error has no chain, and the next observation finishes the teardown — `tests/integration/test_cancel_teardown.py::test_cancel_reports_a_teardown_that_did_not_finish` (FR-012, FR-015)
+- [x] T075 [GREEN] Raise the matching code from `cancel_order`, built outside any `except` — `src/software_factory/run_control.py` (FR-012) (pairs: T074)
 
 ### Teardown
 

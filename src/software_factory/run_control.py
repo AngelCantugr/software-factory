@@ -56,7 +56,7 @@ class RunControl:
         if status != "running":
             if self._owes_teardown(order):
                 runner = self._runner_for(self._store.read_request(order_id))
-                status = self._teardown(runner, order)
+                status, _ = self._teardown(runner, order)
             return _observation(status)
         if "run_finished" in self._event_types(order_id):
             return _observation(status, "finished")
@@ -77,7 +77,7 @@ class RunControl:
         order = self._store.read_order(order_id)
         status = order["status"]
         if self._owes_teardown(order):
-            status = self._teardown(runner, order)
+            status, _ = self._teardown(runner, order)
         return _observation(status, run, last_activity)
 
     def get_outputs(self, actor, order_id):
@@ -100,6 +100,15 @@ class RunControl:
             pass
         # Raised outside the `except` block: inside it the runner's exception would be chained.
         raise FactoryError(ReasonCode.OUTPUTS_UNAVAILABLE)
+
+    def _teardown_cancelled(self, order_id):
+        """Stop and release a run just cancelled, raising how far it fell short (005 FR-012)."""
+        order = self._store.read_order(order_id)
+        runner = self._runner_for(self._store.read_request(order_id))
+        _, failure = self._teardown(runner, order)
+        if failure is not None:
+            # Raised here, outside every `except` block, so no runner exception is chained to it.
+            raise FactoryError(failure)
 
     def _runner_for(self, request):
         runner_id = request.get("runner_id")
@@ -147,13 +156,15 @@ class RunControl:
         )
 
     def _teardown(self, runner, order):
-        """Stop the run, release what it holds, record the outcome and return the order's status.
+        """Stop the run, release what it holds and record the outcome.
 
-        A runner failure is recorded rather than raised, so a later observation retries.
+        Returns the order's status and the reason code of a teardown that did not finish, else
+        ``None``. A runner failure is recorded rather than raised, so a later observation retries.
         """
         order_id = order["order_id"]
         type_, reason = self._stop_and_release(runner, order_id, order["response"]["handle"])
-        return self._retrying(lambda: self._commit_teardown(order_id, type_, reason))
+        status = self._retrying(lambda: self._commit_teardown(order_id, type_, reason))
+        return status, reason
 
     def _stop_and_release(self, runner, order_id, handle):
         """Return the event type and reason that say how far the teardown got."""

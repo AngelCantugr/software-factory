@@ -371,10 +371,17 @@ class OrderCore(RunControl):
         return self._commit_resolution(order_id, order, "running", handle)
 
     def cancel_order(self, actor, order_id):
-        """Cancel a sealed or running order; any other state is refused with no event (FR-017)."""
+        """Cancel a sealed or running order; any other state is refused with no event (FR-017).
+
+        A running order's session is then stopped and released, after ``cancelled`` is committed;
+        a teardown that does not finish raises, and the order stays ``cancelled`` (005 FR-012).
+        """
         check_actor("cancel_order", actor)
         self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
-        return self._retrying(lambda: self._cancel_order(actor, order_id))
+        previous, status = self._retrying(lambda: self._cancel_order(actor, order_id))
+        if previous == "running":
+            self._teardown_cancelled(order_id)
+        return status
 
     def _cancel_order(self, actor, order_id):
         order = self._store.read_order(order_id)
@@ -383,7 +390,7 @@ class OrderCore(RunControl):
         event = _event("cancelled", actor, order["status"], status, now)
         record = {**order, "status": status, "updated_at": now}
         self._store.commit(order_id, record, event, order["version"])
-        return status
+        return order["status"], status
 
     def get_order(self, actor, order_id):
         """The fixed-field summary of one order; read-only, reads only (FR-015, FR-013)."""
