@@ -84,8 +84,9 @@
 - [x] T037 [RED] Write failing test (parametrized): a symlink at the root, the order directory or the checkout raises a bare `RunnerError` with 0 `stop`, `rm` and git commands, and nothing outside the order's directory is removed — `tests/integration/test_observation_release.py::test_release_refuses_symlinks` (FR-006, FR-007)
 - [x] T038 [GREEN] Check each path component with `lstat` before any command in `release` — `src/software_factory/runners/claude_local_control.py` (FR-007) (pairs: T037)
 
-- [ ] T039 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-017, SC-004, SC-007)
+- [x] T039 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-017, SC-004, SC-007)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=3dc07c936bb6c229636fde0608db53835987259b log-sha256=7971128554d306b415bfcef598b3f0d4f4673be48bea9cfcb2297d133294ff9e at=2026-12-08T06:32:51Z
 
 ---
 
