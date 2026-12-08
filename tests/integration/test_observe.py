@@ -1,5 +1,6 @@
 """Observing a run (005 FR-009 to FR-011, FR-013, FR-015): refusals, the FR-009 table of poll
-against time limit, owed teardown, and what happens when another call commits first.
+against time limit, owed teardown, what happens when another call commits first, and handing over
+the outputs of a finished run.
 
 Expected values are written out from spec.md (FR-009, FR-010, FR-011, FR-013, FR-015, Edge Cases),
 the data-model and the core-operations contract, which fixes the check order (actor, existence,
@@ -8,6 +9,7 @@ status) and the returned shape.
 
 import io
 import json
+import traceback
 from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from types import SimpleNamespace
@@ -859,3 +861,127 @@ def test_recording_released_rechecks_the_order(core, store, runner, fixed_clock,
 
     assert added == events, f"{why}: released exactly once and no second transition, expected {events}, added {added}"
     assert calls == ["poll", "cancel", "release"], f"{why}: no runner call is repeated, got {calls}"
+
+
+def _finished_order(core, store, runner, clock):
+    """A running order whose run one observation has recorded finished."""
+    order_id = _running_order(core, runner, clock)
+    runner.poll_returns(Poll("finished", None))
+    runner.collect_returns(Outputs(f"factory/{order_id}", f"/factory-root/{order_id}/work"))
+    core.observe_order("core", order_id)
+    assert "run_finished" in [e["type"] for e in store.read_events(order_id)], "setup: the finish is recorded"
+    return order_id
+
+
+def _stored(store, order_id):
+    return store.read_order(order_id), store.read_events(order_id)
+
+
+def _get_outputs(core):
+    get_outputs = getattr(core, "get_outputs", None)
+    assert callable(get_outputs), (
+        "OrderCore.get_outputs(actor, order_id) must exist and hand over a finished run's outputs (FR-011)"
+    )
+    return get_outputs
+
+
+@pytest.mark.parametrize("checkout", ["present", "absent", "absent-after-released"])
+@pytest.mark.parametrize("actor", ["core", "operator"])
+def test_outputs_of_a_finished_run(core, store, runner, fixed_clock, actor, checkout):
+    order_id = _finished_order(core, store, runner, fixed_clock)
+    if checkout == "absent-after-released":
+        _seed(store, order_id, "released")
+    # Unlike what the recording observation collected, so only a fresh `collect` can supply them.
+    branch = f"factory/{order_id}-at-outputs"
+    directory = f"/factory-root/{order_id}/at-outputs" if checkout == "present" else None
+    runner.collect_returns(Outputs(branch, directory))
+    stored_before = _stored(store, order_id)
+    calls_before = len(_calls(runner))
+    get_outputs = _get_outputs(core)
+
+    returned = get_outputs(actor, order_id)
+
+    assert returned == {"branch": branch, "checkout": directory}, (
+        f"get_outputs by {actor} must return the branch and checkout `collect` gave, "
+        f"checkout None when absent ({checkout}), got {returned!r} (FR-011)"
+    )
+    calls = _calls(runner)[calls_before:]
+    assert calls == ["collect"], f"get_outputs only collects: no poll, stop or release, got {calls} (FR-011)"
+    assert runner.arguments[-1] == ("collect", order_id, HANDLE, SEALED_LAUNCH), (
+        "collect gets the stored handle and the sealed launch description (FR-011)"
+    )
+    assert _stored(store, order_id) == stored_before, "get_outputs writes nothing to the store (FR-011)"
+
+
+def _draft_order(core, store, runner, clock):
+    return core.create_order("operator", dict(FIELDS))
+
+
+def _unfinished_order(core, store, runner, clock):
+    return _running_order(core, runner, clock)
+
+
+def _cancelled_after_finish(core, store, runner, clock):
+    order_id = _finished_order(core, store, runner, clock)
+    _seed_cancelled(store, order_id)
+    return order_id
+
+
+@pytest.mark.parametrize(
+    ("build", "actor", "target", "expected"),
+    [
+        # A finished order is the one a missing actor check would go on to hand over.
+        pytest.param(_finished_order, "model", None, ReasonCode.INVALID_ACTOR, id="model"),
+        # The actor is checked before existence.
+        pytest.param(_finished_order, "model", UNKNOWN_ID, ReasonCode.INVALID_ACTOR, id="model-unknown-id"),
+        pytest.param(_finished_order, "core", UNKNOWN_ID, ReasonCode.ORDER_NOT_FOUND, id="unknown-id"),
+        pytest.param(_draft_order, "operator", None, ReasonCode.INVALID_TRANSITION, id="draft"),
+        pytest.param(_unfinished_order, "core", None, ReasonCode.INVALID_TRANSITION, id="running-unfinished"),
+        pytest.param(_run_failed, "operator", None, ReasonCode.INVALID_TRANSITION, id="failed"),
+        # The recorded finish alone is not enough: the order must still be running.
+        pytest.param(
+            _cancelled_after_finish, "core", None, ReasonCode.INVALID_TRANSITION, id="cancelled-after-finish"
+        ),
+        pytest.param(_finished_order, "operator", None, ReasonCode.HASH_MISMATCH, id="tampered-request"),
+        pytest.param(_finished_order, "core", None, ReasonCode.OUTPUTS_UNAVAILABLE, id="collect-raises"),
+    ],
+)
+def test_outputs_refusals(core, store, store_root, runner, fixed_clock, build, actor, target, expected):
+    order_id = build(core, store, runner, fixed_clock)
+    if expected is ReasonCode.HASH_MISMATCH:
+
+        def change(request):
+            request["launch_description"]["model"] = "model-y"
+            return request
+
+        raw_db.edit_sealed_request(store_root, order_id, change)
+    collect_raises = expected is ReasonCode.OUTPUTS_UNAVAILABLE
+    if collect_raises:
+        runner.raise_on_collect(RuntimeError(CANARY))
+    stored_before = _stored(store, order_id)
+    calls_before = len(_calls(runner))
+    get_outputs = _get_outputs(core)
+    case = f"get_outputs by {actor} ({expected} case)"
+
+    try:
+        returned = get_outputs(actor, target or order_id)
+    except Exception as error:  # noqa: BLE001 - which exception escapes is what is under test
+        refusal = error
+    else:
+        pytest.fail(f"{case} must be refused {expected}, returned {returned!r} (FR-011)")
+
+    assert isinstance(refusal, FactoryError) and refusal.code is expected, (
+        f"{case} must raise FactoryError {expected}, got {type(refusal).__name__} "
+        f"{getattr(refusal, 'code', '')} (FR-011)"
+    )
+    assert refusal.__cause__ is None and refusal.__context__ is None, (
+        f"{case}: no exception may be chained to the refusal (FR-011, SC-003)"
+    )
+    shown = "".join(traceback.format_exception(refusal)) + repr(refusal.args) + repr(vars(refusal))
+    assert CANARY not in shown, f"{case}: no `collect` exception text in the error (SC-003)"
+    calls = _calls(runner)[calls_before:]
+    assert calls == (["collect"] if collect_raises else []), (
+        f"{case}: only a call that passes every check reaches the runner, got {calls} (FR-011)"
+    )
+    assert _stored(store, order_id) == stored_before, f"{case}: nothing is written to the store (FR-011)"
+    assert CANARY not in _persisted_text(store_root, store), f"{case}: no `collect` text in the store (SC-003)"
