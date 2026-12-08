@@ -1,7 +1,8 @@
-"""Cancelling an order (005 FR-012, FR-015): a running order's session is stopped and released
-after `cancelled` is committed, and a teardown that does not finish is recorded and reported.
+"""Cancelling and tearing down an order (005 FR-012, FR-014, FR-015): a running order's session is
+stopped and released after `cancelled` is committed, a finished or ended run is torn down on request,
+and a teardown that does not finish is recorded and reported.
 
-Expected values are written out from spec.md (FR-012, FR-015, SC-003, Edge Cases), the data-model
+Expected values are written out from spec.md (FR-012 to FR-015, SC-003, Edge Cases), the data-model
 and the core-operations contract.
 """
 
@@ -17,6 +18,7 @@ from software_factory.runner import Outputs, Poll
 from software_factory.sqlite_store import SqliteStore
 from tests.fakes.runner import FakeRunner
 from tests.support import raw_db
+from tests.support.seed import seed_commit
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -38,6 +40,7 @@ FIELDS = {
 }
 HANDLE = "run-handle-1"
 CANARY = "CANARY-8c41f6d2-never-leak"
+UNKNOWN_ID = "ord_" + "f" * 16
 _DISPATCHED = ["created", "sealed", "dispatched", "launched"]
 
 
@@ -239,4 +242,312 @@ def test_cancel_reports_a_teardown_that_did_not_finish(
     stored = b"".join(path.read_bytes() for path in sorted(store_root.rglob("*")) if path.is_file())
     assert CANARY.encode() not in stored and CANARY not in export.getvalue(), (
         "no runner exception text in the store or export (SC-003)"
+    )
+
+
+def _teardown_order(core):
+    teardown = getattr(core, "teardown_order", None)
+    assert callable(teardown), (
+        "OrderCore.teardown_order(actor, order_id) must exist and release a finished or ended run "
+        "(FR-014)"
+    )
+    return teardown
+
+
+def _refused_teardown(core, actor, order_id, code, why):
+    teardown = _teardown_order(core)
+    try:
+        result = teardown(actor, order_id)
+    except FactoryError as error:
+        assert str(error.code) == code, f"{why}: must raise {code}, raised {error.code}"
+        return error
+    pytest.fail(f"{why}: must raise {code}, returned {result!r}")
+
+
+def _added(store, order_id, before):
+    """Events written since ``before``, without the actor, which no requirement fixes here."""
+    return [
+        (e["type"], e["reason"], e["from_status"], e["to_status"])
+        for e in store.read_events(order_id)[before:]
+    ]
+
+
+def _finished(core, store, runner):
+    order_id = _running(core, runner)
+    runner.poll_returns(Poll("finished", None))
+    runner.collect_returns(Outputs(f"factory/{order_id}", f"/factory-root/{order_id}/work"))
+    core.observe_order("core", order_id)
+    assert _types(store, order_id) == [*_DISPATCHED, "run_finished"], "setup: the finish is recorded"
+    return order_id
+
+
+def _assert_no_leak(error, store, store_root):
+    assert (error.__cause__, error.__context__) == (None, None), (
+        f"the {error.code} error must carry no runner exception, got cause={error.__cause__!r} "
+        f"context={error.__context__!r} (SC-003)"
+    )
+    export = io.StringIO()
+    store.export_events(export)
+    stored = b"".join(path.read_bytes() for path in sorted(store_root.rglob("*")) if path.is_file())
+    assert CANARY not in "".join(traceback.format_exception(error)), (
+        "no runner exception text in the raised error (SC-003)"
+    )
+    assert CANARY.encode() not in stored and CANARY not in export.getvalue(), (
+        "no runner exception text in the store or export (SC-003)"
+    )
+
+
+def test_teardown_of_a_finished_run(core, store, store_root, runner):
+    order_id = _finished(core, store, runner)
+    teardown = _teardown_order(core)
+    before = len(_types(store, order_id))
+    calls_before = len(_calls(runner))
+
+    result = teardown("operator", order_id)
+
+    assert result == "running", (
+        f"teardown returns the order's status, got {result!r} (contracts/core-operations.md)"
+    )
+    calls = _calls(runner)[calls_before:]
+    assert calls == ["release"], (
+        f"a run recorded finished is released and never cancelled, got {calls} (FR-014)"
+    )
+    assert runner.arguments == [("release", order_id, HANDLE, FIELDS["launch_description"])], (
+        f"release gets this order's handle and sealed launch, got {runner.arguments} (FR-014)"
+    )
+    added = _added(store, order_id, before)
+    assert added == [("released", None, "running", "running")], (
+        f"a completed teardown adds one released event, added {added} (FR-013, FR-014)"
+    )
+
+    before = len(_types(store, order_id))
+    calls_before = len(_calls(runner))
+
+    again = teardown("core", order_id)
+
+    assert again == "running", (
+        f"a second teardown returns the status, got {again!r} (contracts/core-operations.md)"
+    )
+    calls = _calls(runner)[calls_before:]
+    assert calls == [], (
+        f"an already released order makes no runner call, got {calls} "
+        "(contracts/core-operations.md, teardown_order)"
+    )
+    added = _added(store, order_id, before)
+    assert added == [], f"released is recorded at most once, added {added} (FR-015)"
+
+    stuck_id = _finished(core, store, runner)
+    runner.raise_on_release(RuntimeError(CANARY))
+    before = len(_types(store, stuck_id))
+    calls_before = len(_calls(runner))
+
+    error = _refused_teardown(
+        core, "core", stuck_id, "TEARDOWN_INCOMPLETE", "a release that cannot complete (FR-014)"
+    )
+
+    _assert_no_leak(error, store, store_root)
+    calls = _calls(runner)[calls_before:]
+    assert calls == ["release"], f"only release is attempted on a finished run, got {calls} (FR-014)"
+    added = _added(store, stuck_id, before)
+    assert added == [("teardown_incomplete", "TEARDOWN_INCOMPLETE", "running", "running")], (
+        f"a failed release records teardown_incomplete and no released, added {added} "
+        "(Edge Cases: teardown cannot complete)"
+    )
+
+    runner.stop_raising()
+    before = len(_types(store, stuck_id))
+    calls_before = len(_calls(runner))
+
+    retried = teardown("core", stuck_id)
+
+    calls = _calls(runner)[calls_before:]
+    added = _added(store, stuck_id, before)
+    assert (retried, calls, added) == (
+        "running",
+        ["release"],
+        [("released", None, "running", "running")],
+    ), f"a later call retries the release, got {(retried, calls, added)} (Edge Cases, FR-013)"
+
+
+def _draft(core, store, runner):
+    return core.create_order("operator", dict(FIELDS))
+
+
+def _only_sealed(core, store, runner):
+    order_id, _ = _sealed(core)
+    return order_id
+
+
+def _unfinished(core, store, runner):
+    return _running(core, runner)
+
+
+def _unknown(core, store, runner):
+    return UNKNOWN_ID
+
+
+@pytest.mark.parametrize(
+    ("build", "actor", "code", "requirement"),
+    [
+        pytest.param(_finished, "model", "INVALID_ACTOR", "FR-014", id="model"),
+        pytest.param(_finished, None, "INVALID_ACTOR", "FR-014; Edge Cases", id="no-actor"),
+        pytest.param(_unknown, "operator", "ORDER_NOT_FOUND", "Edge Cases", id="unknown-id"),
+        pytest.param(_draft, "operator", "INVALID_TRANSITION", "FR-014", id="draft"),
+        pytest.param(_only_sealed, "operator", "INVALID_TRANSITION", "FR-014", id="sealed"),
+        pytest.param(_unfinished, "operator", "INVALID_TRANSITION", "FR-014", id="unfinished-running"),
+    ],
+)
+def test_teardown_refusals(core, store, runner, build, actor, code, requirement):
+    order_id = build(core, store, runner)
+    exists = build is not _unknown
+    before = store.read_events(order_id) if exists else []
+    calls_before = len(_calls(runner))
+    why = f"teardown by {actor!r} of {build.__name__.lstrip('_')} ({requirement})"
+
+    _refused_teardown(core, actor, order_id, code, why)
+
+    calls = _calls(runner)[calls_before:]
+    assert calls == [], f"{why}: a refusal makes 0 runner calls, got {calls}"
+    if exists:
+        assert store.read_events(order_id) == before, f"{why}: a refusal records nothing"
+
+
+def _end(store, order_id, status, reason=None):
+    """Commit the end of an order as another caller would, with no teardown."""
+    order = store.read_order(order_id)
+    record = {**order, "status": status, "reason": reason}
+    event = {
+        "type": status,
+        "actor": "core",
+        "reason": reason,
+        "from_status": order["status"],
+        "to_status": status,
+    }
+    seed_commit(store, order_id, record, event)
+
+
+def _run_failed(core, store, runner):
+    order_id = _running(core, runner)
+    runner.poll_returns(Poll("failed", None))
+    core.observe_order("core", order_id)
+    return order_id
+
+
+def _cancelled_with_handle(core, store, runner):
+    order_id = _running(core, runner)
+    _end(store, order_id, "cancelled")
+    return order_id
+
+
+def _late_handle(core, store, runner):
+    """The order is failed while its launch is still in flight, so the handle arrives late."""
+    runner.launch_returns(HANDLE)
+    order_id, sealed_hash = _sealed(core)
+    runner.hook = lambda: _end(store, order_id, "failed", "LAUNCH_NOT_FOUND")
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    assert _types(store, order_id)[-1] == "late_handle", "setup: the handle arrived late"
+    return order_id
+
+
+def _failed_without_handle(core, store, runner):
+    runner.raise_on_launch(RuntimeError("launch outcome unknown"))
+    order_id, sealed_hash = _sealed(core)
+    with pytest.raises(FactoryError):
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.resolve("core", order_id)  # the fake's lookup finds nothing
+    return order_id
+
+
+@pytest.mark.parametrize(
+    ("build", "status", "has_handle"),
+    [
+        pytest.param(_run_failed, "failed", True, id="failed"),
+        pytest.param(_cancelled_with_handle, "cancelled", True, id="cancelled"),
+        pytest.param(_late_handle, "failed", True, id="late-handle"),
+        pytest.param(_failed_without_handle, "failed", False, id="failed-without-handle"),
+    ],
+)
+def test_teardown_of_a_terminal_order(core, store, store_root, runner, build, status, has_handle):
+    order_id = build(core, store, runner)
+    order = store.read_order(order_id)
+    assert (order["status"], bool(order["response"])) == (status, has_handle), "setup: the order"
+    assert "released" not in _types(store, order_id), "setup: nothing is released yet"
+    teardown = _teardown_order(core)
+    before = len(_types(store, order_id))
+    calls_before = len(_calls(runner))
+
+    if not has_handle:
+        why = f"teardown of a {status} order with no handle (FR-014)"
+        _refused_teardown(core, "operator", order_id, "INVALID_TRANSITION", why)
+        calls, added = _calls(runner)[calls_before:], _added(store, order_id, before)
+        assert (calls, added) == ([], []), f"{why}: no runner call or event, got {(calls, added)}"
+        return
+
+    runner.raise_on_cancel(RuntimeError(CANARY))
+    why = f"an unconfirmed stop of a {status} order (FR-014)"
+
+    error = _refused_teardown(core, "operator", order_id, "STOP_UNCONFIRMED", why)
+
+    _assert_no_leak(error, store, store_root)
+    calls = _calls(runner)[calls_before:]
+    assert calls == ["cancel"], f"{why}: release is never called, got {calls} (FR-014)"
+    added = _added(store, order_id, before)
+    assert added == [("stop_unconfirmed", "STOP_UNCONFIRMED", status, status)], (
+        f"{why}: one stop_unconfirmed and no released, added {added} "
+        "(contracts/core-operations.md, teardown_order)"
+    )
+
+    runner.stop_raising()
+    runner.raise_on_release(RuntimeError(CANARY))
+    before = len(_types(store, order_id))
+    calls_before = len(_calls(runner))
+    why = f"a release of a {status} order that cannot complete (FR-014)"
+
+    error = _refused_teardown(core, "core", order_id, "TEARDOWN_INCOMPLETE", why)
+
+    _assert_no_leak(error, store, store_root)
+    calls = _calls(runner)[calls_before:]
+    assert calls == ["cancel", "release"], f"{why}: cancel comes before release, got {calls} (FR-014)"
+    added = _added(store, order_id, before)
+    assert added == [("teardown_incomplete", "TEARDOWN_INCOMPLETE", status, status)], (
+        f"{why}: one teardown_incomplete and no released, added {added} "
+        "(Edge Cases: teardown cannot complete)"
+    )
+
+    runner.stop_raising()
+    _set_model(store_root, order_id, "model-y")
+    before = len(_types(store, order_id))
+    calls_before = len(_calls(runner))
+    why = f"teardown of a {status} order whose sealed request was altered (Edge Cases)"
+
+    _refused_teardown(core, "operator", order_id, "HASH_MISMATCH", why)
+
+    calls = _calls(runner)[calls_before:]
+    assert "release" not in calls, f"{why}: an altered request is never released with, got {calls}"
+    added = _added(store, order_id, before)
+    assert added == [], (
+        f"{why}: no released, and teardown_incomplete is not recorded twice, added {added} (FR-015)"
+    )
+
+    _set_model(store_root, order_id, "model-x")
+    arguments_before = len(runner.arguments)
+    calls_before = len(_calls(runner))
+
+    result = teardown("operator", order_id)
+
+    assert result == status, (
+        f"teardown returns the order's status {status}, got {result!r} (contracts/core-operations.md)"
+    )
+    calls = _calls(runner)[calls_before:]
+    assert calls == ["cancel", "release"], (
+        f"a {status} order is cancelled, then released, got {calls} (FR-014)"
+    )
+    arguments = runner.arguments[arguments_before:]
+    assert arguments == [
+        ("cancel", order_id, HANDLE),
+        ("release", order_id, HANDLE, FIELDS["launch_description"]),
+    ], f"cancel and release act on this order's handle and sealed launch, got {arguments} (FR-014)"
+    added = _added(store, order_id, before)
+    assert added == [("released", None, status, status)], (
+        f"a completed teardown adds one released event, added {added} (FR-013)"
     )

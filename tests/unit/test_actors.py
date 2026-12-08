@@ -15,6 +15,7 @@ ALLOWED = {
     "resolve": {"core"},
     "observe_order": {"core"},
     "get_outputs": {"core", "operator"},
+    "teardown_order": {"core", "operator"},
     "get_order": {"model", "operator", "core"},
     "get_events": {"model", "operator", "core"},
     "list_orders": {"model", "operator", "core"},
