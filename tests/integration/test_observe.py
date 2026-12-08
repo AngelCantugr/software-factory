@@ -1,13 +1,15 @@
-"""Observing a run (005 FR-009 to FR-011): refusals, and the FR-009 table of poll against time limit.
+"""Observing a run (005 FR-009 to FR-011, FR-013, FR-015): refusals, the FR-009 table of poll
+against time limit, owed teardown, and what happens when another call commits first.
 
-Expected values are written out from spec.md (FR-009, FR-010, FR-011, FR-015, Edge Cases), the
-data-model and the core-operations contract, which fixes the check order (actor, existence, status)
-and the returned shape.
+Expected values are written out from spec.md (FR-009, FR-010, FR-011, FR-013, FR-015, Edge Cases),
+the data-model and the core-operations contract, which fixes the check order (actor, existence,
+status) and the returned shape.
 """
 
 import io
 import json
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +21,7 @@ from software_factory.runner import Outputs, Poll
 from software_factory.sqlite_store import SqliteStore
 from tests.fakes.runner import FakeRunner
 from tests.support import raw_db
+from tests.support.seed import seed_commit
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -47,15 +50,28 @@ CANARY = "CANARY-5d0e2b7a-never-leak"
 
 
 class RecordingRunner(FakeRunner):
-    """FakeRunner that also keeps each observation call's arguments, with a hook inside ``cancel``."""
+    """FakeRunner that also keeps each observation call's arguments, with a hook inside each call.
+
+    A hook runs before the call returns or raises: it stands for whatever another caller commits
+    while this one is inside the runner.
+    """
 
     def __init__(self, log_path):
         super().__init__(log_path)
         self.arguments = []
+        self.on_poll = None
         self.on_cancel = None
+        self.on_collect = None
+        self.on_release = None
+
+    def stop_raising(self):
+        """Every runner method works again from here on."""
+        self._observation_errors.clear()
 
     def poll(self, order_id, handle):
         self.arguments.append(("poll", order_id, handle))
+        if self.on_poll is not None:
+            self.on_poll()
         return super().poll(order_id, handle)
 
     def cancel(self, order_id, handle):
@@ -66,10 +82,14 @@ class RecordingRunner(FakeRunner):
 
     def collect(self, order_id, handle, launch_description):
         self.arguments.append(("collect", order_id, handle, launch_description))
+        if self.on_collect is not None:
+            self.on_collect()
         return super().collect(order_id, handle, launch_description)
 
     def release(self, order_id, handle, launch_description):
         self.arguments.append(("release", order_id, handle, launch_description))
+        if self.on_release is not None:
+            self.on_release()
         return super().release(order_id, handle, launch_description)
 
 
@@ -158,6 +178,8 @@ def _running_order(core, runner, clock):
 
 def _calls(runner):
     """Every runner call so far, of any method, in order (from the fake's durable log)."""
+    if not runner.log_path.exists():  # an order that was never launched leaves no log
+        return []
     return [json.loads(line)["method"] for line in runner.log_path.read_text().splitlines()]
 
 
@@ -235,6 +257,9 @@ _BAD_ACTIVITY = {
     "naive-activity": (Poll("running", datetime(2026, 1, 1, 11, 59, 30)), "running"),
     "string-activity": (Poll("running", CANARY), "running"),
     "date-activity": (Poll("running", date(2026, 1, 1)), "running"),
+    # Aware, but with no UTC equivalent inside the calendar.
+    "before-calendar-activity": (Poll("running", datetime.min.replace(tzinfo=timezone(timedelta(hours=1)))), "running"),
+    "after-calendar-activity": (Poll("running", datetime.max.replace(tzinfo=timezone(timedelta(hours=-1)))), "running"),
 }
 
 
@@ -307,7 +332,9 @@ def test_finished_is_recorded_once(core, store, runner, fixed_clock, elapsed):
         assert added == [], f"observation {attempt}: run_finished is recorded once, added {added} (FR-015)"
 
 
-@pytest.mark.parametrize("problem", ["collect-raises", "hash-mismatch", "unknown-runner"])
+@pytest.mark.parametrize(
+    "problem", ["collect-raises", "collect-raises-after-limit", "hash-mismatch", "unknown-runner"]
+)
 def test_finished_with_failing_collect_or_bad_request(
     core, store, store_root, runner, fixed_clock, fixed_ids, problem
 ):
@@ -317,7 +344,10 @@ def test_finished_with_failing_collect_or_bad_request(
     order_before = store.read_order(order_id)
     events_before = store.read_events(order_id)
 
-    if problem == "collect-raises":
+    if problem.startswith("collect-raises"):
+        if problem == "collect-raises-after-limit":
+            # A finished run is never timed out, even while its finish cannot be recorded.
+            fixed_clock.advance(seconds=LIMIT * 2)
         runner.raise_on_collect(RuntimeError(CANARY))
         for attempt in (1, 2):
             result, added, calls = _observe(core, store, runner, order_id)
@@ -457,3 +487,375 @@ def test_timeout_records_then_stops(
         f"a released order has run None, got {result!r} (FR-009)"
     )
     assert (added, calls) == ([], []), f"teardown happens once, then added {added}, called {calls} (FR-009)"
+
+
+def _observe_without_raising(core, store, runner, order_id, why):
+    """``_observe``, failing with ``why`` if the observation raises."""
+    try:
+        return _observe(core, store, runner, order_id)
+    except Exception as error:  # noqa: BLE001 - raising at all is the failure under test
+        pytest.fail(f"{why}: observe_order must not raise, raised {type(error).__name__}")
+
+
+def _seed(store, order_id, type_, to_status=None, *, actor="core", reason=None):
+    """Commit one event as another caller would; the status stays unless ``to_status`` is given."""
+    order = store.read_order(order_id)
+    from_status = order["status"]
+    to_status = to_status or from_status
+    record = {**order, "status": to_status}
+    if type_ == "failed":
+        record["reason"] = reason
+    event = {"type": type_, "actor": actor, "reason": reason, "from_status": from_status, "to_status": to_status}
+    seed_commit(store, order_id, record, event)
+
+
+def _seed_cancelled(store, order_id):
+    _seed(store, order_id, "cancelled", "cancelled", actor="operator")
+
+
+def _seed_timed_out(store, order_id):
+    _seed(store, order_id, "failed", "failed", reason="RUN_TIMED_OUT")
+
+
+def _once(action):
+    """A runner hook that acts on its first call only."""
+    pending = [action]
+
+    def hook():
+        if pending:
+            pending.pop()()
+
+    return hook
+
+
+@pytest.mark.parametrize(
+    ("broken", "failure", "reason"),
+    [
+        ("cancel", "stop_unconfirmed", "STOP_UNCONFIRMED"),
+        ("release", "teardown_incomplete", "TEARDOWN_INCOMPLETE"),
+    ],
+    ids=["cancel-raises", "release-raises"],
+)
+def test_failed_teardown_is_recorded_once_and_retried(
+    core, store, store_root, runner, fixed_clock, broken, failure, reason
+):
+    order_id = _running_order(core, runner, fixed_clock)
+    runner.poll_returns(Poll("running", None))
+    getattr(runner, f"raise_on_{broken}")(RuntimeError(CANARY))
+    # `release` is never tried on a session whose stop is not confirmed.
+    attempted = ["cancel"] if broken == "cancel" else ["cancel", "release"]
+    fixed_clock.advance(seconds=LIMIT)
+    why = f"a timeout whose {broken} raises (FR-013)"
+
+    result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+
+    returned = [result]
+    assert result == {"status": "failed", "run": "running", "last_activity": None}, f"{why}: got {result!r}"
+    assert added == [
+        ("failed", "core", "RUN_TIMED_OUT", "running", "failed"),
+        (failure, "core", reason, "failed", "failed"),
+    ], f"{why}: one failed then one {failure}, added {added} (FR-013)"
+    assert calls == ["poll", *attempted], f"{why}: expected poll then {attempted}, got {calls} (FR-013)"
+
+    for attempt in (2, 3, 4):
+        result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+        returned.append(result)
+        assert result == {"status": "failed", "run": None, "last_activity": None}, (
+            f"observation {attempt}: the timed-out order stays failed, got {result!r} (FR-013)"
+        )
+        assert calls == attempted, (
+            f"observation {attempt}: the owed teardown is retried as {attempted}, got {calls} (FR-013)"
+        )
+        assert added == [], f"observation {attempt}: {failure} is recorded once, added {added} (FR-015)"
+    order = store.read_order(order_id)
+    assert (order["status"], order["reason"]) == ("failed", "RUN_TIMED_OUT"), (
+        f"a failing teardown leaves the order failed RUN_TIMED_OUT, got {order['status']} {order['reason']} (FR-013)"
+    )
+
+    runner.stop_raising()
+    result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+    returned.append(result)
+
+    assert result == {"status": "failed", "run": None, "last_activity": None}, (
+        f"the retry that works leaves the order failed with run None, got {result!r} (FR-009)"
+    )
+    assert calls == ["cancel", "release"], f"the retry that works stops then releases, got {calls} (FR-013)"
+    assert added == [("released", "core", None, "failed", "failed")], (
+        f"a later successful observation records one released, added {added} (FR-013)"
+    )
+    result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+    returned.append(result)
+    assert result == {"status": "failed", "run": None, "last_activity": None}, (
+        f"a released order stays failed with run None, got {result!r} (FR-009)"
+    )
+    assert (added, calls) == ([], []), f"nothing is owed once released, added {added}, called {calls} (FR-015)"
+    assert CANARY not in repr(returned), "no runner exception text in any return value (SC-003)"
+    assert CANARY not in _persisted_text(store_root, store), "no runner exception text in the store or export (SC-003)"
+
+
+def test_each_teardown_failure_has_its_own_single_event(core, store, runner, fixed_clock):
+    order_id = _running_order(core, runner, fixed_clock)
+    runner.poll_returns(Poll("running", None))
+    fixed_clock.advance(seconds=LIMIT)
+    stop = ("stop_unconfirmed", "core", "STOP_UNCONFIRMED", "failed", "failed")
+    incomplete = ("teardown_incomplete", "core", "TEARDOWN_INCOMPLETE", "failed", "failed")
+    timed_out = ("failed", "core", "RUN_TIMED_OUT", "running", "failed")
+
+    for step, (broken, expected) in enumerate(
+        [("cancel", [timed_out, stop]), ("release", [incomplete]), ("cancel", []), ("release", [])], start=1
+    ):
+        runner.stop_raising()
+        getattr(runner, f"raise_on_{broken}")(RuntimeError(CANARY))
+        _, added, _ = _observe_without_raising(core, store, runner, order_id, f"step {step}, {broken} raises (FR-013)")
+        assert added == expected, (
+            f"step {step}: stop_unconfirmed and teardown_incomplete are each recorded once per order; "
+            f"expected {expected}, added {added} (FR-015)"
+        )
+
+
+@pytest.mark.parametrize("broken", ["cancel", "release"])
+def test_no_teardown_failure_is_recorded_after_released(core, store, runner, fixed_clock, broken):
+    order_id = _running_order(core, runner, fixed_clock)
+    runner.poll_returns(Poll("running", None))
+    getattr(runner, f"raise_on_{broken}")(RuntimeError(CANARY))
+    # Another observation completes the teardown while this one is inside the failing call.
+    setattr(runner, f"on_{broken}", _once(lambda: _seed(store, order_id, "released")))
+    fixed_clock.advance(seconds=LIMIT)
+
+    _, added, _ = _observe_without_raising(core, store, runner, order_id, f"{broken} raises after released (FR-013)")
+
+    assert added == [
+        ("failed", "core", "RUN_TIMED_OUT", "running", "failed"),
+        ("released", "core", None, "failed", "failed"),
+    ], f"no stop_unconfirmed or teardown_incomplete after released, added {added} (FR-015)"
+
+
+def _cancelled_with_handle(core, store, runner, clock):
+    order_id = _running_order(core, runner, clock)
+    _seed_cancelled(store, order_id)
+    return order_id
+
+
+def _failed_with_late_handle(core, store, runner, clock):
+    """The order is failed while its launch is still in flight, so the handle arrives late."""
+    runner.launch_returns(HANDLE)
+    order_id = core.create_order("operator", {**FIELDS, "launch_description": dict(SEALED_LAUNCH)})
+    sealed_hash = core.seal_order("operator", order_id)
+    runner.hook = lambda: _seed(store, order_id, "failed", "failed", reason="LAUNCH_NOT_FOUND")
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    return order_id
+
+
+def _closed_after_cancel(core, store, runner, clock):
+    order_id = _cancelled_with_handle(core, store, runner, clock)
+    _seed(store, order_id, "closed", "closed", actor="operator")
+    return order_id
+
+
+def _closed_after_timeout(core, store, runner, clock):
+    order_id = _running_order(core, runner, clock)
+    _seed_timed_out(store, order_id)
+    _seed(store, order_id, "closed", "closed", actor="operator")
+    return order_id
+
+
+def _run_failed(core, store, runner, clock):
+    order_id = _running_order(core, runner, clock)
+    _seed(store, order_id, "failed", "failed", reason="RUN_FAILED")
+    return order_id
+
+
+def _run_failed_after_handle_replaced_while_running(core, store, runner, clock):
+    order_id = _running_order(core, runner, clock)
+    _seed(store, order_id, "late_handle")
+    _seed(store, order_id, "failed", "failed", reason="RUN_FAILED")
+    return order_id
+
+
+def _cancelled_without_handle(core, store, runner, clock):
+    order_id = core.create_order("operator", {**FIELDS, "launch_description": dict(SEALED_LAUNCH)})
+    core.seal_order("operator", order_id)
+    _seed_cancelled(store, order_id)
+    return order_id
+
+
+def _already_released(core, store, runner, clock):
+    order_id = _cancelled_with_handle(core, store, runner, clock)
+    _seed(store, order_id, "released")
+    return order_id
+
+
+@pytest.mark.parametrize(
+    ("build", "status", "owes"),
+    [
+        pytest.param(_cancelled_with_handle, "cancelled", True, id="cancelled-with-handle"),
+        pytest.param(_failed_with_late_handle, "failed", True, id="failed-with-late-handle"),
+        pytest.param(_closed_after_cancel, "closed", True, id="closed-after-cancel"),
+        pytest.param(_closed_after_timeout, "closed", True, id="closed-after-timeout"),
+        pytest.param(_run_failed, "failed", False, id="run-failed"),
+        pytest.param(
+            _run_failed_after_handle_replaced_while_running, "failed", False, id="run-failed-late-handle-while-running"
+        ),
+        pytest.param(_cancelled_without_handle, "cancelled", False, id="cancelled-without-handle"),
+        pytest.param(_already_released, "cancelled", False, id="released"),
+    ],
+)
+def test_owed_teardown_comes_from_history(core, store, runner, fixed_clock, build, status, owes):
+    order_id = build(core, store, runner, fixed_clock)
+    assert store.read_order(order_id)["status"] == status, f"setup: expected a {status} order"
+
+    result, added, calls = _observe(core, store, runner, order_id)
+
+    assert result == {"status": status, "run": None, "last_activity": None}, (
+        f"an order past running has run None and keeps its status, got {result!r} (FR-013)"
+    )
+    if not owes:
+        assert calls == [], f"nothing is owed: no runner method is called, got {calls} (FR-013)"
+        assert added == [], f"nothing is owed: no event is added, added {added} (FR-013)"
+        return
+    assert calls == ["cancel", "release"], f"the owed teardown stops then releases, got {calls} (FR-013)"
+    assert runner.arguments == [
+        ("cancel", order_id, HANDLE),
+        ("release", order_id, HANDLE, SEALED_LAUNCH),
+    ], f"the teardown acts on the stored handle and sealed launch description, got {runner.arguments} (FR-013)"
+    assert added == [("released", "core", None, status, status)], (
+        f"a completed teardown adds one released event, added {added} (FR-013)"
+    )
+    _, added, calls = _observe(core, store, runner, order_id)
+    assert (added, calls) == ([], []), f"teardown happens once, then added {added}, called {calls} (FR-013)"
+
+
+@pytest.mark.parametrize("path", ["owed", "timeout"])
+def test_hash_mismatch_still_stops(core, store, store_root, runner, fixed_clock, path):
+    order_id = _running_order(core, runner, fixed_clock)
+    if path == "owed":
+        _seed_cancelled(store, order_id)
+        status, run, polled, transitions = "cancelled", None, [], []
+    else:
+        runner.poll_returns(Poll("running", None))
+        fixed_clock.advance(seconds=LIMIT)
+        status, run, polled = "failed", "running", ["poll"]
+        transitions = [("failed", "core", "RUN_TIMED_OUT", "running", "failed")]
+
+    def change(request):
+        request["launch_description"]["model"] = "model-y"
+        return request
+
+    raw_db.edit_sealed_request(store_root, order_id, change)
+    why = f"teardown on the {path} path with an altered sealed request (FR-013)"
+
+    result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+
+    assert result == {"status": status, "run": run, "last_activity": None}, f"{why}: got {result!r}"
+    assert calls == [*polled, "cancel"], f"{why}: cancel is called and release skipped, got {calls}"
+    assert runner.arguments[-1] == ("cancel", order_id, HANDLE), f"{why}: cancel gets the stored handle"
+    assert added == [*transitions, ("teardown_incomplete", "core", "TEARDOWN_INCOMPLETE", status, status)], (
+        f"{why}: teardown_incomplete is recorded and never released, added {added}"
+    )
+
+    result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+
+    assert result == {"status": status, "run": None, "last_activity": None}, f"{why}, again: got {result!r}"
+    assert calls == ["cancel"], f"{why}, again: still stopped, still not released, got {calls}"
+    assert added == [], f"{why}, again: teardown_incomplete is recorded once, added {added} (FR-015)"
+
+
+# What another caller commits while this observation is inside the runner, and what then holds:
+# (commits, final status, final reason, events in order, runner stops this observation makes).
+_BY_CANCEL = ("cancelled", "operator", None, "running", "cancelled")
+_BY_FINISH = ("run_finished", "core", None, "running", "running")
+_BY_TIMEOUT = ("failed", "core", "RUN_TIMED_OUT", "running", "failed")
+_COMMITTED_FIRST = {
+    "cancelled": (
+        [_seed_cancelled],
+        "cancelled",
+        None,
+        [_BY_CANCEL, ("released", "core", None, "cancelled", "cancelled")],
+        ["cancel", "release"],
+    ),
+    "run-finished": (
+        [lambda store, order_id: _seed(store, order_id, "run_finished")],
+        "running",
+        None,
+        [_BY_FINISH],
+        [],
+    ),
+    "timed-out": (
+        [_seed_timed_out],
+        "failed",
+        "RUN_TIMED_OUT",
+        [_BY_TIMEOUT, ("released", "core", None, "failed", "failed")],
+        ["cancel", "release"],
+    ),
+    "timed-out-and-released": (
+        [_seed_timed_out, lambda store, order_id: _seed(store, order_id, "released")],
+        "failed",
+        "RUN_TIMED_OUT",
+        [_BY_TIMEOUT, ("released", "core", None, "failed", "failed")],
+        [],
+    ),
+}
+# (polled state, seconds after dispatch, the runner call during which the other commit lands)
+_DECISIONS = {
+    "finished-during-poll": ("finished", LIMIT - 1, "poll"),
+    "finished-during-collect": ("finished", LIMIT - 1, "collect"),
+    "failed": ("failed", LIMIT - 1, "poll"),
+    "time-limit": ("running", LIMIT, "poll"),
+}
+
+
+@pytest.mark.parametrize("decision", list(_DECISIONS))
+@pytest.mark.parametrize("first", list(_COMMITTED_FIRST))
+def test_decision_is_rechecked_at_commit(core, store, runner, fixed_clock, first, decision):
+    commits, status, reason, events, stops = _COMMITTED_FIRST[first]
+    state, elapsed, during = _DECISIONS[decision]
+    order_id = _running_order(core, runner, fixed_clock)
+    runner.poll_returns(Poll(state, None))
+    runner.collect_returns(Outputs(f"factory/{order_id}", None))
+    setattr(runner, f"on_{during}", _once(lambda: [commit(store, order_id) for commit in commits]))
+    fixed_clock.advance(seconds=elapsed)
+    why = f"{first} committed first, then this observation decided on {decision} (FR-015)"
+
+    result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+
+    assert added == events, f"{why}: only the first commit and any owed teardown, expected {events}, added {added}"
+    order = store.read_order(order_id)
+    assert (order["status"], order["reason"]) == (status, reason), (
+        f"{why}: the order stays {status} {reason}, got {order['status']} {order['reason']}"
+    )
+    assert result["status"] == status, f"{why}: the returned status is the order's status, got {result!r} (FR-009)"
+    # Whether `collect` is still tried once the order has moved is the implementation's choice.
+    assert [call for call in calls if call != "collect"] == ["poll", *stops], (
+        f"{why}: expected poll then {stops}, got {calls}"
+    )
+    if state != "finished":
+        assert "collect" not in calls, f"{why}: only a finished poll collects, got {calls} (FR-011)"
+    else:
+        assert "collect" not in calls or (calls.index("collect") == 1 and calls.count("collect") == 1), (
+            f"{why}: collect, if tried, comes once and before any stop, got {calls} (FR-015)"
+        )
+
+
+@pytest.mark.parametrize("meanwhile", ["released", "closed"])
+def test_recording_released_rechecks_the_order(core, store, runner, fixed_clock, meanwhile):
+    order_id = _running_order(core, runner, fixed_clock)
+    runner.poll_returns(Poll("running", None))
+    timed_out = ("failed", "core", "RUN_TIMED_OUT", "running", "failed")
+    if meanwhile == "released":
+        commit = partial(_seed, store, order_id, "released")
+        events = [timed_out, ("released", "core", None, "failed", "failed")]
+    else:
+        commit = partial(_seed, store, order_id, "closed", "closed", actor="operator")
+        events = [
+            timed_out,
+            ("closed", "operator", None, "failed", "closed"),
+            ("released", "core", None, "closed", "closed"),
+        ]
+    runner.on_release = _once(commit)
+    fixed_clock.advance(seconds=LIMIT)
+    why = f"the order got {meanwhile} while release ran (FR-015)"
+
+    _, added, calls = _observe_without_raising(core, store, runner, order_id, why)
+
+    assert added == events, f"{why}: released exactly once and no second transition, expected {events}, added {added}"
+    assert calls == ["poll", "cancel", "release"], f"{why}: no runner call is repeated, got {calls}"
