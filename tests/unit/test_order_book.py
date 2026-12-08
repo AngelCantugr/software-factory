@@ -36,12 +36,18 @@ UNKNOWN_ID = "ord_00000000000000ff"
 
 
 class HandleRunner:
-    """Launch returns a handle full of marker text; lookup finds nothing."""
+    """Launch returns a handle full of marker text; lookup finds nothing; stop and release work."""
 
     def launch(self, order_id, launch_description):
         return "handle-RUNNER-TEXT"
 
     def lookup(self, order_id):
+        return None
+
+    def cancel(self, order_id, handle):
+        return None
+
+    def release(self, order_id, handle, launch_description):
         return None
 
 
@@ -306,9 +312,12 @@ def test_cancel_sealed_and_running(core):
     assert core.cancel_order("operator", running_id) == "cancelled", "cancel of a running order"
     assert core.get_order("core", running_id)["status"] == "cancelled"
     events = core.get_events("core", running_id)
-    assert [e["type"] for e in events] == ["created", "sealed", "dispatched", "launched", "cancelled"]
-    assert events[-1]["actor"] == "operator", "cancel's actor is the caller's (FR-020)"
-    assert (events[-1]["from_status"], events[-1]["to_status"]) == ("running", "cancelled")
+    types = [e["type"] for e in events]
+    assert types == ["created", "sealed", "dispatched", "launched", "cancelled", "released"], (
+        f"cancel of a running order records cancelled then released, got {types} (005 FR-012, FR-013)"
+    )
+    assert events[-2]["actor"] == "operator", "cancel's actor is the caller's (FR-020)"
+    assert (events[-2]["from_status"], events[-2]["to_status"]) == ("running", "cancelled")
 
 
 @pytest.mark.parametrize(

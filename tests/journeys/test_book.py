@@ -45,7 +45,7 @@ EXPECTED_STATUSES = ["draft", "cancelled", "cancelled", "running", "running", "f
 EXPECTED_EVENT_TYPES = [
     ["created", "draft_updated"],
     ["created", "sealed", "cancelled"],
-    ["created", "sealed", "dispatched", "launched", "cancelled"],
+    ["created", "sealed", "dispatched", "launched", "cancelled", "released"],
     ["created", "sealed", "dispatch_refused", "dispatched", "launched"],
     ["created", "sealed", "dispatched", "launch_outcome_unknown", "launched"],
     ["created", "sealed", "dispatched", "launch_outcome_unknown", "failed"],
@@ -169,7 +169,8 @@ def test_six_order_book(tmp_path):
     )
     for index, order_id in enumerate(book.ids):
         assert _event_types(book, order_id) == EXPECTED_EVENT_TYPES[index], (
-            f"FR-001: O{index + 1} event types are {_event_types(book, order_id)}, expected {EXPECTED_EVENT_TYPES[index]}"
+            f"FR-001: O{index + 1} event types are {_event_types(book, order_id)}, expected {EXPECTED_EVENT_TYPES[index]} "
+            "(O3's released: 005 FR-012, FR-013)"
         )
 
     for repo, count in EXPECTED_REPO_COUNTS.items():
@@ -268,7 +269,8 @@ def test_reopen_never_appends_an_event(tmp_path):
         j.core()
         assert j.events_total() == total, "FR-009: a further reopen of the finished book appended an event"
     assert total == sum(len(types) for types in EXPECTED_EVENT_TYPES), (
-        f"FR-009: the book holds {total} events, exactly those the operations wrote"
+        f"FR-009: the book holds {total} events, exactly those the operations wrote "
+        "(O3's released: 005 FR-012, FR-013)"
     )
     j.close()
     assert_clean(j.root, j.log)
