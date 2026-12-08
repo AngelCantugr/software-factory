@@ -483,3 +483,36 @@ def test_replay_flags_a_missing_middle_event(tmp_path):
         "FR-007: each event must start from the status the previous one reached, so a history with its "
         "sealed event removed (created, then dispatched) must be flagged replay"
     )
+
+
+# 005 data-model: these record what happened to a run; none of them is a lifecycle transition.
+RUN_EVENT_TYPES = ("run_finished", "released", "stop_unconfirmed", "teardown_incomplete")
+
+
+def test_run_events_do_not_move_status(tmp_path):
+    book = make_book(tmp_path / "kept")
+    root = book.j.root
+    for kind in ("run_finished", "teardown_incomplete", "released"):
+        raw_db.plant_event(root, book.run_a, type=kind, from_status="running", to_status="running")
+    for kind in ("stop_unconfirmed", "teardown_incomplete", "released"):
+        raw_db.plant_event(root, book.cancelled, type=kind, from_status="cancelled", to_status="cancelled")
+
+    assert _audit(book) == [], (
+        "FR-015: run_finished, released, stop_unconfirmed and teardown_incomplete leave the status "
+        "unchanged (the transition table is unchanged), so the audit must accept them"
+    )
+
+    results, expected = {}, {}
+    for kind in RUN_EVENT_TYPES:
+        moved = make_book(tmp_path / kind)
+        # running -> failed is a legal lifecycle row and the stored status agrees with it, so the
+        # only thing wrong with this history is that this event type moved the status.
+        raw_db.plant_event(moved.j.root, moved.run_a, type=kind, from_status="running", to_status="failed")
+        _tamper_status(moved.j.root, moved.run_a, "failed")
+        results[kind] = _audit(moved)
+        expected[kind] = [(moved.run_a, "replay")]
+
+    assert results == expected, (
+        "FR-015: each of run_finished, released, stop_unconfirmed and teardown_incomplete that changes "
+        "the status must be flagged replay, even along a legal lifecycle row"
+    )
