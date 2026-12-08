@@ -3,16 +3,22 @@
 A mixin of ``ClaudeLocalRunner``; it uses the host's attributes and listing and never imports it.
 """
 
+import contextlib
+import ctypes
+import errno
+import fcntl
 import os
 import re
+import signal
 import stat
+import sys
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from software_factory.runner import Outputs, Poll
-from software_factory.runners._proc import RunnerError
+from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
     SESSION_ID,
@@ -30,6 +36,191 @@ _POLL_STATES: dict[str, Literal["running", "finished", "failed"]] = {
 _TRANSCRIPT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # The characters the CLI turns into "-" in a project directory name (s7-findings.md Q2).
 _MANGLED = re.compile(r"[/._]")
+# A stop is confirmed only in these states and with no process listed (research.md R1, R2).
+_STOPPED_STATES = frozenset(
+    state for state, polled in _POLL_STATES.items() if polled != "running"
+)
+_LSOF = "/usr/sbin/lsof"
+_SCAN_TIMEOUT = 30.0
+_SCAN_MAX_BYTES = 1024 * 1024
+# A killed process can still show in the very next scan, so allow it a moment to go.
+_SCAN_TRIES = 5
+_SCAN_PAUSE = 0.2
+_PID = re.compile(rb"[1-9][0-9]*")
+# How lsof prints a byte of a name that is not printable ASCII, and a backslash.
+_LSOF_ESCAPE = re.compile(rb"\\(x[0-9a-f]{2}|[\\bfnrt])")
+_LSOF_ESCAPED = {
+    b"\\": b"\\",
+    b"b": b"\b",
+    b"f": b"\f",
+    b"n": b"\n",
+    b"r": b"\r",
+    b"t": b"\t",
+}
+# <libproc.h>: struct proc_bsdshortinfo is 64 bytes and its second uint32 is the parent pid.
+_PROC_PIDT_SHORTBSDINFO = 13
+_SHORTBSDINFO_WORDS = 16
+# <sys/syslimits.h> MAXPATHLEN, the buffer F_GETPATH fills.
+_MAXPATHLEN = 1024
+# What Linux appends to the /proc cwd of a directory that has been removed.
+_DELETED = " (deleted)"
+
+
+def _is_stopped(session: dict) -> bool:
+    return (
+        session.get("state") in _STOPPED_STATES
+        and "pid" not in session
+        and "status" not in session
+    )
+
+
+def _require_no_symlink(path: Path) -> None:
+    """Refuse a symlink at any component of ``path``, so a planted link cannot aim the kill."""
+    for component in (*reversed(path.parents), path):
+        try:
+            mode = os.lstat(component).st_mode
+        except FileNotFoundError:
+            return  # nothing exists from here down
+        if stat.S_ISLNK(mode):
+            raise RunnerError()
+
+
+def _require_on_disk_spelling(root: Path) -> None:
+    """Refuse a root that the disk spells differently (letter case, normalization, firmlink).
+
+    A scan reports on-disk names, so such a root would match no process and look confirmed.
+    """
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if sys.platform == "darwin":
+            reply = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(_MAXPATHLEN))
+            on_disk = reply.partition(b"\0")[0]
+        else:
+            on_disk = os.fsencode(os.readlink(f"/proc/self/fd/{fd}"))
+    finally:
+        os.close(fd)
+    if on_disk != os.fsencode(root):
+        raise RunnerError()
+
+
+def _unescape(name: bytes) -> bytes:
+    def byte(match: re.Match[bytes]) -> bytes:
+        code = match[1]
+        decoded = (
+            bytes([int(code[1:], 16)]) if code[:1] == b"x" else _LSOF_ESCAPED[code]
+        )
+        # Neither can be part of a name, and "/" would invent a path component.
+        if decoded in (b"/", b"\0"):
+            raise RunnerError()
+        return decoded
+
+    return _LSOF_ESCAPE.sub(byte, name)
+
+
+def _lsof_directories(env: dict[str, str]) -> dict[int, str]:
+    """Working directory of each process of the current user (macOS)."""
+    out = run_bounded(
+        [_LSOF, "-w", "-a", "-u", str(os.getuid()), "-d", "cwd", "-F", "pn"],
+        timeout=_SCAN_TIMEOUT,
+        env=env,
+        cwd="/",  # lsof lists itself too, and must not appear to work in a checkout
+        max_bytes=_SCAN_MAX_BYTES + 1,
+    )
+    if len(out) > _SCAN_MAX_BYTES:
+        raise RunnerError()  # a cut listing confirms nothing
+    listed: set[int] = set()
+    directories: dict[int, str] = {}
+    pid = None
+    for line in out.split(b"\n"):
+        field, value = line[:1], line[1:]
+        if field == b"p" and _PID.fullmatch(value):
+            pid = int(value)
+            listed.add(pid)
+        elif field == b"n" and pid is not None:
+            directories[pid] = os.fsdecode(_unescape(value))
+        elif line not in (b"fcwd", b""):
+            raise RunnerError()
+    if os.getpid() not in listed:
+        raise RunnerError()  # a scan that misses its own caller did not work
+    return directories
+
+
+def _proc_directories() -> dict[int, str]:
+    """Working directory of each process of the current user (Linux)."""
+    directories: dict[int, str] = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        # Gone since the listing, or a process the kernel will not let us inspect.
+        with contextlib.suppress(
+            FileNotFoundError, ProcessLookupError, PermissionError
+        ):
+            if os.stat(f"/proc/{name}").st_uid == os.getuid():
+                link = f"/proc/{name}/cwd"
+                directory = os.readlink(link)
+                # No links left tells a removed directory from one really named that way.
+                if directory.endswith(_DELETED) and os.stat(link).st_nlink == 0:
+                    directory = directory.removesuffix(_DELETED)
+                directories[int(name)] = directory
+    return directories
+
+
+def _process_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)  # signal 0 delivers nothing
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _parent_pid(pid: int) -> int | None:
+    """Parent of ``pid``, or None when it is gone; OSError when it may not be inspected."""
+    if sys.platform != "darwin":
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as handle:
+                # The command name may hold spaces and ")", so split after the last ")".
+                return int(handle.read().rpartition(b")")[2].split()[1])
+        except (FileNotFoundError, ProcessLookupError):
+            # A /proc mounted with hidepid gives the same error for a live process.
+            if _process_exists(pid):
+                raise
+            return None
+    # libproc, unlike lsof, also reports other users' processes (a terminal's root "login").
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    info = (ctypes.c_uint32 * _SHORTBSDINFO_WORDS)()
+    size = ctypes.sizeof(info)
+    got = libproc.proc_pidinfo(
+        pid, _PROC_PIDT_SHORTBSDINFO, ctypes.c_uint64(0), info, size
+    )
+    if got == size:
+        return info[1]
+    code = ctypes.get_errno()
+    if code == errno.ESRCH:
+        return None
+    raise OSError(code, os.strerror(code))
+
+
+def _own_lineage() -> tuple[set[int], bool]:
+    """This process and its ancestors, and whether that is all of them.
+
+    None of them may ever be signalled, so an incomplete answer forbids signalling anything.
+    """
+    lineage = {os.getpid(), os.getppid()}
+    pid = os.getppid()
+    while pid > 1:
+        try:
+            parent = _parent_pid(pid)
+        except OSError:
+            return lineage, False
+        if parent is None:
+            break
+        if parent in lineage:
+            return lineage, False  # a loop means a reused pid: the chain is not trusted
+        lineage.add(parent)
+        pid = parent
+    return lineage, True
 
 
 def _require_valid_input(order_id: object, handle: object) -> None:
@@ -48,6 +239,10 @@ class ClaudeLocalControl:
     _root: Path
     _env: dict[str, str]
     _listed_sessions: Callable[[str, Path], list[dict]]
+    _order_lock: Callable[[str], contextlib.AbstractContextManager[None]]
+    _claude_exe: Callable[[], str]
+    _sleep: Callable[[float], None]
+    _timeouts: Any  # the host's Timeouts
 
     def poll(self, order_id: str, handle: str) -> Poll:
         """State of the run, changing nothing; an unreadable listing is a bare RunnerError."""
@@ -59,8 +254,16 @@ class ClaudeLocalControl:
         raise RunnerError()
 
     def cancel(self, order_id: str, handle: str) -> None:
-        _require_valid_input(order_id, handle)
-        raise RunnerError()  # stopping is not built yet: never report an unconfirmed stop
+        """Stop and remove the order's sessions and kill what still works in its checkout.
+
+        Returns only once both are confirmed; anything else is a bare RunnerError (FR-004).
+        """
+        try:
+            self._cancel(order_id, handle)
+            return
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        raise RunnerError()
 
     def collect(self, order_id: str, handle: str, launch_description: dict) -> Outputs:
         _require_valid_input(order_id, handle)
@@ -83,6 +286,60 @@ class ClaudeLocalControl:
             state or "unknown",
             self._last_activity(checkout, sessions[0].get("sessionId")),
         )
+
+    def _cancel(self, order_id: str, handle: str) -> None:
+        _require_valid_input(order_id, handle)
+        # Absolute and inside the root by construction: the order id is one safe component.
+        checkout = self._root / order_id / CHECKOUT_DIR
+        with self._order_lock(order_id):
+            for session in self._listed_sessions(order_id, checkout):
+                self._stop_and_remove(session["id"])
+            self._kill_processes_in(checkout)
+            if not all(map(_is_stopped, self._listed_sessions(order_id, checkout))):
+                raise RunnerError()
+
+    def _stop_and_remove(self, session_id: str) -> None:
+        for command in ("stop", "rm"):
+            # The exit status proves nothing either way: the next listing decides.
+            with contextlib.suppress(RunnerError):
+                run_bounded(
+                    [self._claude_exe(), command, session_id],
+                    timeout=self._timeouts.stop,
+                    env=self._env,
+                )
+
+    def _kill_processes_in(self, checkout: Path) -> None:
+        """SIGKILL the user's processes working in ``checkout`` until a scan finds none.
+
+        A process that survives the last try, a scan that fails, or an ancestry that cannot be
+        read in full while there is something to kill, raises.
+        """
+        _require_on_disk_spelling(self._root)
+        for attempt in range(_SCAN_TRIES):
+            if attempt:
+                self._sleep(_SCAN_PAUSE)
+            directories = (
+                _lsof_directories(self._env)
+                if sys.platform == "darwin"
+                else _proc_directories()
+            )
+            _require_no_symlink(checkout)
+            spared, lineage_complete = _own_lineage()
+            targets = [
+                pid
+                for pid, directory in directories.items()
+                # By path components: "work-old" is not inside "work".
+                if pid not in spared and Path(directory).is_relative_to(checkout)
+            ]
+            if not targets:
+                return
+            if not lineage_complete:
+                raise RunnerError()  # a target could be an ancestor not identified
+            for pid in targets:
+                # Already gone is fine; anything still there shows in the next scan.
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)
+        raise RunnerError()
 
     def _last_activity(self, checkout: Path, session_id: object) -> datetime | None:
         """Modification time of the session's transcript, or None (research.md R5).

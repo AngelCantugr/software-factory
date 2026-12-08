@@ -38,6 +38,7 @@ _HANDLE = re.compile(r"backgrounded · ([0-9a-f]{8}) · ")
 _LISTING_MAX_BYTES = 1024 * 1024
 _LOOKUP_TRIES = 3
 _LOOKUP_PAUSE = 1
+_LOCK_PAUSE = 0.05
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,9 @@ class Timeouts:
 
     git: float = 20.0
     start: float = 60.0
+    stop: float = 30.0
+    # Longer than one launch, or several queued cancels, can hold a lock.
+    lock: float = 300.0
 
 
 DEFAULT_TIMEOUTS = Timeouts()
@@ -247,8 +251,8 @@ class ClaudeLocalRunner(ClaudeLocalControl):
     def _lock(self, kind: str, name: str) -> Iterator[None]:
         """Hold an exclusive flock, kept under the runner root and never in the repository.
 
-        A symlink at the lock directory or file is refused and any failure to lock is a bare
-        RunnerError.
+        A symlink at the lock directory or file is refused and any failure to lock, including
+        a holder that outlasts the bounded wait (FR-016), is a bare RunnerError.
         """
         fd = -1
         failed = False
@@ -264,7 +268,7 @@ class ClaudeLocalRunner(ClaudeLocalControl):
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 failed = True
             else:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                self._flock_within_bound(fd)
         except (OSError, RunnerError):
             failed = True
         try:
@@ -274,6 +278,18 @@ class ClaudeLocalRunner(ClaudeLocalControl):
         finally:
             if fd >= 0:
                 os.close(fd)
+
+    def _flock_within_bound(self, fd: int) -> None:
+        """Take the exclusive flock, or let BlockingIOError out once the wait is spent."""
+        deadline = time.monotonic() + self._timeouts.lock
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+            time.sleep(_LOCK_PAUSE)
 
     def _git_run(self, *argv: str) -> None:
         run_bounded(

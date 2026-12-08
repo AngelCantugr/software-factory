@@ -17,6 +17,7 @@ import traceback
 import pytest
 
 from software_factory.runner import Poll
+from software_factory.runners import claude_local_control
 from software_factory.runners._proc import RunnerError
 from tests.integration._claude_local_helpers import (
     ORDER_ID,
@@ -28,6 +29,7 @@ from tests.integration._claude_local_helpers import (
     make_wrapper,
     try_launch,
 )
+from tests.support import signal_guard
 
 CANARY = "CANARY-7f3a9c1e-never-leak"
 
@@ -292,7 +294,11 @@ import json, os, sys
 with open({envs!r}, "a") as handle:
     handle.write(json.dumps(dict(os.environ)) + "\\n")
 command = sys.argv[1]
-mode = {modes!r}.get(command, "ok")
+modes = {modes!r}
+mode = modes.get(command, "ok")
+# "relisting" is the mode of a listing made after the sessions were removed.
+if command == "agents" and os.path.exists({log!r}) and '["rm",' in open({log!r}).read():
+    mode = modes.get("relisting", mode)
 print({canary!r}, file=sys.stderr)
 if mode != "ok":
     print({canary!r})
@@ -305,13 +311,50 @@ os.environ["STUB_CANARY"] = {canary!r}
 os.execv({python!r}, [{python!r}, {stub!r}] + sys.argv[1:])
 """
 
+# `lsof` stand-in: records that it ran, then misbehaves as `fault` says with the canary in its output.
+# `{caller}` is the test process, which a working scan always lists.
+_OBSERVED_LSOF = """#!{python}
+import sys, time
+with open({ran!r}, "a") as handle:
+    handle.write("ran\\n")
+canary, fault = {canary!r}, {fault!r}
+print(canary, file=sys.stderr)
+if fault == "elsewhere":
+    print("p{caller}\\nfcwd\\nn/" + canary)
+elif fault == "oversized":
+    print("p{caller}\\nfcwd\\nn/" + canary * 100000)
+elif fault == "caller-missing":
+    print("p1\\nfcwd\\nn/" + canary)
+elif fault == "unparseable":
+    print(canary)
+else:
+    print(canary, flush=True)
+    if fault == "hang":
+        time.sleep(60)
+    sys.exit(1)
+"""
+
 # The observation operations under test: name -> call on a launched order.
 _OPERATIONS = {
     "poll": lambda runner, handle, description: runner.poll(ORDER_ID, handle),
+    "cancel": lambda runner, handle, description: runner.cancel(ORDER_ID, handle),
 }
 
-# (operation, case, stand-in modes by command, fields overwritten in the listed session, expected)
-# `expected` is RunnerError, or the value the operation must return despite the canary it was shown.
+# The commands each operation runs on a launched order (`lsof` on macOS only; Linux reads /proc).
+_COMMANDS = {
+    "poll": {"agents"},
+    "cancel": {"agents", "stop", "rm"}
+    | ({"lsof"} if sys.platform == "darwin" else set()),
+}
+
+_MACOS_ONLY = pytest.mark.skipif(
+    sys.platform != "darwin", reason="lsof is the process scan on macOS only"
+)
+
+# (operation, case, faults, fields overwritten in the listed session, expected)
+# `faults` gives the stand-in's mode by command, "relisting" for the listing after removal, and "scan"
+# for the process scan. `expected` is RunnerError, or the value the operation must return despite the
+# canary it was shown.
 _OBSERVED_OUTPUTS = [
     ("poll", "non-zero-exit", {"agents": "canary"}, {}, RunnerError),
     ("poll", "hang", {"agents": "hang"}, {}, RunnerError),
@@ -321,6 +364,46 @@ _OBSERVED_OUTPUTS = [
     ("poll", "unrecognized-state", {}, {"state": CANARY}, Poll("unknown", None)),
     ("poll", "malformed-session-id", {}, {"sessionId": CANARY}, Poll("finished", None)),
     ("poll", "extra-field", {}, {"note": CANARY}, Poll("finished", None)),
+    ("cancel", "listing-non-zero-exit", {"agents": "canary"}, {}, RunnerError),
+    ("cancel", "listing-hang", {"agents": "hang"}, {}, RunnerError),
+    ("cancel", "invalid-listing", {"agents": "badjson"}, {}, RunnerError),
+    ("cancel", "malformed-id", {}, {"id": CANARY}, RunnerError),
+    ("cancel", "missing-executable", {}, {}, RunnerError),
+    ("cancel", "relisting-non-zero-exit", {"relisting": "canary"}, {}, RunnerError),
+    ("cancel", "relisting-hang", {"relisting": "hang"}, {}, RunnerError),
+    ("cancel", "invalid-relisting", {"relisting": "badjson"}, {}, RunnerError),
+    # A failed `stop` or `rm` alone is not a failure: the other one leaves nothing running.
+    ("cancel", "stop-fails", {"stop": "canary"}, {}, None),
+    ("cancel", "rm-fails", {"rm": "canary"}, {}, None),
+    (
+        "cancel",
+        "stop-and-rm-fail",
+        {"stop": "canary", "rm": "canary"},
+        {"state": CANARY},
+        RunnerError,
+    ),
+    ("cancel", "stop-and-rm-hang", {"stop": "hang", "rm": "hang"}, {}, RunnerError),
+    ("cancel", "extra-field", {}, {"note": CANARY}, None),
+    ("cancel", "scan-os-error", {"scan": "os-error"}, {}, RunnerError),
+    ("cancel", "process-survives", {"scan": "survivor"}, {}, RunnerError),
+    *[
+        pytest.param(
+            "cancel",
+            f"scan-{fault}",
+            {"scan": fault},
+            {},
+            None if fault == "elsewhere" else RunnerError,
+            marks=_MACOS_ONLY,
+        )
+        for fault in (
+            "non-zero-exit",
+            "hang",
+            "unparseable",
+            "oversized",
+            "caller-missing",
+            "elsewhere",
+        )
+    ],
 ]
 
 
@@ -341,6 +424,35 @@ def _observed_claude(base, modes):
     return path
 
 
+def _faulty_scan(base, monkeypatch, fault):
+    """Make the process scan fail with the canary in what it reads; return the "it ran" marker."""
+    ran = base / "scan-ran"
+    if fault == "os-error":
+
+        def scan(*_args):
+            ran.touch()
+            raise OSError(CANARY)
+
+        monkeypatch.setattr(claude_local_control, "_lsof_directories", scan)
+        monkeypatch.setattr(claude_local_control, "_proc_directories", scan)
+        return ran
+    path = base / "bin" / "lsof"
+    path.write_text(
+        _OBSERVED_LSOF.format(
+            python=sys.executable,
+            ran=str(ran),
+            canary=CANARY,
+            fault=fault,
+            caller=os.getpid(),
+        )
+    )
+    path.chmod(0o755)
+    monkeypatch.setattr(claude_local_control, "_LSOF", str(path))
+    if fault == "hang":
+        monkeypatch.setattr(claude_local_control, "_SCAN_TIMEOUT", 1.5)
+    return ran
+
+
 def _launched_order(base, env):
     """Launch one order with a well-behaved stand-in; return (handle, launch description)."""
     repo, sha = make_repo(base)
@@ -350,41 +462,67 @@ def _launched_order(base, env):
 
 
 @pytest.mark.parametrize(
-    ("operation", "case", "modes", "session_fields", "expected"),
+    ("operation", "case", "faults", "session_fields", "expected"),
     _OBSERVED_OUTPUTS,
-    ids=[f"{row[0]}-{row[1]}" for row in _OBSERVED_OUTPUTS],
+    ids=[
+        "-".join(row[:2] if isinstance(row[0], str) else row.values[:2])
+        for row in _OBSERVED_OUTPUTS
+    ],
 )
 def test_observation_failures_never_carry_runner_text(
-    tmp_path, operation, case, modes, session_fields, expected
+    tmp_path, monkeypatch, operation, case, faults, session_fields, expected
 ):
     """005 FR-016: 0 canary occurrences in what an observation returns or raises."""
     from software_factory.runners.claude_local import ClaudeLocalRunner, Timeouts
 
+    guard = signal_guard.install(monkeypatch)  # `cancel` sends real signals
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
     handle, description = _launched_order(tmp_path, env)
     sessions_file = tmp_path / "stub.log.sessions"
     sessions = [{**s, **session_fields} for s in json.loads(sessions_file.read_text())]
     sessions_file.write_text(json.dumps(sessions))
-    claude = _observed_claude(tmp_path, modes)
+    claude = _observed_claude(tmp_path, faults)
     if case == "missing-executable":
         claude = tmp_path / "bin" / f"absent-{CANARY}"
     runner = ClaudeLocalRunner(
         root=tmp_path / "runner-root",
         claude=str(claude),
         env=env,
-        timeouts=Timeouts(start=1.5),
+        timeouts=Timeouts(start=1.5, stop=1.5),
     )
+    scan = faults.get("scan")
+    survivor = None
+    if scan == "survivor":
+        # A real process in the checkout whose kill is dropped, so the scan keeps reading its path.
+        workdir = tmp_path / "runner-root" / ORDER_ID / "work" / CANARY
+        workdir.mkdir()
+        survivor = subprocess.Popen(["sleep", "60"], cwd=workdir)
+        guard.swallow.add(survivor.pid)
+    elif scan:
+        scan_ran = _faulty_scan(tmp_path, monkeypatch, scan)
     before = len(calls(tmp_path / "stub.log"))
 
     try:
         result, exc = _OPERATIONS[operation](runner, handle, description), None
     except Exception as raised:  # noqa: BLE001 - the test inspects what was raised
         result, exc = None, raised
+    finally:
+        if survivor is not None:
+            guard.swallow.clear()
+            survivor.kill()
+            survivor.wait()
 
+    assert guard.refused == [], "no process outside the test's own may be signalled"
+    # The canary must really have been shown to the runner.
+    ran = [call["argv"][0] for call in calls(tmp_path / "stub.log")[before:]]
     if case != "missing-executable":
-        assert len(calls(tmp_path / "stub.log")) > before, (
-            "the stand-in must have run, or the canary was never shown to the runner"
-        )
+        assert "agents" in ran and set(faults) - {"relisting", "scan"} <= set(ran), ran
+    if "relisting" in faults:
+        assert ran.count("agents") == 2, ran
+    if survivor is not None:
+        assert guard.sent_to(survivor.pid), "the scan must have found the process"
+    elif scan:
+        assert scan_ran.exists(), "the faulty scan must have run"
     if expected is RunnerError:
         assert type(exc) is RunnerError, (
             f"{operation} must raise RunnerError, got raised={exc!r} result={result!r}"
@@ -408,6 +546,7 @@ def test_observation_failures_never_carry_runner_text(
 @pytest.mark.parametrize("operation", list(_OPERATIONS))
 def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation):
     """005 FR-016: list-form commands, no shell, only PATH, HOME, USER, no spend cap."""
+    guard = signal_guard.install(monkeypatch)  # `cancel` sends real signals
     allowed = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
     extra = {"ANTHROPIC_API_KEY": "sk-should-not-leak", "LOGNAME": "tester"}
     for name, value in extra.items():  # also real, in case the runner reads them
@@ -427,7 +566,11 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
 
     _OPERATIONS[operation](runner, handle, description)
 
-    assert started, f"{operation} must have run at least one command"
+    assert guard.refused == [], "no process outside the test's own may be signalled"
+    ran = {
+        "lsof" if args[0] == "/usr/sbin/lsof" else args[1] for args, _kwargs in started
+    }
+    assert ran == _COMMANDS[operation], f"{operation} ran {ran}"
     for args, kwargs in started:
         assert isinstance(args, list) and not kwargs.get("shell"), (
             f"commands take a list of arguments and no shell (FR-016): {args!r}"
