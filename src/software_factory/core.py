@@ -7,8 +7,10 @@ import time
 from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
+from software_factory.events import _event
 from software_factory.hashing import check_sealed_values, request_hash
 from software_factory.lifecycle import TRANSITIONS, check_actor, transition
+from software_factory.run_control import RunControl
 from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 
@@ -160,20 +162,7 @@ _LIST_FIELDS = ("order_id", "repo", "status", "updated_at")
 _LIVE_TOKENS: set[str] = set()
 
 
-def _event(type_, actor, from_status, to_status, at, *, reason=None, **extra):
-    """An event the store logs with its commit; the store adds the version, seq and order id."""
-    return {
-        "type": type_,
-        "actor": actor,
-        "reason": reason,
-        "from_status": from_status,
-        "to_status": to_status,
-        "at": at,
-        **extra,
-    }
-
-
-class OrderCore:
+class OrderCore(RunControl):
     def __init__(
         self, store_root, runners, *, clock=None, ids=None, launch_grace=60, store_options=None
     ):

@@ -27,6 +27,7 @@ ALLOWED_ACTORS: dict[str, frozenset[str]] = {
     "cancel_order": frozenset({"model", "operator"}),
     "dispatch": frozenset({"operator"}),
     "resolve": frozenset({"core"}),
+    "observe_order": frozenset({"core"}),
     "get_order": ACTORS,
     "get_events": ACTORS,
     "list_orders": ACTORS,

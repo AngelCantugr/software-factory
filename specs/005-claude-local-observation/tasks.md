@@ -96,13 +96,13 @@
 
 ### Codes, events and refusals
 
-- [ ] T040 [RED] Write failing test: the reason-code set gains exactly `RUN_TIMED_OUT`, `RUN_FAILED`, `STOP_UNCONFIRMED`, `TEARDOWN_INCOMPLETE`, `OUTPUTS_UNAVAILABLE` — `tests/unit/test_errors.py::test_reason_codes_exact_and_error_is_structured` (FR-009, FR-011, FR-012)
-- [ ] T041 [GREEN] Add the five reason codes — `src/software_factory/errors.py` (FR-009) (pairs: T040)
-- [ ] T042 [SKIP-TDD: pure move, no behaviour change] Move the `_event` builder from `core.py` to a new `events.py` and import it back — `src/software_factory/events.py`, `src/software_factory/core.py`
-- [ ] T043 [RED] Write failing test: `observe_order` refuses actors `model`, `operator` and a non-string with `INVALID_ACTOR`, an unknown id with `ORDER_NOT_FOUND`, and `draft`, `sealed` and `launching` orders with `INVALID_TRANSITION`, with 0 runner calls and 0 new events — `tests/integration/test_observe.py::test_observe_refusals` (FR-009)
-- [ ] T044 [GREEN] Add `observe_order` (actor `core`) with its checks in order actor, existence, status, in a new `RunControl` mixin — `src/software_factory/run_control.py`, `src/software_factory/core.py`, `src/software_factory/lifecycle.py`; also add the `observe_order` row to the expected table in `tests/unit/test_actors.py` (FR-009) (pairs: T043)
-- [ ] T045 [RED] Write failing test: the book audit accepts `run_finished`, `released`, `stop_unconfirmed` and `teardown_incomplete` as events that leave the status unchanged, and rejects one that changes it — `tests/unit/test_book_audit.py::test_run_events_do_not_move_status` (FR-015)
-- [ ] T046 [GREEN] Teach the audit the four event-only types — `tests/support/audit.py` (FR-015) (pairs: T045)
+- [x] T040 [RED] Write failing test: the reason-code set gains exactly `RUN_TIMED_OUT`, `RUN_FAILED`, `STOP_UNCONFIRMED`, `TEARDOWN_INCOMPLETE`, `OUTPUTS_UNAVAILABLE` — `tests/unit/test_errors.py::test_reason_codes_exact_and_error_is_structured` (FR-009, FR-011, FR-012)
+- [x] T041 [GREEN] Add the five reason codes — `src/software_factory/errors.py` (FR-009) (pairs: T040)
+- [x] T042 [SKIP-TDD: pure move, no behaviour change] Move the `_event` builder from `core.py` to a new `events.py` and import it back — `src/software_factory/events.py`, `src/software_factory/core.py`
+- [x] T043 [RED] Write failing test: `observe_order` refuses actors `model`, `operator` and a non-string with `INVALID_ACTOR`, an unknown id with `ORDER_NOT_FOUND`, and `draft`, `sealed` and `launching` orders with `INVALID_TRANSITION`, with 0 runner calls and 0 new events — `tests/integration/test_observe.py::test_observe_refusals` (FR-009)
+- [x] T044 [GREEN] Add `observe_order` (actor `core`) with its checks in order actor, existence, status, in a new `RunControl` mixin — `src/software_factory/run_control.py`, `src/software_factory/core.py`, `src/software_factory/lifecycle.py`; also add the `observe_order` row to the expected table in `tests/unit/test_actors.py` (FR-009) (pairs: T043)
+- [x] T045 [RED] Write failing test: the book audit accepts `run_finished`, `released`, `stop_unconfirmed` and `teardown_incomplete` as events that leave the status unchanged, and rejects one that changes it — `tests/unit/test_book_audit.py::test_run_events_do_not_move_status` (FR-015)
+- [x] T046 [GREEN] Teach the audit the four event-only types — `tests/support/audit.py` (FR-015) (pairs: T045)
 
 ### The FR-009 table
 
