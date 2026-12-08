@@ -242,7 +242,7 @@ def test_live_marker_makes_resolve_inconclusive(core, store, runner, fixed_clock
             "resolve must not call lookup while the marker's process is alive (FR-021)"
         )
     finally:
-        runner.release()
+        runner.open_launch_gate()
         thread.join(TIMEOUT)
     assert not thread.is_alive(), "the blocked dispatch did not finish after release"
     assert "error" not in result, f"dispatch failed: {result.get('error')!r}"

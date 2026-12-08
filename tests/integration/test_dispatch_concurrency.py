@@ -160,7 +160,7 @@ def test_second_dispatch_refused_while_launch_in_flight(core, runner):
         assert second_done.get("code") == "ALREADY_DISPATCHED", second_done
         assert thread.is_alive(), "dispatch A must still be blocked in the runner"
     finally:
-        runner.release()
+        runner.open_launch_gate()
         thread.join(TIMEOUT)
 
     assert not thread.is_alive(), "dispatch A did not finish after release"

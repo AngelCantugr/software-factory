@@ -19,6 +19,8 @@ class FakeRunner:
         self._raise_on_lookup: Exception | None = None
         self._launch_handle = None
         self.hook = None
+        self._observation_returns: dict = {}
+        self._observation_errors: dict[str, Exception] = {}
 
     def launch(self, order_id, launch_description):
         self._record(order_id, "launch")
@@ -40,11 +42,35 @@ class FakeRunner:
             raise self._raise_on_lookup
         return self._lookup_handle
 
+    def poll(self, order_id, handle):
+        return self._observe(order_id, "poll")
+
+    def cancel(self, order_id, handle):
+        return self._observe(order_id, "cancel")
+
+    def collect(self, order_id, handle, launch_description):
+        return self._observe(order_id, "collect")
+
+    def release(self, order_id, handle, launch_description):
+        return self._observe(order_id, "release")
+
     def launch_count(self, order_id) -> int:
         return self._count(order_id, "launch")
 
     def lookup_count(self, order_id) -> int:
         return self._count(order_id, "lookup")
+
+    def poll_count(self, order_id) -> int:
+        return self._count(order_id, "poll")
+
+    def cancel_count(self, order_id) -> int:
+        return self._count(order_id, "cancel")
+
+    def collect_count(self, order_id) -> int:
+        return self._count(order_id, "collect")
+
+    def release_count(self, order_id) -> int:
+        return self._count(order_id, "release")
 
     def raise_on_launch(self, exc) -> None:
         self._raise_on_launch = exc
@@ -58,15 +84,46 @@ class FakeRunner:
     def raise_on_lookup(self, exc) -> None:
         self._raise_on_lookup = exc
 
+    def poll_returns(self, value) -> None:
+        self._observation_returns["poll"] = value
+
+    def cancel_returns(self, value) -> None:
+        self._observation_returns["cancel"] = value
+
+    def collect_returns(self, value) -> None:
+        self._observation_returns["collect"] = value
+
+    def release_returns(self, value) -> None:
+        self._observation_returns["release"] = value
+
+    def raise_on_poll(self, exc) -> None:
+        self._observation_errors["poll"] = exc
+
+    def raise_on_cancel(self, exc) -> None:
+        self._observation_errors["cancel"] = exc
+
+    def raise_on_collect(self, exc) -> None:
+        self._observation_errors["collect"] = exc
+
+    def raise_on_release(self, exc) -> None:
+        self._observation_errors["release"] = exc
+
     def block_launch(self) -> None:
         self._gate = threading.Event()
 
-    def release(self) -> None:
+    def open_launch_gate(self) -> None:
         if self._gate is not None:
             self._gate.set()
 
     def exit_after_launch(self, code) -> None:
         self._exit_code = code
+
+    def _observe(self, order_id, method):
+        """Log the call, then raise or return what was scripted (None when nothing was)."""
+        self._record(order_id, method)
+        if method in self._observation_errors:
+            raise self._observation_errors[method]
+        return self._observation_returns.get(method)
 
     def _record(self, order_id, method) -> None:
         line = json.dumps({"order_id": order_id, "method": method}) + "\n"

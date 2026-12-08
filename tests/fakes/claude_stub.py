@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stand-in `claude` executable (spec FR-012, research R8).
 
-Records every invocation and mimics the two CLI shapes the runner uses (s4-findings.md rows 18, 21):
+Records every invocation and mimics the CLI shapes the runner uses (s4-findings.md rows 18, 21;
+s7-findings.md Q1, Q4):
 
 * ``claude --bg -n <name> ...`` prints ``backgrounded · <8 hex> · <name>``.
 * ``claude agents --json --all --cwd <dir>`` prints a JSON array of the sessions started with that
@@ -15,8 +16,14 @@ Configuration (environment variables, set by a per-test wrapper because the runn
 * ``STUB_CANARY``: string printed on stdout and stderr in mode ``canary``.
 * ``STUB_DELAY``: N, the number of listing calls that list nothing in mode ``delay``.
 
-``claude stop <id>`` is recorded and succeeds; ``claude rm <id>`` is recorded and drops that session
-from the listing state.
+``claude stop <id>`` drops that session's ``pid`` and ``status``, and marks it ``stopped`` if it was
+``working`` or ``blocked``; ``claude rm <id>`` drops the session from the listing state. Both are
+recorded and succeed.
+
+``STUB_STOP_MODE``, ``STUB_RM_MODE`` and ``STUB_AGENTS_MODE`` replace ``STUB_MODE`` for that command
+only (``fail``, ``hang`` or ``canary``), leaving the sessions as they were.
+
+Tests call ``set_state`` to put a session in any ``state``, with or without its ``pid`` and ``status``.
 
 State files live next to ``STUB_LOG`` so they survive across processes (each call is a new process):
 ``<STUB_LOG>.sessions`` (JSON list of started sessions) and ``<STUB_LOG>.listings`` (the durable count
@@ -31,6 +38,8 @@ import uuid
 from pathlib import Path
 
 ALLOWLIST = ("PATH", "HOME", "USER")
+PROCESS_KEYS = ("pid", "status")
+COMMANDS_WITH_OWN_MODE = ("stop", "rm", "agents")
 
 
 def _log_path():
@@ -38,9 +47,13 @@ def _log_path():
     return Path(value) if value else None
 
 
+def _sibling(log, suffix):
+    return log.with_name(log.name + suffix)
+
+
 def _state_path(suffix):
     log = _log_path()
-    return log.with_name(log.name + suffix) if log else None
+    return _sibling(log, suffix) if log else None
 
 
 def _record(argv):
@@ -56,11 +69,15 @@ def _record(argv):
         handle.write(json.dumps(entry) + "\n")
 
 
-def _load_sessions():
-    path = _state_path(".sessions")
+def _load_sessions(path):
     if path is None or not path.exists():
         return []
     return json.loads(path.read_text())
+
+
+def _save_sessions(path, sessions):
+    if path is not None:
+        path.write_text(json.dumps(sessions))
 
 
 def _entry(session_id, name, cwd):
@@ -79,21 +96,44 @@ def _entry(session_id, name, cwd):
 
 def _start(argv):
     name = argv[argv.index("-n") + 1] if "-n" in argv else "unnamed"
-    sessions = _load_sessions()
-    entry = _entry(uuid.uuid4().hex[:8], name, os.path.realpath(os.getcwd()))
-    sessions.append(entry)
     path = _state_path(".sessions")
-    if path is not None:
-        path.write_text(json.dumps(sessions))
+    entry = _entry(uuid.uuid4().hex[:8], name, os.path.realpath(os.getcwd()))
+    _save_sessions(path, [*_load_sessions(path), entry])
     print(f"backgrounded · {entry['id']} · {name}")
 
 
 def _drop(session_id):
     """`claude rm <id>`: remove the session from the listing state."""
     path = _state_path(".sessions")
-    if path is not None:
-        kept = [s for s in _load_sessions() if s["id"] != session_id]
-        path.write_text(json.dumps(kept))
+    _save_sessions(path, [s for s in _load_sessions(path) if s["id"] != session_id])
+
+
+def _drop_process(session):
+    for key in PROCESS_KEYS:
+        session.pop(key, None)
+
+
+def _stop(session_id):
+    """`claude stop <id>`: a finished or failed session keeps its state (s7-findings.md Q1, Q4)."""
+    path = _state_path(".sessions")
+    sessions = _load_sessions(path)
+    for session in sessions:
+        if session["id"] == session_id:
+            if session["state"] in ("working", "blocked"):
+                session["state"] = "stopped"
+            _drop_process(session)
+    _save_sessions(path, sessions)
+
+
+def set_state(log_path, session_id, state, *, keep_process):
+    """Test control, not a CLI command: set one session's ``state`` without logging a call."""
+    path = _sibling(Path(log_path), ".sessions")
+    sessions = _load_sessions(path)
+    session = next(s for s in sessions if s["id"] == session_id)
+    session["state"] = state
+    if not keep_process:
+        _drop_process(session)
+    _save_sessions(path, sessions)
 
 
 def _next_listing_count():
@@ -115,7 +155,8 @@ def _list(argv, mode):
     if mode == "delay" and count <= int(os.environ.get("STUB_DELAY", "0")):
         print("[]")
         return
-    entries = [s for s in _load_sessions() if cwd is None or s["cwd"] == cwd]
+    sessions = _load_sessions(_state_path(".sessions"))
+    entries = [s for s in sessions if cwd is None or s["cwd"] == cwd]
     if mode == "dup":
         entries = entries + [
             {**e, "id": uuid.uuid4().hex[:8], "sessionId": str(uuid.uuid4())}
@@ -124,8 +165,18 @@ def _list(argv, mode):
     print(json.dumps(entries))
 
 
+def _mode_for(argv):
+    command = argv[0] if argv else None
+    own = (
+        os.environ.get(f"STUB_{command.upper()}_MODE")
+        if command in COMMANDS_WITH_OWN_MODE
+        else None
+    )
+    return own or os.environ.get("STUB_MODE", "ok")
+
+
 def main(argv):
-    mode = os.environ.get("STUB_MODE", "ok")
+    mode = _mode_for(argv)
     _record(argv)
     if mode == "hang":
         while True:
@@ -140,6 +191,8 @@ def main(argv):
         return 1
     if argv[:1] == ["agents"]:
         _list(argv, mode)
+    elif argv[:1] == ["stop"] and len(argv) > 1:
+        _stop(argv[1])
     elif argv[:1] == ["rm"] and len(argv) > 1:
         _drop(argv[1])
     elif "--bg" in argv:
