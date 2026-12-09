@@ -179,7 +179,8 @@ tasks:
     desc: "Opt-in paid acceptance run of the claude-local runner against the real CLI (SF_ACCEPTANCE=1)."
     interactive: true
     cmds:
-      - uv run python scripts/acceptance_claude_local.py
+      # A target exported in the shell would otherwise make this task pay for another run.
+      - env -u SF_ACCEPTANCE_TARGET uv run python scripts/acceptance_claude_local.py
 
   acceptance:claude-local-observe:
     # 005 FR-018: the same opt-in and typed `yes` as above, for the observe, cancel and time-limit run.

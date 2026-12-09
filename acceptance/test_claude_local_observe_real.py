@@ -139,6 +139,9 @@ def test_real_observe_cancel_timeout(tmp_path):
         assert _git(repo, "rev-parse", "--verify", f"refs/heads/{branch}") == tip, (
             "teardown must leave the branch at the same commit"
         )
+        assert _git(repo, "ls-tree", "--name-only", tip, "hello.txt") == "hello.txt", (
+            "the surviving commit must hold the file the run was told to write"
+        )
 
         # Order 2: cancelled straight after dispatch.
         cancelled = dispatch(LONG_BRIEF)
