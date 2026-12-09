@@ -192,8 +192,9 @@
       attest: Angel follows `specs/005-claude-local-observation/quickstart.md`, including the teardown retry command, and notes any step that fails; the file is corrected in the same PR.
 - [ ] T096 [VERIFY: check] The 004 timing gate still passes (SC-006)
       check: `task runner:time`
-- [ ] T097 [VERIFY: check] PR 5 suite is green with 0 skipped (FR-017, SC-006)
+- [x] T097 [VERIFY: check] PR 5 suite is green with 0 skipped (FR-017, SC-006)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=6f8245cfdc2aff485efc264b28179c20c926c119 log-sha256=4dbe23411f99b5a610ab4f46026ccb8b1968449c8556f2943d41b445c6a66803 at=2026-12-09T04:52:12Z
 
 ---
 
