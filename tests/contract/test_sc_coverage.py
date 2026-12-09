@@ -221,6 +221,38 @@ def test_every_004_success_criterion_has_named_tests():
             assert exists, f"{criterion}: {entry} is not in the collected suite"
 
 
+SC_COVERAGE_005 = {
+    "005/SC-001": [
+        "tests/integration/test_observe.py::test_observe_refusals",
+        "tests/integration/test_observe.py::test_before_limit_nothing_changes",
+        "tests/integration/test_observe.py::test_unreadable_poll_changes_nothing",
+        "tests/integration/test_observe.py::test_finished_is_recorded_once",
+        "tests/integration/test_observe.py::test_failed_run_keeps_checkout",
+        "tests/integration/test_observe.py::test_timeout_records_then_stops",
+    ],
+    "005/SC-002": [
+        "tests/integration/test_run_concurrency.py::test_twenty_concurrent_calls_record_once",
+        "tests/integration/test_run_concurrency.py::test_conflict_while_recording_release",
+    ],
+    "005/SC-003": [
+        "tests/integration/test_claude_local_text.py::test_observation_failures_never_carry_runner_text",
+        "tests/integration/test_observe.py::test_unreadable_poll_changes_nothing",
+        "tests/integration/test_observe.py::test_each_teardown_failure_has_its_own_single_event",
+    ],
+    "005/SC-004": [
+        "tests/integration/test_observation_release.py::test_release_removes_sessions_and_checkout_keeps_branch",
+        "tests/integration/test_observation_release.py::test_cancel_kills_processes_in_the_checkout",
+        "tests/integration/test_observation_release.py::test_cancel_raises_when_processes_unconfirmed",
+    ],
+    "005/SC-005": ["specs/005-claude-local-observation/acceptance-runs.md"],
+    "005/SC-006": ["specs/005-claude-local-observation/timings.md"],
+    "005/SC-007": [
+        "tests/integration/test_observation_commit.py::test_collect_runs_no_hook_and_ignores_rewritten_gitfile",
+        "tests/integration/test_observation_commit.py::test_collect_commits_leftover_work_once",
+    ],
+}
+
+
 # 005 success criteria (spec.md SC-001..SC-007) to the artifacts plan.md "SC to artifact" names.
 _ARTIFACTS_005 = {
     "005/SC-001": ("tests/integration/test_observe.py",),

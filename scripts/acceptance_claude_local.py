@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Opt-in, paid acceptance run for the claude-local runner (spec FR-013, FR-014; research R8a).
+"""Opt-in, paid acceptance runs for the claude-local runner (004 FR-013, FR-014; 005 FR-018).
 
-Order: no ``SF_ACCEPTANCE=1`` -> say why, exit 0; opt-in without a terminal or an answer other than
-``yes`` -> exit 2; otherwise run pytest on ``acceptance/`` with ``SF_ACCEPTANCE_RESULT`` set, append one
-line to the runs file and exit with pytest's code. Unreadable token usage fails the run (fail closed).
+Order: no ``SF_ACCEPTANCE=1`` -> say why, exit 0; opt-in with an unknown target, without a terminal or
+with an answer other than ``yes`` -> exit 2; otherwise run pytest on the target's test file with
+``SF_ACCEPTANCE_RESULT`` set, append one line to the target's runs file and exit with pytest's code.
+Unreadable token usage fails the run (fail closed).
 
-Environment seams: ``SF_ACCEPTANCE``, ``SF_ACCEPTANCE_RUNS_FILE``, ``SF_ACCEPTANCE_PYTEST``,
-``SF_ACCEPTANCE_MODEL``, ``SF_ACCEPTANCE_RESULT`` (set by this script for pytest).
+Environment seams: ``SF_ACCEPTANCE``, ``SF_ACCEPTANCE_TARGET`` (unset or ``observe``),
+``SF_ACCEPTANCE_RUNS_FILE``, ``SF_ACCEPTANCE_PYTEST``, ``SF_ACCEPTANCE_MODEL``,
+``SF_ACCEPTANCE_RESULT`` (set by this script for pytest).
 """
 
 import json
@@ -20,7 +22,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-DEFAULT_RUNS_FILE = REPO / "specs" / "004-claude-local-runner" / "acceptance-runs.md"
+# SF_ACCEPTANCE_TARGET -> (pytest file, spec directory of the runs file). One file per target, so
+# neither run pays for the other's sessions.
+TARGETS = {
+    None: ("acceptance/test_claude_local_real.py", "004-claude-local-runner"),
+    "observe": (
+        "acceptance/test_claude_local_observe_real.py",
+        "005-claude-local-observation",
+    ),
+}
 DEFAULT_MODEL = "claude-haiku-5-5"
 UNREADABLE = "unreadable"
 
@@ -86,11 +96,22 @@ def main() -> int:
     if os.environ.get("SF_ACCEPTANCE") != "1":
         print("Acceptance run skipped: set SF_ACCEPTANCE=1 to opt in to this paid run.")
         return 0
+    name = os.environ.get("SF_ACCEPTANCE_TARGET")
+    if name not in TARGETS:
+        # Never fall back to the default: that would pay for a run nobody asked for.
+        print(
+            "Unknown SF_ACCEPTANCE_TARGET: unset it or use `observe`; nothing was run."
+        )
+        return 2
+    test_file, spec_dir = TARGETS[name]
     model = os.environ.get("SF_ACCEPTANCE_MODEL", DEFAULT_MODEL)
     if not _confirmed(model):
         return 2
 
-    runs_file = Path(os.environ.get("SF_ACCEPTANCE_RUNS_FILE", DEFAULT_RUNS_FILE))
+    runs_file = Path(
+        os.environ.get("SF_ACCEPTANCE_RUNS_FILE")
+        or REPO / "specs" / spec_dir / "acceptance-runs.md"
+    )
     command = shlex.split(
         os.environ.get("SF_ACCEPTANCE_PYTEST")
         or f"{shlex.quote(sys.executable)} -m pytest"
@@ -103,7 +124,7 @@ def main() -> int:
             "SF_ACCEPTANCE_MODEL": model,
         }
         code = subprocess.run(
-            [*command, "acceptance", "-p", "no:cacheprovider"],
+            [*command, test_file, "-p", "no:cacheprovider"],
             cwd=REPO,
             env=env,
             check=False,

@@ -1,11 +1,13 @@
 """Teardown for the acceptance run (spec FR-013; S4 findings rows 31-33).
 
 Stops and removes every session the run started (addressed by the short ``id``), removes each order's
-worktree and branch, and asserts the listing shows none of the orders' sessions. Best effort: every step
-is attempted for every order id, the errors are collected and raised together at the end.
+worktree and branch, and asserts the listing shows none of the orders' sessions. A session or checkout
+that is already gone, as after the factory's own teardown, is not an error (005 FR-018). Best effort:
+every step is attempted for every order id, the errors are collected and raised together at the end.
 """
 
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from os import PathLike
@@ -46,6 +48,16 @@ def _worktree(root: str | PathLike[str], order_id: str) -> Path:
     return worktree
 
 
+def _checkout_is_gone(worktree: Path, repo: str | PathLike[str]) -> bool:
+    """True only when nothing is on disk and git no longer registers the worktree."""
+    try:
+        os.lstat(worktree)  # unlike exists(), a path that cannot be inspected raises
+    except FileNotFoundError:
+        listing = _run(["git", "worktree", "list", "--porcelain", "-z"], repo)
+        return f"worktree {worktree}" not in listing.split("\0")
+    return False
+
+
 def teardown(
     *,
     claude: str,
@@ -79,7 +91,13 @@ def teardown(
         else:
             attempt([claude, "rm", session_id])
     for oid in order_ids:
-        attempt(["git", "worktree", "remove", "--force", str(worktrees[oid])])
+        try:
+            gone = _checkout_is_gone(worktrees[oid], repo)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            gone = False
+            errors.append(f"checkout of {oid}: {exc}")
+        if not gone:
+            attempt(["git", "worktree", "remove", "--force", str(worktrees[oid])])
         attempt(["git", "branch", "-D", f"factory/{oid}"])
     try:
         remaining = _session_ids(claude, names, repo)
