@@ -25,6 +25,7 @@ import importlib
 import json
 import os
 import stat
+import subprocess
 
 import pytest
 
@@ -53,8 +54,6 @@ def _teardown_fn():
 
 
 def _listing(claude, repo):
-    import subprocess
-
     out = subprocess.run(
         [str(claude), "agents", "--json", "--all"],
         capture_output=True,
@@ -163,4 +162,64 @@ def test_failing_stop_makes_teardown_raise(tmp_path):
     )
     assert len(_listing(inner, repo)) == 2, (
         "sessions whose stop failed must not be reported as removed (FR-013)"
+    )
+
+
+def _release(claude, repo, root, order_id, handle):
+    """What the factory's own teardown leaves behind: no session and no checkout, the branch kept."""
+    for verb in ("stop", "rm"):
+        subprocess.run([str(claude), verb, handle], cwd=repo, check=True)
+    git_out(repo, "worktree", "remove", "--force", str(root / order_id / "work"))
+
+
+def test_teardown_tolerates_a_released_order(tmp_path):
+    """005 FR-018: the acceptance run cleans up after orders the factory already tore down, and a
+    missing checkout never hides a session that is still listed."""
+    claude, _log, _ = make_wrapper(tmp_path)
+    repo, root, handles = _launch_two(tmp_path, claude)
+    _release(claude, repo, root, ORDER_ID, handles[ORDER_ID])
+    assert not (root / ORDER_ID / "work").exists(), "precondition: checkout removed"
+    assert [s["id"] for s in _listing(claude, repo)] == [handles[SECOND_ORDER_ID]], (
+        "precondition: only the second order's session is still listed"
+    )
+
+    teardown = _teardown_fn()
+    try:
+        teardown(
+            claude=str(claude),
+            order_ids=[ORDER_ID, SECOND_ORDER_ID],
+            root=root,
+            repo=repo,
+        )
+    except RuntimeError as exc:
+        pytest.fail(
+            "teardown must succeed when an order's checkout and session were already "
+            f"removed (FR-018), but raised: {exc}"
+        )
+
+    assert _listing(claude, repo) == [], "the unreleased order's session must be ended"
+    assert not (root / SECOND_ORDER_ID / "work").exists(), (
+        "the unreleased order's checkout must be removed"
+    )
+    assert branch_names(repo) == ["main"], (
+        "both order branches must be deleted, the released order's included"
+    )
+
+    # A released checkout whose session is still listed (`rm` exits 0 but does nothing) must raise.
+    remaining = tmp_path / "session-remains"
+    remaining.mkdir()
+    inner, _log, _ = make_wrapper(remaining)
+    stubborn = remaining / "bin" / "claude-rm-does-nothing"
+    stubborn.write_text(
+        f'#!/bin/sh\nif [ "$1" = "rm" ]; then exit 0; fi\nexec "{inner}" "$@"\n'
+    )
+    stubborn.chmod(stubborn.stat().st_mode | stat.S_IXUSR)
+    repo, root, handles = _launch_two(remaining, inner)
+    git_out(repo, "worktree", "remove", "--force", str(root / ORDER_ID / "work"))
+
+    teardown = _teardown_fn()
+    with pytest.raises(RuntimeError) as excinfo:
+        teardown(claude=str(stubborn), order_ids=[ORDER_ID], root=root, repo=repo)
+    assert handles[ORDER_ID] in str(excinfo.value), (
+        f"the error must name the session that remains, got: {excinfo.value}"
     )

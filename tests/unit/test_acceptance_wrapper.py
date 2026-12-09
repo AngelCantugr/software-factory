@@ -4,10 +4,13 @@ The wrapper runs as a subprocess. Seams (documented for the GREEN task; each is 
 the wrapper must honour, because the spec and plan name none):
 
 - ``SF_ACCEPTANCE``: opt-in; only the value ``1`` opts in (spec FR-013).
-- ``SF_ACCEPTANCE_RUNS_FILE``: path of the runs file the wrapper appends to; default
-  ``specs/004-claude-local-runner/acceptance-runs.md``.
+- ``SF_ACCEPTANCE_TARGET`` (005, FR-018): unset runs ``acceptance/test_claude_local_real.py`` and
+  appends to ``specs/004-claude-local-runner/acceptance-runs.md``; ``observe`` runs
+  ``acceptance/test_claude_local_observe_real.py`` and appends to
+  ``specs/005-claude-local-observation/acceptance-runs.md``.
+- ``SF_ACCEPTANCE_RUNS_FILE``: path of the runs file the wrapper appends to; overrides the target's.
 - ``SF_ACCEPTANCE_PYTEST``: shell-split command that replaces ``python -m pytest``; the wrapper appends
-  its arguments (``acceptance`` and ``-p no:cacheprovider``, research R8a) to it.
+  its arguments (the target's test file and ``-p no:cacheprovider``, research R8a) to it.
 - Confirmation is read from a real terminal: tests give the wrapper a pty (stdin, stdout and stderr on
   the slave end) and type the answer through the master. A pipe or /dev/null never confirms.
 - ``SF_ACCEPTANCE_MODEL``: the model the prompt names; default is the wrapper's small model.
@@ -32,6 +35,10 @@ REPO = Path(__file__).resolve().parents[2]
 WRAPPER = REPO / "scripts" / "acceptance_claude_local.py"
 MODEL = "sentinel-model-7"
 HEADER = "# Acceptance runs\n\n| date | cli | tokens | seconds | result |\n"
+TEST_004 = "acceptance/test_claude_local_real.py"
+TEST_005 = "acceptance/test_claude_local_observe_real.py"
+RUNS_004 = "specs/004-claude-local-runner/acceptance-runs.md"
+RUNS_005 = "specs/005-claude-local-observation/acceptance-runs.md"
 
 # Stand-in for pytest: records argv and whether SF_ACCEPTANCE_RESULT was given, writes the result JSON
 # the real acceptance test would write, and exits with the code in STUB_PYTEST_EXIT.
@@ -56,6 +63,7 @@ class Env:
     def __init__(self, tmp_path: Path):
         tmp_path.mkdir(parents=True, exist_ok=True)
         self.tmp = tmp_path
+        self.wrapper = WRAPPER
         self.runs = tmp_path / "acceptance-runs.md"
         self.runs.write_text(HEADER)
         self.log = tmp_path / "pytest-calls.jsonl"
@@ -85,7 +93,7 @@ class Env:
     def run(self, stdin: str | None, **env) -> subprocess.CompletedProcess:
         """Run the wrapper with a pipe (or /dev/null) on stdin: no TTY."""
         return subprocess.run(
-            [sys.executable, str(WRAPPER)],
+            [sys.executable, str(self.wrapper)],
             input=stdin,
             stdin=None if stdin is not None else subprocess.DEVNULL,
             capture_output=True,
@@ -100,7 +108,7 @@ class Env:
         """Run the wrapper on a pseudo-terminal and type `answer` into it."""
         master, slave = pty.openpty()
         proc = subprocess.Popen(
-            [sys.executable, str(WRAPPER)],
+            [sys.executable, str(self.wrapper)],
             stdin=slave,
             stdout=slave,
             stderr=slave,
@@ -155,6 +163,16 @@ def _out(p: subprocess.CompletedProcess) -> str:
     return p.stdout + p.stderr
 
 
+def _test_paths(argv: list[str], repo: Path) -> list[str]:
+    """The repo-relative acceptance paths pytest was pointed at, relative or absolute on the argv."""
+    root = repo.resolve()
+    return [
+        os.path.relpath((root / a).resolve(), root)
+        for a in argv
+        if a.endswith(".py") or Path(a).name == "acceptance"
+    ]
+
+
 @pytest.mark.parametrize("opt_in", [None, "", "0", "yes"])
 def test_no_opt_in_runs_nothing(tmp_path, opt_in):
     """FR-013/FR-014: without SF_ACCEPTANCE=1 print why, exit 0, run no pytest, append no line."""
@@ -207,7 +225,7 @@ def test_confirmation_required_and_shows_the_cap(tmp_path):
 
 
 def test_run_appends_one_line_and_propagates_exit(tmp_path):
-    """FR-014: after `yes` run pytest on acceptance/, append exactly one line, exit with pytest's code;
+    """FR-014: after `yes` run pytest on the target's test file, append exactly one line, exit with pytest's code;
     a failing pytest (the real acceptance test fails when the CLI is missing or logged out, T085) gives
     exit 1 and a fail line; unreadable token usage fails closed. Typed `yes` goes through a pty."""
     now = datetime.now(tz=UTC).date()
@@ -224,8 +242,9 @@ def test_run_appends_one_line_and_propagates_exit(tmp_path):
     assert len(calls) == 1, (
         f"after `yes` the wrapper must run pytest exactly once, ran {len(calls)}: {_out(p)!r}"
     )
-    assert any(a.rstrip("/") == "acceptance" for a in calls[0]["argv"]), (
-        f"pytest must be run on the acceptance/ directory, argv was {calls[0]['argv']}"
+    assert _test_paths(calls[0]["argv"], REPO) == [TEST_004], (
+        f"with no SF_ACCEPTANCE_TARGET pytest must be run on {TEST_004} only, "
+        f"argv was {calls[0]['argv']}"
     )
     assert calls[0]["result"], (
         "the wrapper must hand pytest a SF_ACCEPTANCE_RESULT path to write usage to"
@@ -307,3 +326,74 @@ def test_run_appends_one_line_and_propagates_exit(tmp_path):
         assert fields(lines[0])[-1] == "fail", (
             f"unreadable usage ({mode}) must be recorded as fail, not pass: {lines[0]!r}"
         )
+
+
+def _fake_repo_env(tmp_path: Path) -> tuple[Env, Path, dict[str, Path]]:
+    """An Env running a copy of the wrapper inside a throwaway repo, so the default runs files are
+    exercised without touching the checked-in ones (and no real acceptance test is reachable)."""
+    e = Env(tmp_path)
+    repo = tmp_path / "repo"
+    e.wrapper = repo / "scripts" / WRAPPER.name
+    e.wrapper.parent.mkdir(parents=True)
+    e.wrapper.write_text(WRAPPER.read_text())
+    runs = {name: repo / name for name in (RUNS_004, RUNS_005)}
+    for path in runs.values():
+        path.parent.mkdir(parents=True)
+        path.write_text(HEADER)
+    e.base["SF_ACCEPTANCE_RUNS_FILE"] = None
+    return e, repo, runs
+
+
+@pytest.mark.parametrize(
+    ("target", "test_file", "runs_file"),
+    [(None, TEST_004, RUNS_004), ("observe", TEST_005, RUNS_005)],
+    ids=["default", "observe"],
+)
+def test_target_selects_test_and_runs_file(tmp_path, target, test_file, runs_file):
+    """005 FR-018: SF_ACCEPTANCE_TARGET picks the one pytest file and the runs file (default: 004's),
+    and the opt-in, typed `yes`, model and paid rules hold for each target."""
+    selected = {"SF_ACCEPTANCE_TARGET": target}
+
+    e, repo, runs = _fake_repo_env(tmp_path / "confirmed")
+    p = e.run_tty("yes\n", SF_ACCEPTANCE="1", **selected)
+    calls = e.pytest_calls()
+    assert len(calls) == 1, (
+        f"after `yes` the wrapper must run pytest exactly once, ran {len(calls)}: {_out(p)!r}"
+    )
+    assert _test_paths(calls[0]["argv"], repo) == [test_file], (
+        f"target {target!r} must run {test_file} only (neither task pays for the other's "
+        f"sessions), argv was {calls[0]['argv']}"
+    )
+    assert p.returncode == 0, f"a passing run must exit 0: {_out(p)!r}"
+    for name, path in runs.items():
+        added = path.read_text().removeprefix(HEADER).splitlines()
+        if name == runs_file:
+            assert len(added) == 1 and added[0].endswith("| pass |"), (
+                f"target {target!r} must append one pass line to {name}, got {added!r}"
+            )
+        else:
+            assert added == [], (
+                f"target {target!r} must leave {name} untouched, got {added!r}"
+            )
+
+    def assert_nothing_ran(env, files, returncode, proc, why):
+        assert proc.returncode == returncode, (
+            f"{why}: target {target!r} must exit {returncode}, got {proc.returncode}: {_out(proc)!r}"
+        )
+        assert env.pytest_calls() == [], f"{why}: target {target!r} must run no pytest"
+        for name, path in files.items():
+            assert path.read_text() == HEADER, f"{why}: {name} must gain no line"
+
+    e, _, runs = _fake_repo_env(tmp_path / "no-opt-in")
+    assert_nothing_ran(e, runs, 0, e.run_tty("yes\n", **selected), "no opt-in")
+
+    e, _, runs = _fake_repo_env(tmp_path / "no-tty")
+    proc = e.run("yes\n", SF_ACCEPTANCE="1", **selected)
+    assert_nothing_ran(e, runs, 2, proc, "piped `yes`")
+
+    e, _, runs = _fake_repo_env(tmp_path / "not-yes")
+    proc = e.run_tty("y\n", SF_ACCEPTANCE="1", **selected)
+    assert MODEL in _out(proc) and re.search(r"\bpaid\b", _out(proc), re.IGNORECASE), (
+        f"target {target!r}: the prompt must name the model and say the run is paid: {_out(proc)!r}"
+    )
+    assert_nothing_ran(e, runs, 2, proc, "answer other than `yes`")
