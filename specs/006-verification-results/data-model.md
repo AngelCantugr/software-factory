@@ -7,9 +7,14 @@ Field meanings for orders, requests, approvals, attempts, responses and events a
 
 | Table | Key | Columns | Enforced by the store |
 |---|---|---|---|
-| `verifications` | `order_id` (FK `orders`) | `request_hash`, `head_sha`, `outcome` (`CHECK` in `delivered`, `partial`), `started_at`, `finished_at` | no update, no delete, no replace (`STORE_IMMUTABLE`); written only by a `commit` carrying `verification=` |
+| `verifications` | `order_id` (FK `orders`) | `request_hash`, `head_sha` (NULL only when the branch did not resolve), `outcome` (`CHECK` in `delivered`, `partial`), `started_at`, `finished_at` | no update, no delete, no replace (`STORE_IMMUTABLE`); written only by a `commit` carrying `verification=` |
 | `verification_checks` | `(order_id, seq)` (FK `verifications`) | `kind`, `ref`, `outcome`, `reason`, `exit_code`, `duration_ms`, `found`, `needed` | no update, no delete, no replace; `kind` and `outcome` `CHECK`ed to the closed sets below; `reason` NULL if and only if `outcome` is `pass` (`CHECK`) |
-| `verify_claims` | `order_id` (FK `orders`) | `holder_pid`, `holder_started_at` (integer ticks or ISO text, NULL if unreadable), `claimed_at` | the only mutable table; no trigger; at most one row per order |
+| `verify_claims` | `order_id` (FK `orders`) | `token` (random per call), `holder_pid`, `holder_started_at` (integer ticks or text, NULL if unreadable), `claimed_at`, `command_pgid` and `command_started_at` (NULL until a command runs) | the only mutable table; no immutability trigger; at most one row per order; deleted only by the verification commit (matching `token`) or `release_claim` (matching `token`) or a takeover |
+
+Triggers: `verifications` and `verification_checks` refuse update, delete and replace (`STORE_IMMUTABLE`);
+`orders_verdict_needs_verification` refuses an update to `delivered` or `partial` with no matching
+verification row; `checks_only_while_running` refuses an insert into `verification_checks` when the
+order is not `running`.
 
 Indexes: `verifications(outcome)`, `verification_checks(kind, reason)`.
 
@@ -33,10 +38,28 @@ Indexes: `verifications(outcome)`, `verification_checks(kind, reason)`.
 | `task_absent`, `task_unchecked`, `task_file_absent` | `task` | `fail` |
 | `report_missing`, `report_empty` | `report` | `fail` |
 | `unsafe_path` | `task`, `report` | `fail` |
-| `invalid_predicate`, `check_error` | any | `fail` |
+| `invalid_predicate`, `check_error` | any | `fail` (`invalid_predicate` covers an unsplittable `cmd` and a non-integer `expect`) |
 | `branch_failed`, `commits_failed` | `commits`, `verify`, `task`, `report` | `not_evaluated` |
 | `no_git_host` | `pr` | `not_evaluated` |
 | `pr_optional` | `pr` | `skipped` |
+
+## Precedence: what an earlier failure does to a later row
+
+A row is **valid** when its predicate part is well formed. Cells give the stored outcome and reason.
+
+| Row kind | branch failed | commits failed (branch ok) | neither failed |
+|---|---|---|---|
+| `commits` | `not_evaluated` `branch_failed` | evaluated (valid) or `fail` `invalid_predicate` | evaluated or `fail` `invalid_predicate` |
+| `verify` (valid) | `not_evaluated` `branch_failed` | `not_evaluated` `commits_failed` | evaluated |
+| `verify` (invalid) | `not_evaluated` `branch_failed` | `not_evaluated` `commits_failed` | `fail` `invalid_predicate` |
+| `task` (valid) | `not_evaluated` `branch_failed` | evaluated | evaluated |
+| `task` (invalid) | `not_evaluated` `branch_failed` | `fail` `invalid_predicate` | `fail` `invalid_predicate` |
+| `report` (valid) | `not_evaluated` `branch_failed` | evaluated | evaluated |
+| `report` (invalid) | `not_evaluated` `branch_failed` | `fail` `invalid_predicate` | `fail` `invalid_predicate` |
+| `pr` | by the predicate (`pr_optional` or `no_git_host`); an invalid `pr` is `fail` `invalid_predicate` | same | same |
+
+A non-list `verify` or `tasks` stores one row of that kind, `ref` NULL, treated as invalid. If
+`run_commands` raises, every `verify` row of a valid command is `fail` `check_error`.
 
 ## Events
 

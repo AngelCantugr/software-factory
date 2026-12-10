@@ -34,7 +34,20 @@ Type `yes` when asked. Expect one order verified `delivered` and one `partial`, 
 matching `git` on the kept checkout, no throwaway checkout left under the verification root, and one
 new line in `acceptance-runs.md`.
 
-## 4. Recovery
+## 4. Verify one order by hand (the operator)
+
+After a finished run is recorded (`observe_order` returned `run: "finished"`):
+
+```python
+core.verify_order("operator", "ord_...")      # returns the stored result
+core.get_verification("operator", "ord_...")  # reads it again, any time
+core.teardown_order("operator", "ord_...")    # only now, to remove the kept checkout
+```
+
+A finished order cannot be torn down before it is verified; the way out of an order whose checkout is
+gone is `cancel_order`.
+
+## 5. Recovery
 
 A `partial` order is final in this iteration: deliver by hand from `factory/<order-id>` or place a new
 order. A checkout removed by hand leaves the order `running`; `cancel_order` ends it.

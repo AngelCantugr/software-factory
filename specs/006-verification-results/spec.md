@@ -157,7 +157,7 @@ parts. It is on demand because it spends money.
   exist, so an order is never delivered on nothing.
 - `expect` is compared to the command's exit code as the string form of the integer (`"0"` in 001's
   fixtures). An `expect` that is not an integer string was already refused at seal as `INVALID_FIELD`
-  where 001 checked it; if one reaches verification, that check is `fail` with `invalid_expectation`.
+  where 001 checked it; if one reaches verification, that check is `fail` with `invalid_predicate`.
 - A task id the file does not mention is `fail` (`task_absent`); a mentioned but unchecked id is
   `fail` (`task_unchecked`). `tasks.md` absent at the head commit fails every task check
   (`task_file_absent`).
@@ -198,7 +198,7 @@ parts. It is on demand because it spends money.
   for actor and existence only.
 - **FR-002**: Verify MUST evaluate the predicate sealed in the request (never a value from the
   runner or the caller) against the outputs from `collect` (005 FR-011), at the commit the branch
-  points to immediately after `collect` returns, and MUST record that commit as `head_sha`. It MUST NOT merge,
+  points to immediately after `collect` returns, and MUST record that commit as `head_sha` (NULL when the branch does not resolve). It MUST NOT merge,
   push, tag, or change the branch.
 - **FR-003**: Every check MUST end as exactly one of `pass`, `fail`, `skipped` or `not_evaluated`,
   with a fixed reason code for each outcome except `pass`, whose reason is null (no free text, no runner or command output). A
@@ -210,7 +210,7 @@ parts. It is on demand because it spends money.
   |---|---|---|---|
   | `branch` | predicate | the collected branch equals the predicate's `branch` and it resolves to a commit | `fail` `branch_mismatch` or `branch_missing`; every later check except `pr` is `not_evaluated` `branch_failed` |
   | `commits` | predicate | the count of commits reachable from the head and not from `base_sha` is at least `min_commits_past_base` | `fail` `too_few_commits` (found and needed counts stored) or `base_not_ancestor` |
-  | `verify` | `verify[]` entry, in list order | the command's exit code equals `expect` | `fail` `wrong_exit_code` (the code stored), `timed_out`, `not_started`, `invalid_expectation`; `not_evaluated` `commits_failed` when `commits` failed |
+  | `verify` | `verify[]` entry, in list order | the command's exit code equals `expect` | `fail` `wrong_exit_code` (the code stored), `timed_out`, `not_started`, `invalid_predicate`; `not_evaluated` `commits_failed` when `commits` failed |
   | `task` | id in `tasks` | the id appears checked (`[x]` or `[X]`) in `tasks.md` at the head commit | `fail` `task_absent`, `task_unchecked`, `task_file_absent` |
   | `report` | predicate | `report_path` names a regular, non-empty file at the head commit | `fail` `report_missing`, `report_empty`, `unsafe_path` |
   | `pr` | predicate | never `pass` in this feature | `optional`: `skipped` `pr_optional`; `required`: `not_evaluated` `no_git_host` |
@@ -221,8 +221,10 @@ parts. It is on demand because it spends money.
   duplicate task id; a non-list `verify` or `tasks`) makes its own check `fail` `invalid_predicate`
   and never an exception; the order ends `partial`. A non-list `verify` or `tasks` stores exactly
   one row of that kind with `ref` null; a duplicate task id stores one row per occurrence, each
-  `fail` `invalid_predicate`; when `branch` or `commits` already failed, that row is instead
-  `not_evaluated` with that check's reason. An unexpected error inside a check (a git read failing for a reason
+  `fail` `invalid_predicate`; a command string that cannot be split into arguments (an unbalanced
+  quote) is the same. When `branch` failed, or, for a `verify` row, when `commits` failed, that row
+  is instead `not_evaluated` with that check's reason; `task` and `report` rows are still evaluated
+  after a `commits` failure, so valid evidence is kept. An unexpected error inside a check (a git read failing for a reason
   other than a missing file) is that check's `fail` `check_error`, valid for every kind. Each such
   case is a test.
 
@@ -240,7 +242,9 @@ parts. It is on demand because it spends money.
   verification and removed afterwards, never in the order's kept checkout and never beside another
   verification of the same order. Each command runs with the working directory at that checkout's
   root, the sealed `cmd` as the only command, no shell, and an environment limited to `PATH`,
-  `HOME` and `USER` (verification's own allowlist, not a runner's). A retry therefore adds no commit
+  `HOME` and `USER` (verification's own allowlist, not a runner's; `PATH` entries must be absolute).
+  A failure to create the throwaway checkout is a factory-side fault, not a verdict: verify fails with
+  `OUTPUTS_UNAVAILABLE`, stores nothing, and a later call retries. A retry therefore adds no commit
   to the order's branch (a test asserts it).
 - **FR-005a** (boundary): The core orchestrates and decides; git reads and command execution sit
   behind a port at the external boundary (constitution IV), faked in the default suite for the
@@ -265,14 +269,16 @@ parts. It is on demand because it spends money.
   MUST give way to whatever committed first, as 005 does. At most one verification per order is in
   flight: a caller records a claim (holder and time) before running any command; a second caller
   while a claim is live fails with `VERIFY_IN_PROGRESS` and runs nothing. A claim is dead, and may
-  be taken over, only once its holder process is gone; age alone never frees it, and a holder
-  found alive after 4000 seconds is stopped, with its commands, before the takeover. Callers end with one
+  be taken over, once its holder process is gone, or once a live holder is older than 4000 seconds
+  and its recorded command group has been stopped; the claim records that group, and nothing else is
+  ever signalled. Age alone never frees a claim whose holder and commands are still running. Callers end with one
   verification (a unique key on the order id), one set of checks and one status event.
 - **FR-010**: The store MUST gain three tables and schema version 2 (002's version header):
-  `verifications` (`order_id` unique, `request_hash`, `head_sha`, `outcome` in `delivered`,
+  `verifications` (`order_id` unique, `request_hash`, `head_sha` (NULL when the branch did not resolve), `outcome` in `delivered`,
   `partial`, `started_at`, `finished_at`) and `verification_checks` (`order_id`, `seq`, `kind`,
   `ref` (the verify index, task id or null), `outcome`, `reason`, `exit_code` or null,
-  `duration_ms` or null, `found` and `needed` integers or null). `verify_claims` (`order_id` unique, `holder_pid`, `holder_started_at`, `claimed_at`) holds the
+  `duration_ms` or null, `found` and `needed` integers or null). `verify_claims` (`order_id` unique, a per-call `token`, `holder_pid`, `holder_started_at`,
+  `claimed_at`, and `command_pgid` and `command_started_at` while a command runs) holds the
   FR-009 claim: it is the only mutable table, exempt from `STORE_IMMUTABLE`, and its row is removed
   by the verification commit or by any later refusal. A holder is "gone" when no process has that pid
   and start time. A verification and its checks MUST
@@ -298,8 +304,8 @@ parts. It is on demand because it spends money.
   releases.
 - **FR-015**: `delivered` and `partial` are reachable only through verify. No other operation, and no
   runner value, may produce either status (constitution III). The lifecycle transitions (001 FR-011) are
-  unchanged; the two rows gain their first caller, and `docs/lifecycle.md` and the table's
-  "exercised" annotation are updated from the one source.
+  unchanged; the two rows gain their first caller, and the store refuses any update to `delivered` or
+  `partial` that has no matching verification row.
 - **FR-016**: One refusal code is added, `VERIFY_IN_PROGRESS`. Verification otherwise refuses with `INVALID_ACTOR`,
   `ORDER_NOT_FOUND`, `INVALID_TRANSITION`, `HASH_MISMATCH` and `OUTPUTS_UNAVAILABLE`. The check
   reasons of FR-004 are values of the `reason` column, never refusal codes.
