@@ -519,7 +519,10 @@ class SqliteStore:
             self._fault(name)
 
     def _ensure_ready(self) -> None:
-        """Initialise an empty store, or confirm a ready one (R4); one connection, no events."""
+        """Initialise an empty store, migrate a version 1 one, or confirm a ready one (R4).
+
+        One connection, no events.
+        """
         held = getattr(self._local, "conn", None)
         if held is None:
             held = self._connect()
@@ -546,8 +549,20 @@ class SqliteStore:
                 conn.execute("PRAGMA journal_mode = WAL")
                 self._point("init:after")
             else:
-                conn.execute("ROLLBACK")
-                finished = True
+                if application_id == APPLICATION_ID and tables and user_version == 1:
+                    # Inside the exclusive transaction: all of version 2 or none of it, and a
+                    # concurrent opener waits, then finds version 2 (006 research R1).
+                    for statement in _SCHEMA_V2:
+                        conn.execute(statement)
+                    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                    self._point("migrate:before")
+                    conn.execute("COMMIT")
+                    finished = True
+                    self._point("migrate:after")
+                    user_version = SCHEMA_VERSION
+                else:
+                    conn.execute("ROLLBACK")
+                    finished = True
                 if application_id != APPLICATION_ID or tables == 0:
                     raise _refused(ReasonCode.STORE_CORRUPT)
                 if user_version > SCHEMA_VERSION:

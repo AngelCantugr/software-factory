@@ -33,10 +33,10 @@
 
 ### Forward migration
 
-- [ ] T010 [RED] Write failing test: a store built from `_SCHEMA_V1` with `user_version` 1 holding 1,000 orders in every status, with events, approvals, attempts and responses, opens at version 2 in under 5 s with every old row byte-equal and the new tables empty — `tests/integration/test_store_migration.py::test_v1_migrates_unchanged_in_time` (FR-011, SC-006)
-- [ ] T011 [GREEN] Run `_SCHEMA_V2` and set `user_version` 2 inside the one `BEGIN EXCLUSIVE` of `_ensure_ready` when it finds version 1 — `src/software_factory/sqlite_store.py` (FR-011) (pairs: T010)
-- [ ] T012 [RED] Write failing test: a kill at `migrate:before` leaves a version 1 store unchanged, at `migrate:after` a complete version 2 store; two concurrent openers of one v1 file migrate once; version 0 with tables and a missing application id stay `STORE_CORRUPT` — `tests/integration/test_store_migration.py::test_migration_faults_and_races` (FR-011)
-- [ ] T013 [GREEN] Add the `migrate:before` and `migrate:after` fault points and keep the other refusals — `src/software_factory/sqlite_store.py` (FR-011) (pairs: T012)
+- [x] T010 [RED] Write failing test: a store built from `_SCHEMA_V1` with `user_version` 1 holding 1,000 orders in every status, with events, approvals, attempts and responses, opens at version 2 in under 5 s with every old row byte-equal and the new tables empty — `tests/integration/test_store_migration.py::test_v1_migrates_unchanged_in_time` (FR-011, SC-006)
+- [x] T011 [GREEN] Run `_SCHEMA_V2` and set `user_version` 2 inside the one `BEGIN EXCLUSIVE` of `_ensure_ready` when it finds version 1 — `src/software_factory/sqlite_store.py` (FR-011) (pairs: T010)
+- [x] T012 [RED] Write failing test: a kill at `migrate:before` leaves a version 1 store unchanged, at `migrate:after` a complete version 2 store; two concurrent openers of one v1 file migrate once; version 0 with tables and a missing application id stay `STORE_CORRUPT` — `tests/integration/test_store_migration.py::test_migration_faults_and_races` (FR-011)
+- [x] T013 [GREEN] Add the `migrate:before` and `migrate:after` fault points and keep the other refusals — `src/software_factory/sqlite_store.py` (FR-011) (pairs: T012)
 
 ### Claim operations
 
