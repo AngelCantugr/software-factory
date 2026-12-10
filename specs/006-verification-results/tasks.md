@@ -105,12 +105,12 @@
 
 ### Tasks, report and PR
 
-- [ ] T047 [RED] Write failing test (parametrized): a bare id reads `tasks.md` at the head and `<path>:T012` reads that file; a checked line (`- [x]` or `- [X]`, the id as a whole token) passes, an unchecked one is `task_unchecked`, a missing id is `task_absent`, a missing file is `task_file_absent`, an id on several lines passes only if every line is checked, `T1` does not match `T12`, and a `<path>:T12` id with an absolute path or a `..` component is `fail` `unsafe_path` — `tests/unit/test_verification_checks.py::test_task_check` (FR-004)
-- [ ] T048 [GREEN] Implement the `task` rows — `src/software_factory/verification_checks.py` (FR-004) (pairs: T047)
-- [ ] T049 [RED] Write failing test (parametrized): an absolute path, a `..` component, a NUL, a symlink and a directory at `tasks.md` or `report_path` are `fail` `unsafe_path` and are never read; a missing report is `report_missing`, an empty one `report_empty`, a regular non-empty one `pass` — `tests/unit/test_verification_checks.py::test_report_and_unsafe_paths` (FR-004; Edge Cases)
-- [ ] T050 [GREEN] Implement the `report` row and the path rule shared with `task` — `src/software_factory/verification_checks.py` (FR-004) (pairs: T049)
-- [ ] T051 [RED] Write failing test: `pr: optional` is `skipped` `pr_optional` and does not block delivery; `pr: required` is `not_evaluated` `no_git_host` and makes the order `partial` — `tests/unit/test_verification_checks.py::test_pr_check` (FR-004)
-- [ ] T052 [GREEN] Implement the `pr` row and the outcome rule — `src/software_factory/verification_checks.py` (FR-004) (pairs: T051)
+- [x] T047 [RED] Write failing test (parametrized): a bare id reads `tasks.md` at the head and `<path>:T012` reads that file; a checked line (`- [x]` or `- [X]`, the id as a whole token) passes, an unchecked one is `task_unchecked`, a missing id is `task_absent`, a missing file is `task_file_absent`, an id on several lines passes only if every line is checked, `T1` does not match `T12`, and a `<path>:T12` id with an absolute path or a `..` component is `fail` `unsafe_path` — `tests/unit/test_verification_checks.py::test_task_check` (FR-004)
+- [x] T048 [GREEN] Implement the `task` rows — `src/software_factory/verification_checks.py` (FR-004) (pairs: T047)
+- [x] T049 [RED] Write failing test (parametrized): an absolute path, a `..` component, a NUL, a symlink and a directory at `tasks.md` or `report_path` are `fail` `unsafe_path` and are never read; a missing report is `report_missing`, an empty one `report_empty`, a regular non-empty one `pass` — `tests/unit/test_verification_checks.py::test_report_and_unsafe_paths` (FR-004; Edge Cases)
+- [x] T050 [GREEN] Implement the `report` row and the path rule shared with `task` — `src/software_factory/verification_checks.py` (FR-004) (pairs: T049)
+- [x] T051 [RED] Write failing test: `pr: optional` is `skipped` `pr_optional` and does not block delivery; `pr: required` is `not_evaluated` `no_git_host` and makes the order `partial` — `tests/unit/test_verification_checks.py::test_pr_check` (FR-004)
+- [x] T052 [GREEN] Implement the `pr` row and the outcome rule — `src/software_factory/verification_checks.py` (FR-004) (pairs: T051)
 
 ### Invalid predicates, precedence and errors
 

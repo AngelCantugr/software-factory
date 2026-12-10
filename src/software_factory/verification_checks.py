@@ -2,7 +2,7 @@
 
 import re
 import shlex
-from typing import Any
+from typing import Any, Literal
 
 from software_factory.verifier import CommandResult, Verifier
 
@@ -51,12 +51,14 @@ def evaluate(
             verdict = commits_verdict
         elif kind == "verify":
             verdict = next(verify_verdicts)
-        elif branch_failed and kind != "pr":
+        elif kind == "pr":  # decided by the predicate alone, so no branch needed
+            verdict = _check_pr(predicate)
+        elif branch_failed:
             verdict = _verdict("not_evaluated", "branch_failed")
+        elif kind == "task":
+            verdict = _check_task(ref, repo, head_sha, verifier)
         else:
-            # Conservative stub: until a kind has its own check it fails, so nothing is
-            # delivered on evidence nobody looked at.
-            verdict = _verdict("fail", "check_error")
+            verdict = _check_report(predicate, repo, head_sha, verifier)
         checks.append(_check_row(seq, kind, ref, verdict))
     blocked = any(check["outcome"] in _BLOCKING_OUTCOMES for check in checks)
     return {
@@ -193,6 +195,70 @@ def _judge_command(expected_code: int, result: CommandResult) -> dict[str, Any]:
     else:
         verdict = _verdict("pass")
     return {**verdict, "exit_code": result.exit_code, "duration_ms": result.duration_ms}
+
+
+def _file_kind(
+    repo: str, head_sha: str, path: str, verifier: Verifier
+) -> Literal["file", "absent", "unsafe"]:
+    """What `path` is at the head commit; a path that could leave the checkout is "unsafe".
+
+    The path comes from the predicate, so it is refused here, before the port sees it.
+    """
+    if "\0" in path or "\\" in path or path.startswith("/") or ".." in path.split("/"):
+        return "unsafe"
+    return verifier.file_kind(repo, head_sha, path)
+
+
+def _check_task(
+    task_id: str, repo: str, head_sha: str, verifier: Verifier
+) -> dict[str, Any]:
+    """Judge a `T012` or `<path>:T012` id against the task lines that carry it."""
+    try:
+        path, separator, token = task_id.rpartition(":")
+        if not separator:
+            path = "tasks.md"
+        kind = _file_kind(repo, head_sha, path, verifier)
+        if kind == "unsafe":
+            return _verdict("fail", "unsafe_path")
+        if kind == "absent":
+            return _verdict("fail", "task_file_absent")
+        task_line = re.compile(rf"\s*- \[([^]]*)\] {re.escape(token)}(?![\w-])")
+        lines = verifier.read_file(repo, head_sha, path).splitlines()
+        marks = [match[1] for line in lines if (match := task_line.match(line))]
+        if not marks:
+            return _verdict("fail", "task_absent")
+        if any(mark not in ("x", "X") for mark in marks):
+            return _verdict("fail", "task_unchecked")
+        return _verdict("pass")
+    except Exception:  # an error inside a check is that check's failure, never a raise
+        return _verdict("fail", "check_error")
+
+
+def _check_report(
+    predicate: dict[str, Any], repo: str, head_sha: str, verifier: Verifier
+) -> dict[str, Any]:
+    try:
+        path = predicate.get("report_path")
+        kind = _file_kind(repo, head_sha, path, verifier)
+        if kind == "unsafe":
+            return _verdict("fail", "unsafe_path")
+        if kind == "absent":
+            return _verdict("fail", "report_missing")
+        if verifier.file_size(repo, head_sha, path) == 0:
+            return _verdict("fail", "report_empty")
+        return _verdict("pass")
+    except Exception:  # an error inside a check is that check's failure, never a raise
+        return _verdict("fail", "check_error")
+
+
+def _check_pr(predicate: dict[str, Any]) -> dict[str, Any]:
+    """No git host exists yet, so a pull request is never confirmed."""
+    wanted = predicate.get("pr")
+    if wanted == "optional":
+        return _verdict("skipped", "pr_optional")
+    if wanted == "required":
+        return _verdict("not_evaluated", "no_git_host")
+    return _verdict("fail", "check_error")
 
 
 def _verdict(
