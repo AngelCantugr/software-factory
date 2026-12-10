@@ -265,7 +265,8 @@ parts. It is on demand because it spends money.
   MUST give way to whatever committed first, as 005 does. At most one verification per order is in
   flight: a caller records a claim (holder and time) before running any command; a second caller
   while a claim is live fails with `VERIFY_IN_PROGRESS` and runs nothing. A claim is dead, and may
-  be taken over, once its holder process is gone or 4000 seconds have passed. Callers end with one
+  be taken over, only once its holder process is gone; age alone never frees it, and a holder
+  found alive after 4000 seconds is stopped, with its commands, before the takeover. Callers end with one
   verification (a unique key on the order id), one set of checks and one status event.
 - **FR-010**: The store MUST gain three tables and schema version 2 (002's version header):
   `verifications` (`order_id` unique, `request_hash`, `head_sha`, `outcome` in `delivered`,
