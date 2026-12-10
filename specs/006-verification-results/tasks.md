@@ -121,8 +121,9 @@
 - [x] T057 [SKIP-TDD: guard over behaviour the earlier pairs built; each already catches a read error on its own row] Write guard test (passes on arrival by design): a git read that raises is that row's `fail` `check_error`, valid for every kind, and later rows are still evaluated; a file over 1 MiB is `check_error` — `tests/unit/test_verification_checks.py::test_read_errors_are_check_error` (FR-003, FR-004)
 - [x] T058 [SKIP-TDD: already built by T038-T052; closed with no code change] Catch read errors per row — `src/software_factory/verification_checks.py` (FR-003)
 - [x] T059 [SKIP-TDD: guard over behaviour the earlier pairs built; each kind removes its own stub in its GREEN] Write guard test (passes on arrival by design): every reason code in the closed set of data-model.md is produced by at least one case of this file and no other value is ever stored — `tests/unit/test_verification_checks.py::test_every_reason_code_is_reachable` (FR-004, SC-002)
-- [ ] T060 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-017)
+- [x] T060 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-017)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=bf8a479b2ee752c2b01e2b81535957a61d8910e8 log-sha256=49cadfb8afe18b9f6cdb7d463e5e30f279addf9800ee7ef6b4fce6745d32b0a7 at=2026-12-10T19:21:46Z
 
 ---
 
