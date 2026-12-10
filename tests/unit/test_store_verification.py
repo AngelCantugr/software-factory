@@ -3,14 +3,19 @@
 The rows are written with a raw connection: the refusals must hold whoever the writer is.
 """
 
+import inspect
+import multiprocessing
+import os
+import shutil
 import sqlite3
 from datetime import UTC, datetime
 
 import pytest
 
-from software_factory.errors import FactoryError, ReasonCode
+from software_factory.errors import FactoryError, ReasonCode, StoreConflict
 from software_factory.sqlite_store import SqliteStore
-from tests.support.raw_db import raw
+from tests.integration._crash_helpers import CRASH_EXIT_CODE
+from tests.support.raw_db import TABLES, raw
 from tests.support.records import (
     HASH,
     NOW,
@@ -363,3 +368,285 @@ def test_claim_group_and_release_by_token(store):
     assert store.read_claim(ORDER_B) == other, (
         "a release must delete one order's claim only"
     )
+
+
+# -- the verification commit (FR-008, FR-009, SC-003) --------------------------------------
+
+STARTED = "2026-01-01T13:05:00+00:00"
+FINISHED = "2026-01-01T13:09:00+00:00"
+HEAD_SHA = "c" * 40
+CHECK_COLUMNS = (
+    "seq", "kind", "ref", "outcome", "reason", "exit_code", "duration_ms", "found", "needed",
+)
+CHECK_ROWS = (
+    (1, "branch", None, "pass", None, None, None, None, None),
+    (2, "commits", None, "pass", None, None, None, 3, 1),
+    (3, "verify", "0", "fail", "wrong_exit_code", 2, 41, None, None),
+    (4, "task", "T001", "fail", "task_unchecked", None, None, None, None),
+    (5, "report", None, "fail", "report_missing", None, None, None, None),
+    (6, "pr", None, "skipped", "pr_optional", None, None, None, None),
+)
+ALL_TABLES = (*TABLES, *RESULT_TABLES, "verify_claims")
+
+
+def require_verification_commit():
+    parameter = inspect.signature(SqliteStore.commit).parameters.get("verification")
+    assert parameter is not None and parameter.kind is inspect.Parameter.KEYWORD_ONLY, (
+        "the store cannot commit a verification: commit has no keyword-only `verification=`"
+    )
+
+
+def verification(token):
+    """What a verify hands ``commit``: the results, and the token of the claim it holds."""
+    return {
+        "token": token,
+        "request_hash": HASH,
+        "head_sha": HEAD_SHA,
+        "outcome": "partial",
+        "started_at": STARTED,
+        "finished_at": FINISHED,
+        "checks": [dict(zip(CHECK_COLUMNS, row, strict=True)) for row in CHECK_ROWS],
+    }
+
+
+def commit_verdict(
+    store, *, token="token-holder", type_="partial", to_status="partial", behind=0
+):
+    order = store.read_order(ORDER_A)
+    return store.commit(
+        ORDER_A,
+        {**order, "status": to_status},
+        event(type_, order["status"], to_status, actor="core"),
+        order["version"] - behind,
+        verification=verification(token),
+    )
+
+
+def claimed_order(store):
+    finished_order(store, ORDER_A)
+    store.claim_verification(ORDER_A, holder("token-holder"), CLAIM_AT, dead=False)
+
+
+def everything(root):
+    with raw(root) as conn:
+        return {t: conn.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in ALL_TABLES}
+
+
+def commit_and_die_at(root, kill_at, log):
+    """Child target: commit the verdict, dying as a power cut would at ``kill_at``.
+
+    ``kill_at`` is a store fault point, or the number of the SQL statement of the commit about
+    to run (1 is the first), or None to run to the end. Every statement reached is logged.
+    """
+    armed = []
+    reached = []
+
+    def die_if(point):
+        if armed and point == kill_at:
+            os._exit(CRASH_EXIT_CODE)
+
+    def trace(sql):
+        if not armed:
+            return
+        reached.append(sql)
+        with open(log, "a") as out:  # closed, so flushed, before any exit
+            out.write(" ".join(sql.split()) + "\n")
+        die_if(len(reached))
+
+    connect = sqlite3.connect
+
+    def traced_connect(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.set_trace_callback(trace)
+        return conn
+
+    sqlite3.connect = traced_connect  # this child process only
+    with SqliteStore(root, fault=die_if) as store:
+        armed.append(True)
+        commit_verdict(store)
+        armed.clear()
+
+
+def run_commit_child(root, kill_at, log):
+    child = multiprocessing.get_context("spawn").Process(
+        target=commit_and_die_at, args=(root, kill_at, log)
+    )
+    child.start()
+    child.join(60)
+    if child.is_alive():
+        child.kill()
+        child.join()
+        pytest.fail(f"the commit child did not finish within 60s (kill at {kill_at})")
+    return child.exitcode
+
+
+def assert_whole_verdict(before, after):
+    """``after`` is ``before`` plus the entire verification commit, and nothing else."""
+    assert after["verifications"] == [
+        (ORDER_A, HASH, HEAD_SHA, "partial", STARTED, FINISHED)
+    ], "the commit must write the one verification row it was given"
+    assert after["verification_checks"] == [(ORDER_A, *row) for row in CHECK_ROWS], (
+        "the commit must write every check row, with every column"
+    )
+    assert after["verify_claims"] == [], "the commit must remove the claim"
+
+    old_status, old_version = before["status"]
+    assert old_status == "running", "the order must start running"
+    assert after["status"] == ("partial", old_version + 1), (
+        "the commit must move the order to partial, one version on"
+    )
+    assert after["events"][: len(before["events"])] == before["events"], (
+        "the commit must not change the history"
+    )
+    added = after["events"][len(before["events"]) :]
+    assert len(added) == 1, f"the commit must write exactly one event, wrote {len(added)}"
+    for table in ("requests", "approvals", "attempts", "responses"):
+        assert after[table] == before[table], f"the verification commit changed {table}"
+
+
+def verdict_state(root):
+    """Every row of the store, plus the order's status and version by name."""
+    state = everything(root)
+    with raw(root) as conn:
+        state["status"] = conn.execute(
+            "SELECT status, version FROM orders WHERE order_id = ?", (ORDER_A,)
+        ).fetchone()
+    return state
+
+
+def test_verification_commit_is_atomic(tmp_path):
+    require_verification_commit()
+    template = tmp_path / "template"
+    with SqliteStore(template) as store:
+        claimed_order(store)
+    before = verdict_state(template)
+
+    # Uninterrupted: the whole commit, and the list of the statements a kill can land on.
+    done = tmp_path / "done"
+    shutil.copytree(template, done)
+    log = tmp_path / "statements"
+    code = run_commit_child(done, None, log)
+    assert code == 0, f"the verification commit failed in the child, exit code {code}"
+    after = verdict_state(done)
+    assert_whole_verdict(before, after)
+    with SqliteStore(done) as store:
+        written = store.read_events(ORDER_A)[-1]
+    fields = ("type", "actor", "reason", "from_status", "to_status")
+    assert tuple(written[f] for f in fields) == ("partial", "core", None, "running", "partial"), (
+        f"the one event must record the verdict, got {written}"
+    )
+
+    statements = log.read_text().splitlines()
+    assert any(s.upper().startswith("COMMIT") for s in statements), (
+        f"the kill points do not reach the end of the transaction: {statements}"
+    )
+    outcomes = set()
+    for kill_at in [*range(1, len(statements) + 1), "commit:before", "commit:after"]:
+        root = tmp_path / f"killed-{kill_at}".replace(":", "-")
+        shutil.copytree(template, root)
+        code = run_commit_child(root, kill_at, tmp_path / f"log-{kill_at}".replace(":", "-"))
+        where = kill_at if isinstance(kill_at, str) else f"statement {statements[kill_at - 1]!r}"
+        assert code == CRASH_EXIT_CODE, f"the child did not die at {where}, exit code {code}"
+        with SqliteStore(root) as store:  # reopened: recovery runs here
+            state = verdict_state(root)
+            assert state in (before, after), (
+                f"a kill at {where} left neither the old state nor the whole new one: {state}"
+            )
+            if state == before:
+                # SC-003: the one dead claim left on a running order can be taken over.
+                store.claim_verification(
+                    ORDER_A, holder("token-next"), CLAIM_AT, dead=True, dead_token="token-holder"
+                )
+                assert store.read_claim(ORDER_A)["token"] == "token-next", (
+                    f"after a kill at {where} the next verify could not take the claim over"
+                )
+        outcomes.add("old" if state == before else "new")
+    assert outcomes == {"old", "new"}, f"the kills must fall on both sides of the commit: {outcomes}"
+
+
+def take_over(store, root):
+    store.claim_verification(
+        ORDER_A, holder("token-other"), CLAIM_AT, dead=True, dead_token="token-holder"
+    )
+
+
+def release(store, root):
+    store.release_claim(ORDER_A, "token-holder")
+
+
+def cancel(store, root):
+    move_order(store, ORDER_A, "cancelled", "cancelled")  # the claim stays behind
+
+
+def verify_elsewhere(store, root):
+    with raw(root) as conn:
+        insert_verification(conn, ORDER_A, "partial")
+
+
+def nothing(store, root):
+    pass
+
+
+IMMUTABLE = ReasonCode.STORE_IMMUTABLE
+
+
+@pytest.mark.parametrize(
+    "arrange, commit_args, refusal, what",
+    [
+        pytest.param(
+            nothing, {"type_": "run_finished"}, IMMUTABLE,
+            "an event that is neither delivered nor partial", id="event-not-a-verdict",
+        ),
+        pytest.param(
+            nothing, {"to_status": "failed"}, IMMUTABLE,
+            "a change from running to failed", id="running-to-failed",
+        ),
+        pytest.param(
+            nothing, {"to_status": "running"}, IMMUTABLE,
+            "an order left running", id="running-to-running",
+        ),
+        pytest.param(
+            cancel, {}, IMMUTABLE,
+            "a change from cancelled to partial", id="cancelled-to-partial",
+        ),
+        pytest.param(
+            nothing, {"behind": 1}, StoreConflict, "a stale version", id="stale-version",
+        ),
+        pytest.param(
+            take_over, {}, StoreConflict,
+            "a token whose claim was taken over", id="claim-taken-over",
+        ),
+        pytest.param(
+            release, {}, StoreConflict,
+            "a token whose claim was released", id="claim-released",
+        ),
+        pytest.param(
+            verify_elsewhere, {}, StoreConflict,
+            "an order that already has a verification", id="verification-exists",
+        ),
+    ],
+)
+def test_verification_commit_refusals_and_fence(
+    store, store_root, arrange, commit_args, refusal, what
+):
+    require_verification_commit()
+    claimed_order(store)
+    arrange(store, store_root)
+    before = everything(store_root)
+
+    try:
+        commit_verdict(store, **commit_args)
+    except (FactoryError, StoreConflict) as exc:
+        raised = exc
+    else:
+        pytest.fail(f"the store committed a verification for {what}")
+
+    if refusal is StoreConflict:
+        assert isinstance(raised, StoreConflict), (
+            f"{what} must raise StoreConflict, raised {raised!r}"
+        )
+    else:
+        assert isinstance(raised, FactoryError) and raised.code == refusal, (
+            f"{what} must be refused with {refusal}, raised {raised!r}"
+        )
+    assert everything(store_root) == before, f"the refusal of {what} must change no row"
