@@ -133,8 +133,8 @@
 
 ### Process identity
 
-- [ ] T061 [RED] Write failing test: `process_identity.start_time(pid)` returns the integer start ticks from `/proc` where available and, with `/proc` absent (monkeypatched), the `ps -o lstart=` text read with `LC_ALL=C` and `TZ=UTC`; it returns `None` for a dead pid; `core._pid_start` is gone from `core.py` — `tests/unit/test_process_identity.py::test_start_time_reads` (FR-009)
-- [ ] T062 [GREEN] Move the pid and start-time read into a shared module and import it from `core.py` — `src/software_factory/process_identity.py`, `src/software_factory/core.py` (FR-009) (pairs: T061)
+- [x] T061 [RED] Write failing test: `process_identity.start_time(pid)` returns the integer start ticks from `/proc` where available and, with `/proc` absent (monkeypatched), the `ps -o lstart=` text read with `LC_ALL=C` and `TZ=UTC`; it returns `None` for a dead pid; `core._pid_start` is gone from `core.py` — `tests/unit/test_process_identity.py::test_start_time_reads` (FR-009)
+- [x] T062 [GREEN] Move the pid and start-time read into a shared module and import it from `core.py` — `src/software_factory/process_identity.py`, `src/software_factory/core.py` (FR-009) (pairs: T061)
 
 ### Git facts on real repositories
 
