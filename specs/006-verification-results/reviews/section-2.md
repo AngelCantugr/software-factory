@@ -1,18 +1,18 @@
 # Review record — 006-verification-results, section 2
 
-Mode: unattended (runs R-20261210T055945Z-abe4): 2 agent rulings
+Mode: unknown — no run record
 
 Tasks: T033-T060
 
 ## Reconciliation
-- none
+- report: PR 2/invalid-predicates-precedence-and-errors producer dispatch at 2026-12-10T19:12:23Z has no report
 
 ## Rulings
 - U-20261210T055945Z-abe4-001 (class reviewer-override, PR 2/port-and-fake, by controller) RED review marked T033 not clean for one reason: some assertions are not covered by the text of FR-017 or FR-005a. They come from the T033 task text and contracts/verifier-port.md, both part of the approved documents, and no test code needs to change, so the loop proceeds. Follow-up for the owner: …
 - U-20261210T055945Z-abe4-002 (class reviewer-override, PR 2/verify-commands, by controller) RED review marked T041 not clean for one reason: its duration_ms assertions are not covered by the text of FR-004, the only anchor cited. The T041 task text requires them and FR-007 and FR-010 support them; no test code needs to change, so the loop proceeds. Follow-ups for the owner: add FR-007 or …
 
 ## Parked
-- PR 2/invalid-predicates-precedence-and-errors: producer-blocked (dependents T060-T085, T125-T126, T086-T124)
+- none
 
 ## Stuck
 - none
@@ -164,4 +164,39 @@ Tasks: T033-T060
 ```
 - PR 2/invalid-predicates-precedence-and-errors: slice started (mode simple, tasks T053/T054/T055/T056/T057/T058/T059)
 - PR 2/invalid-predicates-precedence-and-errors: slice parked (round 1, reason producer-blocked)
+- PR 2/invalid-predicates-precedence-and-errors: unparked (by human)
+- PR 2/invalid-predicates-precedence-and-errors: slice started (mode simple, round 2, tasks T053/T054/T055/T056/T057/T059)
+- PR 2/invalid-predicates-precedence-and-errors: red fix round 1/5 (1 addressed, 0 open; agent ab5c925b377a37e5f)
+- PR 2/invalid-predicates-precedence-and-errors: calibration — reviewer clean / no human (unattended)
+- PR 2/invalid-predicates-precedence-and-errors: slice closed (round 2)
+```
+
+### T053
+```
+- T053: red approved (test tests/unit/test_verification_checks.py committed 1887872c359b36d56045ac10720b5c5aec8129c1)
+```
+
+### T055
+```
+- T055: red approved (test tests/unit/test_verification_checks.py committed 1887872c359b36d56045ac10720b5c5aec8129c1)
+```
+
+### T053/T054
+```
+- T053/T054: complete (commits 1887872c359b36d56045ac10720b5c5aec8129c1..c44c55077c6d2b6d6a29999b6e64ef0c2f3fcbbc, slice PR 2/invalid-predicates-precedence-and-errors)
+```
+
+### T055/T056
+```
+- T055/T056: complete (commits 1887872c359b36d56045ac10720b5c5aec8129c1..c44c55077c6d2b6d6a29999b6e64ef0c2f3fcbbc, slice PR 2/invalid-predicates-precedence-and-errors)
+```
+
+### T057/T059
+```
+- T057/T059: complete (commit c44c55077c6d2b6d6a29999b6e64ef0c2f3fcbbc, skip-tdd in slice PR 2/invalid-predicates-precedence-and-errors)
+```
+
+### T060
+```
+- T060: verified (check exit 0, tree bf8a479b2ee752c2b01e2b81535957a61d8910e8, log sha256 49cadfb8afe18b9f6cdb7d463e5e30f279addf9800ee7ef6b4fce6745d32b0a7)
 ```
