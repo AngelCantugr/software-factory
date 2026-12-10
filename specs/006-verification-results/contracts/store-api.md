@@ -6,7 +6,7 @@ transaction through the existing `_write`, with fault points named `<operation>:
 | Method | Does | Raises |
 |---|---|---|
 | `commit(order_id, record, event, expected_version, request=None, *, verification=None)` | as today; with `verification` (keyword only) also inserts the verification and its checks and deletes the claim `WHERE token` (one row must go) | `StoreConflict` on a stale version, a lost claim token, or an existing verification; `STORE_IMMUTABLE` if the event is not `delivered`/`partial` or the status change is not `running -> delivered|partial` |
-| `claim_verification(order_id, holder, now, dead)` | atomically re-checks `running`, `run_finished` and no verification, then inserts or replaces the claim; `dead` was decided by the core before the transaction for the row it read, and is honoured only if that row's token is unchanged | `INVALID_TRANSITION`, `VERIFY_IN_PROGRESS`, `ORDER_NOT_FOUND` |
+| `claim_verification(order_id, holder, now, dead, dead_token=None)` | atomically re-checks `running`, `run_finished` and no verification, then inserts or replaces the claim; `dead` was decided by the core before the transaction for the row it read (`dead_token` is that row's token), and is honoured only if the stored row's token still equals `dead_token` | `INVALID_TRANSITION`, `VERIFY_IN_PROGRESS`, `ORDER_NOT_FOUND` |
 | `read_claim(order_id)` | the claim row or `None` (the core reads it, decides liveness, then claims) | |
 | `record_command_group(order_id, token, pgid, started_at)` | sets the command group of the claim held by `token` | no-op if the token no longer holds |
 | `release_claim(order_id, token)` | deletes the claim only if `token` matches; no-op otherwise | |
@@ -17,8 +17,9 @@ transaction through the existing `_write`, with fault points named `<operation>:
 | `verification_hash_mismatches()` | sorted order ids | |
 
 `holder` is `{"token": str, "pid": int, "started_at": int | str | None}`; `now` is an aware UTC datetime
-from the core's injectable clock; `dead` is a plain boolean (with the row's token), never a callable, so
-nothing blocks or spawns inside the transaction.
+from the core's injectable clock; `dead` is a plain boolean and `dead_token` the token of the claim row
+the core read (the `holder` token is the new claimant's), never a callable, so nothing blocks or spawns
+inside the transaction. `read_claim` returns a dict keyed by the `verify_claims` column names.
 
 `VERIFY_IN_PROGRESS` is added to `ReasonCode` in PR 1 with this API. New store code and docstrings avoid
 the words `tests/contract/test_store_seam.py` forbids (`reconcile`, `last_commit`, `recovered`,
