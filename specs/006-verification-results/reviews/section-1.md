@@ -1,6 +1,6 @@
 # Review record — 006-verification-results, section 1
 
-Mode: unattended (runs R-20261210T023214Z-6419): 7 agent rulings
+Mode: unknown — no run record
 
 Tasks: T001-T032
 
@@ -15,12 +15,10 @@ Tasks: T001-T032
 - U-20261210T023214Z-6419-005 (class abandon, PR 1/claim-operations, by controller) spec-ambiguous
 - U-20261210T023214Z-6419-006 (class danger-diff, PR 1/claim-operations, by controller) Danger path touched: src/software_factory/sqlite_store.py. The change is required by this slice's own tasks and the approved plan, uses bound parameters or constant SQL, and an independent review approved it with no Critical or Important findings.
 - U-20261210T023214Z-6419-007 (class danger-diff, PR 1/verification-commit, by controller) Danger path touched: src/software_factory/sqlite_store.py. The change is required by this slice's own tasks and the approved plan, uses bound parameters or constant SQL, and an independent review approved it with no Critical or Important findings.
+- U-20261210T035303Z-8712-001 (class danger-diff, PR 1/reads-and-questions, by controller) Danger path touched: src/software_factory/sqlite_store.py. The change adds the read and question operations this slice requires, with bound parameters and constant SQL, and an independent review approved it with no Critical or Important findings.
 
 ## Parked
-- T028/T029: tasks-malformed (dependents T030-T124)
-- T030/T031: tasks-malformed (dependents T032-T124)
-- T024/T025: run-stopped (dependents T026-T124)
-- T026/T027: run-stopped (dependents T028-T124)
+- PR 1/audit-checks: producer-blocked (dependents T032-T085, T125-T126, T086-T124)
 
 ## Stuck
 - none
@@ -201,19 +199,61 @@ Tasks: T001-T032
 ### T028/T029
 ```
 - T028/T029: parked (reason tasks-malformed)
+- T028/T029: unparked (by human)
+- T028/T029: complete (commits 5c6d9e95ec4801021e6ea3e00bc517c1b5b5e576..01126687ef1f4e80df4bcca27a48482f1c061529, slice PR 1/reads-and-questions)
 ```
 
 ### T030/T031
 ```
 - T030/T031: parked (reason tasks-malformed)
+- T030/T031: unparked (by human)
 ```
 
 ### T024/T025
 ```
 - T024/T025: parked (reason run-stopped)
+- T024/T025: unparked (by human)
+- T024/T025: complete (commits 5c6d9e95ec4801021e6ea3e00bc517c1b5b5e576..01126687ef1f4e80df4bcca27a48482f1c061529, slice PR 1/reads-and-questions)
 ```
 
 ### T026/T027
 ```
 - T026/T027: parked (reason run-stopped)
+- T026/T027: unparked (by human)
+- T026/T027: complete (commits 5c6d9e95ec4801021e6ea3e00bc517c1b5b5e576..01126687ef1f4e80df4bcca27a48482f1c061529, slice PR 1/reads-and-questions)
+```
+
+### PR 1/reads-and-questions
+```
+- PR 1/reads-and-questions: slice started (mode simple, tasks T024/T025/T026/T027/T028/T029)
+- PR 1/reads-and-questions: calibration — reviewer clean / no human (unattended)
+- PR 1/reads-and-questions: ruling U-20261210T035303Z-8712-001 (class danger-diff, by controller, key reads-danger) Danger path touched: src/software_factory/sqlite_store.py. The change adds the read and question operations this slice requires, with bound parameters and constant SQL, and an indepen…
+- PR 1/reads-and-questions: slice closed (round 1)
+```
+
+### T024
+```
+- T024: red approved (test tests/unit/test_store_verification.py committed 5c6d9e95ec4801021e6ea3e00bc517c1b5b5e576)
+```
+
+### T026
+```
+- T026: red approved (test tests/unit/test_store_verification.py committed 5c6d9e95ec4801021e6ea3e00bc517c1b5b5e576)
+```
+
+### T028
+```
+- T028: red approved (test tests/unit/test_store_verification.py committed 5c6d9e95ec4801021e6ea3e00bc517c1b5b5e576)
+```
+
+### PR 1/audit-checks
+```
+- PR 1/audit-checks: slice started (mode simple, tasks T030/T031)
+- PR 1/audit-checks: calibration — reviewer clean / no human (unattended)
+- PR 1/audit-checks: slice parked (round 1, reason producer-blocked)
+```
+
+### T030
+```
+- T030: red approved (test tests/unit/test_book_audit.py committed 05a8b2e8880c592d59f2ee4fe6d24bbce449fc90)
 ```
