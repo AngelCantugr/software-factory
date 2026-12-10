@@ -160,10 +160,10 @@
 
 ### Liveness, stop and cleanup
 
-- [ ] T079 [RED] Write failing test (real processes): `holder_alive` is true for a live pid with its start time, false for a dead pid or a live pid with another start time, and true when the start time is unreadable; `stop_group` kills the group only when its start time is readable and matches, leaves a sibling process of the caller's own group alive, and never signals a group whose start time is unreadable — `tests/integration/test_local_git_verifier.py::test_holder_liveness_and_stop_group` (FR-009)
-- [ ] T080 [GREEN] Implement `holder_alive` and `stop_group` on `process_identity` — `src/software_factory/verifiers/local_git.py` (FR-009) (pairs: T079)
-- [ ] T081 [RED] Write failing test: `clean(order_id)` removes that order's leftover directories and those of orders with no live claim, plus empty parents; a root that is a symlink, not owned or not mode 0700 is refused; a symlink planted inside a leftover directory is not followed on removal — `tests/integration/test_local_git_verifier.py::test_clean_and_root_safety` (FR-005, FR-007)
-- [ ] T082 [GREEN] Open the root with `safe_paths` semantics, sweep leftovers and remove without following links — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T081)
+- [x] T079 [RED] Write failing test (real processes): `holder_alive` is true for a live pid with its start time, false for a dead pid or a live pid with another start time, and true when the start time is unreadable; `stop_group` kills the group only when its start time is readable and matches, leaves a sibling process of the caller's own group alive, and never signals a group whose start time is unreadable — `tests/integration/test_local_git_verifier.py::test_holder_liveness_and_stop_group` (FR-009)
+- [x] T080 [GREEN] Implement `holder_alive` and `stop_group` on `process_identity` — `src/software_factory/verifiers/local_git.py` (FR-009) (pairs: T079)
+- [x] T081 [RED] Write failing test: `clean(order_id)` removes that order's leftover directories and those of orders with no live claim, plus empty parents; a root that is a symlink, not owned or not mode 0700 is refused; a symlink planted inside a leftover directory is not followed on removal — `tests/integration/test_local_git_verifier.py::test_clean_and_root_safety` (FR-005, FR-007)
+- [x] T082 [GREEN] Open the root with `safe_paths` semantics, sweep leftovers and remove without following links — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T081)
 
 ### Real-repository sweep
 

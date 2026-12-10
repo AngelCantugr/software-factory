@@ -1,8 +1,10 @@
 """Verifier adapter backed by the local git checkout."""
 
+import fcntl
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -12,7 +14,9 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from software_factory import process_identity
+from software_factory.errors import FactoryError
 from software_factory.git_hooks import disable_configured_hooks
+from software_factory.safe_paths import DIR_FLAGS, open_root
 from software_factory.verifier import CommandResult, VerifyLimits
 
 _MAX_READ_BYTES = 1024 * 1024
@@ -20,6 +24,9 @@ _MAX_READ_BYTES = 1024 * 1024
 _CHECKOUT_TIMEOUT_SECONDS = 120
 # The wait is sliced so that a jump of the wall clock, or a sleep, is noticed.
 _WAIT_SLICE_SECONDS = 0.25
+# A killed group lasts until its parent has reaped it.
+_STOP_WAIT_SECONDS = 5
+_STOP_POLL_SECONDS = 0.02
 _REGULAR_FILE_MODES = (b"100644", b"100755")
 _ALWAYS_OFF = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 
@@ -29,6 +36,10 @@ class GitReadError(Exception):
 
     The message carries no path, argument or git output, because none may be raised.
     """
+
+
+class UnsafeRootError(Exception):
+    """The verification root cannot be trusted. The message carries no path."""
 
 
 class _TreeEntry(NamedTuple):
@@ -132,6 +143,65 @@ class LocalGitVerifier:
                 for argv in argvs
             ]
 
+    def holder_alive(self, pid: int, started_at: int | str | None) -> bool:
+        """False only when no process has this pid and start time; see the `Verifier` port."""
+        try:
+            os.kill(pid, 0)  # signal 0 delivers nothing
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            pass  # exists but is not ours to signal
+        current = process_identity.start_time(pid)
+        return started_at is None or current is None or current == started_at
+
+    def stop_group(self, pgid: int, started_at: int | str | None) -> bool:
+        """Kill the group if its leader still has this start time; True once no group is left."""
+        # 0 is the caller's own group and 1 means every process to killpg.
+        if pgid <= 1 or pgid == os.getpgrp():
+            return False
+        if not _group_exists(pgid):
+            return True
+        if started_at is None or process_identity.start_time(pgid) != started_at:
+            return False
+        _signal_group(pgid)
+        give_up_at = time.monotonic() + _STOP_WAIT_SECONDS
+        while _group_exists(pgid):
+            if time.monotonic() >= give_up_at:
+                return False
+            time.sleep(_STOP_POLL_SECONDS)
+        return True
+
+    def clean(self, order_id: str) -> None:
+        """Remove the order's leftover directories and those of orders no run is using.
+
+        A run holds a shared lock on its order's directory, which the kernel drops when the
+        process dies, so another process sees a live run and not a crashed one.
+        """
+        _require_component(order_id)
+        with self._private_root() as root_fd:
+            # The caller holds this order's claim, so whatever is here was left behind.
+            _remove(order_id, root_fd)
+            for name in os.listdir(root_fd):
+                _remove_if_unused(name, root_fd)
+
+    @contextmanager
+    def _private_root(self) -> Iterator[int]:
+        """A descriptor of the root, which is created if missing and refused if not private."""
+        try:
+            root_fd = open_root(str(self._root))
+        except (FactoryError, OSError):
+            raise UnsafeRootError("verification root cannot be opened") from None
+        try:
+            info = os.fstat(root_fd)
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise UnsafeRootError("verification root is not private")
+            # Commands can plant links, so removal must not be one that can be redirected.
+            if not shutil.rmtree.avoids_symlink_attacks:
+                raise UnsafeRootError("leftovers cannot be removed safely here")
+            yield root_fd
+        finally:
+            os.close(root_fd)
+
     @contextmanager
     def _throwaway_checkout(
         self, repo: str, head: str, order_id: str, token: str
@@ -141,33 +211,36 @@ class LocalGitVerifier:
         A failure to make it raises; a failure to remove it is ignored, so that it cannot
         replace the results or the error that is already on its way to the caller.
         """
-        order_dir = self._root / order_id
-        checkout = order_dir / token
-        order_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        try:
-            # A clone, not a worktree: its refs and configuration are not the source's.
-            self._run(
-                [*self._hooks_off(repo), "clone", "--quiet", "--shared"]
-                + ["--no-checkout", "--", repo, str(checkout)],
-                (0,),
-                _CHECKOUT_TIMEOUT_SECONDS,
-            )
-            self._git(
-                str(checkout),
-                "checkout",
-                "--quiet",
-                "--detach",
-                head,
-                "--",
-                timeout=_CHECKOUT_TIMEOUT_SECONDS,
-            )
-            yield checkout
-        finally:
-            with suppress(OSError):
-                shutil.rmtree(checkout)
-            # Fails, as wanted, while another run's directory is still in it.
-            with suppress(OSError):
-                order_dir.rmdir()
+        _require_component(order_id)
+        _require_component(token)
+        checkout = self._root / order_id / token
+        with self._private_root() as root_fd:
+            order_fd = _lock_new_checkout(root_fd, order_id, token)
+            try:
+                # A clone, not a worktree: its refs and configuration are not the source's.
+                self._run(
+                    [*self._hooks_off(repo), "clone", "--quiet", "--shared"]
+                    + ["--no-checkout", "--", repo, str(checkout)],
+                    (0,),
+                    _CHECKOUT_TIMEOUT_SECONDS,
+                )
+                self._git(
+                    str(checkout),
+                    "checkout",
+                    "--quiet",
+                    "--detach",
+                    head,
+                    "--",
+                    timeout=_CHECKOUT_TIMEOUT_SECONDS,
+                )
+                yield checkout
+            finally:
+                # Relative to the descriptors: a command may have swapped a parent for a link.
+                _remove(token, order_fd)
+                # Fails, as wanted, while another run's directory is still in it.
+                with suppress(OSError):
+                    os.rmdir(order_id, dir_fd=root_fd)
+                os.close(order_fd)
 
     def _run_command(
         self,
@@ -340,10 +413,72 @@ def _git_environment() -> dict[str, str]:
 
 def _kill_group(process: subprocess.Popen) -> None:
     """Kill the command and whatever it left in its group, then reap it."""
+    _signal_group(process.pid)
+    process.wait()
+
+
+def _signal_group(pgid: int) -> None:
     # macOS reports PermissionError, not ProcessLookupError, for a group of only zombies.
     with suppress(ProcessLookupError, PermissionError):
-        os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
+        os.killpg(pgid, signal.SIGKILL)
+
+
+def _group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # only zombies are left, or it is not ours
+    return True
+
+
+def _require_component(name: str) -> None:
+    """Refuse a name that could lead out of the directory it is looked up in."""
+    if name in ("", ".", "..") or "/" in name:
+        raise ValueError("not a single path component")
+
+
+def _lock_new_checkout(root_fd: int, order_id: str, token: str) -> int:
+    """Make `<order_id>/<token>` and return the order directory, held with a shared lock."""
+    while True:
+        with suppress(FileExistsError):
+            os.mkdir(order_id, 0o700, dir_fd=root_fd)
+        try:
+            order_fd = os.open(order_id, DIR_FLAGS, dir_fd=root_fd)
+        except FileNotFoundError:
+            continue
+        try:
+            fcntl.flock(order_fd, fcntl.LOCK_SH)
+            os.mkdir(token, 0o700, dir_fd=order_fd)
+            return order_fd
+        except FileNotFoundError:  # a sweep removed the directory before it was locked
+            os.close(order_fd)
+        except BaseException:
+            os.close(order_fd)
+            raise
+
+
+def _remove_if_unused(name: str, root_fd: int) -> None:
+    """Remove an order's directory unless a run, in any process, holds its lock."""
+    # OSError: not a directory, already gone, or locked by a run.
+    with suppress(OSError):
+        order_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
+        try:
+            fcntl.flock(order_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _remove(name, root_fd)
+        finally:
+            os.close(order_fd)
+
+
+def _remove(name: str, dir_fd: int) -> None:
+    """Remove `name` in `dir_fd` without following a link; what cannot be removed stays."""
+    # RecursionError: a command can leave a tree deeper than the walk can go.
+    with suppress(OSError, RecursionError):
+        if stat.S_ISDIR(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode):
+            shutil.rmtree(name, ignore_errors=True, dir_fd=dir_fd)
+        else:
+            os.unlink(name, dir_fd=dir_fd)
 
 
 def _is_regular_file(entry: _TreeEntry) -> bool:
