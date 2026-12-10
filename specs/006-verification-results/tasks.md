@@ -84,8 +84,8 @@
 
 ### Decision skeleton and properties
 
-- [ ] T035 [RED] Write failing test (seeded sweep, at least 200 generated predicate and fake-repository-fact combinations): rows come in the order `branch`, `commits`, each `verify`, each `task`, `report`, `pr` with `seq` from 1; the row count equals 1 + 1 + the verify entries (1 if not a list) + the task ids (1 if not a list) + 1 + 1; `reason` is NULL exactly when `outcome` is `pass`; no order is `delivered` with a `fail` or `not_evaluated` row; `skipped` does not block delivery — `tests/unit/test_verification_checks.py::test_seeded_sweep_properties` (FR-003, FR-004, SC-001, SC-002)
-- [ ] T036 [GREEN] Add `evaluate(predicate, branch, repo, base_sha, verifier, budget)` with row ordering, `seq`, the delivered rule and each kind's check as a conservative stub returning `fail` `check_error`, which the GREEN of that kind (branch to pr) replaces — `src/software_factory/verification_checks.py` (FR-004) (pairs: T035)
+- [x] T035 [RED] Write failing test (seeded sweep, at least 200 generated predicate and fake-repository-fact combinations): rows come in the order `branch`, `commits`, each `verify`, each `task`, `report`, `pr` with `seq` from 1; the row count equals 1 + 1 + the verify entries (1 if not a list) + the task ids (1 if not a list) + 1 + 1; `reason` is NULL exactly when `outcome` is `pass`; no order is `delivered` with a `fail` or `not_evaluated` row; `skipped` does not block delivery — `tests/unit/test_verification_checks.py::test_seeded_sweep_properties` (FR-003, FR-004, SC-001, SC-002)
+- [x] T036 [GREEN] Add `evaluate(predicate, branch, repo, base_sha, verifier, budget)` with row ordering, `seq`, the delivered rule and each kind's check as a conservative stub returning `fail` `check_error`, which the GREEN of that kind (branch to pr) replaces — `src/software_factory/verification_checks.py` (FR-004) (pairs: T035)
 
 ### Branch and commits
 
