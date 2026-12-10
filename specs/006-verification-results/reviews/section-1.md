@@ -18,7 +18,7 @@ Tasks: T001-T032
 - U-20261210T035303Z-8712-001 (class danger-diff, PR 1/reads-and-questions, by controller) Danger path touched: src/software_factory/sqlite_store.py. The change adds the read and question operations this slice requires, with bound parameters and constant SQL, and an independent review approved it with no Critical or Important findings.
 
 ## Parked
-- PR 1/audit-checks: producer-blocked (dependents T032-T085, T125-T126, T086-T124)
+- none
 
 ## Stuck
 - none
@@ -207,6 +207,7 @@ Tasks: T001-T032
 ```
 - T030/T031: parked (reason tasks-malformed)
 - T030/T031: unparked (by human)
+- T030/T031: complete (commits a68ba4d6bb32dd92f7c9792b3f1afdb3425f8be7..51273efd0831b8d5472667f70392fdff31a8c181, slice PR 1/audit-checks)
 ```
 
 ### T024/T025
@@ -251,9 +252,19 @@ Tasks: T001-T032
 - PR 1/audit-checks: slice started (mode simple, tasks T030/T031)
 - PR 1/audit-checks: calibration — reviewer clean / no human (unattended)
 - PR 1/audit-checks: slice parked (round 1, reason producer-blocked)
+- PR 1/audit-checks: unparked (by human)
+- PR 1/audit-checks: slice started (mode simple, round 2, tasks T030/T031)
+- PR 1/audit-checks: calibration — reviewer clean / no human (unattended)
+- PR 1/audit-checks: slice closed (round 2)
 ```
 
 ### T030
 ```
 - T030: red approved (test tests/unit/test_book_audit.py committed 05a8b2e8880c592d59f2ee4fe6d24bbce449fc90)
+- T030: red approved (test tests/unit/test_book_audit.py committed a68ba4d6bb32dd92f7c9792b3f1afdb3425f8be7)
+```
+
+### T032
+```
+- T032: verified (check exit 0, tree 4cf6e58b204c326d0b729ee286bc45cb71403ed4, log sha256 252c0c41d4a2715a63c4e792515e41d063ff2c9fd650f2ddea8695a9fb5347ec)
 ```
