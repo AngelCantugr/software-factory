@@ -167,7 +167,7 @@
 
 ### Real-repository sweep
 
-- [ ] T083 [SKIP-TDD: guard over behaviour the earlier pairs built; it already holds] Write guard test (passes on arrival by design): (seeded, small) generated repositories (linear, diverged, no commit past base, symlinked and empty report, task file states) give the same rows through `local_git` as through `FakeVerifier` loaded with the same facts — `tests/integration/test_local_git_verifier.py::test_real_and_fake_agree_on_generated_repositories` (SC-001, SC-002)
+- [x] T083 [SKIP-TDD: guard over behaviour the earlier pairs built; it already holds] Write guard test (passes on arrival by design): (seeded, small) generated repositories (linear, diverged, no commit past base, symlinked and empty report, task file states) give the same rows through `local_git` as through `FakeVerifier` loaded with the same facts — `tests/integration/test_local_git_verifier.py::test_real_and_fake_agree_on_generated_repositories` (SC-001, SC-002)
 - [x] T084 [SKIP-TDD: the sweep passes; closed with no code change] If the sweep is red, fix the disagreement it names in the adapter or the fake; if green, record no change — `src/software_factory/verifiers/local_git.py`, `tests/fakes/verifier.py` (SC-001)
 ### No push remote in the checkout
 

@@ -7,6 +7,7 @@ configuration is written to the file directly; nothing here runs `git config`.
 import json
 import logging
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -15,8 +16,13 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+from software_factory.verification_checks import evaluate
+from software_factory.verifier import CommandResult, VerifyLimits
+from tests.fakes.verifier import FakeVerifier
 
 MIB = 1024 * 1024
 
@@ -1200,3 +1206,201 @@ def test_clean_and_root_safety(tmp_path, monkeypatch):
     root.rename(real_root)
     root.symlink_to(real_root)
     assert_refused(real_root, "is a symlink")
+
+
+_SWEEP_SEED = 6083
+_SWEEP_SIZE = 21
+
+_HISTORIES = ("linear", "diverged", "no_commit_past_base")
+_REPORT_STATES = ("full", "empty", "symlink", "absent")
+_TASK_STATES = (
+    "checked",
+    "unchecked",
+    "checked_and_unchecked",
+    "id_absent",
+    "file_absent",
+    "file_symlink",
+    "file_over_read_limit",
+)
+# argv text -> the result the command must have in a checkout that holds only `work.txt`.
+_COMMANDS = {
+    "test -f work.txt": CommandResult("ran", 0, 0),
+    "test -f never-there.txt": CommandResult("ran", 1, 0),
+    "no-such-binary-sf-sweep": CommandResult("not_started", None, 0),
+}
+
+
+def _task_text(state: str) -> str | None:
+    """The text of the task file for a state; None if the commit has no such file."""
+    return {
+        "checked": "- [x] T1 one\n",
+        "unchecked": "- [ ] T1 one\n",
+        "checked_and_unchecked": "- [x] T1 one\n- [ ] T1 again\n",
+        "id_absent": "- [x] T10 another id\n",
+        "file_absent": None,
+        "file_symlink": "- [x] T1 one\n",
+        "file_over_read_limit": "- [x] T1 one\n" + "a" * MIB,
+    }[state]
+
+
+def _generate_case(rng, case_dir: Path, fake, history, report, task_state, clean):
+    """Build one repository and load `fake` with the facts it was built to have.
+
+    A `clean` case asks only for things that hold, so that some case is `delivered`.
+    """
+    case_dir.mkdir()
+    repo = _new_repo(case_dir)
+    path = str(repo)
+    task_path = rng.choice(("tasks.md", "docs/plan.md"))
+    (repo / "docs").mkdir()
+    task_text = _task_text(task_state)
+    if task_state == "file_symlink":
+        (repo / "real-tasks.md").write_text(task_text)
+        (repo / task_path).symlink_to(repo / "real-tasks.md")
+    elif task_text is not None:
+        (repo / task_path).write_text(task_text)
+    report_text = {"full": "all done\n", "empty": ""}.get(report)
+    if report_text is not None:
+        (repo / "report.md").write_text(report_text)
+    elif report == "symlink":
+        (repo / "real-report.md").write_text("all done\n")
+        (repo / "report.md").symlink_to("real-report.md")
+    root = _commit(repo, "root")
+
+    base = root
+    if history == "diverged":
+        _git(repo, "checkout", "-q", "-b", "elsewhere")
+        base = _commit(repo, "not on the work branch")
+        _git(repo, "checkout", "-q", "main")
+    _git(repo, "checkout", "-q", "-b", "factory/work")
+    work_commits = 0 if history == "no_commit_past_base" else rng.randint(1, 3)
+    head = root
+    for number in range(work_commits):
+        (repo / "work.txt").write_text(f"step {number}\n")
+        head = _commit(repo, f"work {number}")
+    _git(repo, "checkout", "-q", "main")
+
+    fake.answer("head", (path, "factory/work"), head)
+    fake.answer("is_ancestor", (path, base, head), history != "diverged")
+    fake.answer("count_commits", (path, base, head), work_commits)
+
+    key = (path, head, "report.md")
+    kind = {"full": "file", "empty": "file", "symlink": "unsafe", "absent": "absent"}
+    fake.answer("file_kind", key, kind[report])
+    if report_text is not None:
+        fake.answer("file_size", key, len(report_text))
+
+    key = (path, head, task_path)
+    if task_state == "file_absent":
+        fake.answer("file_kind", key, "absent")
+    elif task_state == "file_symlink":
+        fake.answer("file_kind", key, "unsafe")
+    else:
+        fake.answer("file_kind", key, "file")
+        if task_state == "file_over_read_limit":
+            fake.answer("read_file", key, ValueError("over the read limit"))
+        else:
+            fake.answer("read_file", key, task_text)
+
+    commands = rng.sample(list(_COMMANDS), k=rng.randint(1, len(_COMMANDS)))
+    if clean:
+        commands = ["test -f work.txt"]
+    results = [_COMMANDS[command] for command in commands]
+    if not work_commits:  # a checkout of the root commit has no work.txt
+        results = [
+            CommandResult("ran", 1, 0) if command == "test -f work.txt" else result
+            for command, result in zip(commands, results, strict=True)
+        ]
+    order_id = case_dir.name
+    fake.answer("run_commands", (order_id,), results)
+
+    predicate = {
+        "branch": "factory/work",
+        "min_commits_past_base": 1 if clean else rng.choice((0, 1, 1, 2)),
+        "verify": [{"cmd": command, "expect": "0"} for command in commands],
+        "tasks": ["T1" if task_path == "tasks.md" else f"{task_path}:T1"],
+        "report_path": "report.md",
+        "pr": "optional" if clean else rng.choice(("optional", "required")),
+    }
+    return path, base, head, order_id, predicate
+
+
+def _without_duration(result: dict) -> dict:
+    """The verdict with each wall-clock duration reduced to whether there is one."""
+    checks = [
+        {**row, "duration_ms": row["duration_ms"] is not None}
+        for row in result["checks"]
+    ]
+    return {**result, "checks": checks}
+
+
+def test_real_and_fake_agree_on_generated_repositories(tmp_path):
+    rng = random.Random(_SWEEP_SEED)
+    fake = FakeVerifier(tmp_path / "calls.jsonl")
+    real = _adapter(
+        tmp_path, "it must answer every port question as the repository's commits say"
+    )
+    # Each state of each dimension occurs; the seed decides how they combine.
+    columns = []
+    for states in (_HISTORIES, _REPORT_STATES, _TASK_STATES):
+        column = [states[i % len(states)] for i in range(_SWEEP_SIZE)]
+        rng.shuffle(column)
+        columns.append(column)
+    cases = [(*states, False) for states in zip(*columns, strict=True)]
+    cases += [("linear", "full", "checked", True)] * 2
+
+    reached = set()
+    for case, states in enumerate(cases):
+        path, base, head, order_id, predicate = _generate_case(
+            rng, tmp_path / f"case-{case}", fake, *states
+        )
+        budget = SimpleNamespace(
+            order_id=order_id,
+            token="sweep",
+            limits=VerifyLimits(command_seconds=30),
+            seconds_left=120,
+            on_group=lambda pgid, started_at: None,
+        )
+        context = (
+            f"case {case} (seed {_SWEEP_SEED}), history/report/tasks/clean {states}, "
+            f"predicate {predicate!r}"
+        )
+        got = evaluate(predicate, "factory/work", path, base, real, budget)
+        expected = evaluate(predicate, "factory/work", path, base, fake, budget)
+
+        assert got["head_sha"] == head, f"head_sha is not the branch tip: {context}"
+        assert _without_duration(got) == _without_duration(expected), (
+            f"local_git and the fake loaded with the same facts disagree: {context}"
+        )
+        assert len(got["checks"]) == 5 + len(predicate["verify"]), (
+            f"one row per part of the predicate (SC-002): {context}"
+        )
+        assert got["outcome"] == "partial" or all(
+            row["outcome"] not in ("fail", "not_evaluated") for row in got["checks"]
+        ), f"delivered with a failed or unevaluated check (SC-001): {context}"
+        reached.update((row["kind"], row["reason"]) for row in got["checks"])
+        reached.add(("outcome", got["outcome"]))
+
+    # Agreement is worth nothing if the generated repositories never get this far.
+    wanted = {
+        ("outcome", "delivered"),
+        ("outcome", "partial"),
+        ("commits", "base_not_ancestor"),
+        ("commits", "too_few_commits"),
+        ("verify", None),
+        ("verify", "wrong_exit_code"),
+        ("verify", "not_started"),
+        ("task", None),
+        ("task", "task_unchecked"),
+        ("task", "task_absent"),
+        ("task", "task_file_absent"),
+        ("task", "unsafe_path"),
+        ("task", "check_error"),
+        ("report", None),
+        ("report", "report_empty"),
+        ("report", "report_missing"),
+        ("report", "unsafe_path"),
+    }
+    assert wanted <= reached, (
+        f"the sweep never reached {sorted(wanted - reached, key=str)}"
+    )
