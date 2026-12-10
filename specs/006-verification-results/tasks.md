@@ -89,10 +89,10 @@
 
 ### Branch and commits
 
-- [ ] T037 [RED] Write failing test (parametrized): `branch` is `pass` when the collected branch equals the predicate's and resolves to a commit, `fail` `branch_mismatch` when they differ, `fail` `branch_missing` when it does not resolve (then every later row except `pr` is `not_evaluated` `branch_failed` and `head_sha` is `None`) — `tests/unit/test_verification_checks.py::test_branch_check` (FR-004)
-- [ ] T038 [GREEN] Implement the `branch` check and the head fact — `src/software_factory/verification_checks.py` (FR-004) (pairs: T037)
-- [ ] T039 [RED] Write failing test (parametrized): `commits` passes at exactly the minimum and above, passes with minimum 0, fails `too_few_commits` with `found` and `needed` stored, fails `base_not_ancestor` with no counts — `tests/unit/test_verification_checks.py::test_commits_check` (FR-004; S3 rationale)
-- [ ] T040 [GREEN] Implement the `commits` check — `src/software_factory/verification_checks.py` (FR-004) (pairs: T039)
+- [x] T037 [RED] Write failing test (parametrized): `branch` is `pass` when the collected branch equals the predicate's and resolves to a commit, `fail` `branch_mismatch` when they differ, `fail` `branch_missing` when it does not resolve (then every later row except `pr` is `not_evaluated` `branch_failed` and `head_sha` is `None`) — `tests/unit/test_verification_checks.py::test_branch_check` (FR-004)
+- [x] T038 [GREEN] Implement the `branch` check and the head fact — `src/software_factory/verification_checks.py` (FR-004) (pairs: T037)
+- [x] T039 [RED] Write failing test (parametrized): `commits` passes at exactly the minimum and above, passes with minimum 0, fails `too_few_commits` with `found` and `needed` stored, fails `base_not_ancestor` with no counts — `tests/unit/test_verification_checks.py::test_commits_check` (FR-004; S3 rationale)
+- [x] T040 [GREEN] Implement the `commits` check — `src/software_factory/verification_checks.py` (FR-004) (pairs: T039)
 
 ### Verify commands
 

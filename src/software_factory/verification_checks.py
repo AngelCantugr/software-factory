@@ -21,15 +21,22 @@ def evaluate(
     Returns `head_sha` (None if the branch does not resolve), `outcome` (`delivered` or
     `partial`) and `checks`, one dict per `verification_checks` row.
     """
-    try:
-        head_sha = verifier.head(repo, branch)
-    except Exception:  # the port may raise anything, and none of its text is kept
-        head_sha = None
+    head_sha, branch_verdict = _check_branch(predicate, branch, repo, verifier)
+    branch_failed = branch_verdict["outcome"] == "fail"
 
-    checks = [
-        _check_row(seq, kind, ref)
-        for seq, (kind, ref) in enumerate(_kinds_and_refs(predicate), start=1)
-    ]
+    checks = []
+    for seq, (kind, ref) in enumerate(_kinds_and_refs(predicate), start=1):
+        if kind == "branch":
+            verdict = branch_verdict
+        elif branch_failed and kind != "pr":
+            verdict = _verdict("not_evaluated", "branch_failed")
+        elif kind == "commits":
+            verdict = _check_commits(predicate, repo, base_sha, head_sha, verifier)
+        else:
+            # Conservative stub: until a kind has its own check it fails, so nothing is
+            # delivered on evidence nobody looked at.
+            verdict = _verdict("fail", "check_error")
+        checks.append(_check_row(seq, kind, ref, verdict))
     blocked = any(check["outcome"] in _BLOCKING_OUTCOMES for check in checks)
     return {
         "head_sha": head_sha,
@@ -60,17 +67,60 @@ def _kinds_and_refs(predicate: dict[str, Any]) -> list[tuple[str, str | None]]:
     ]
 
 
-def _check_row(seq: int, kind: str, ref: str | None) -> dict[str, Any]:
-    # Conservative stub: until a kind has its own check it fails, so nothing is delivered
-    # on evidence nobody looked at.
+def _check_branch(
+    predicate: dict[str, Any], branch: str, repo: str, verifier: Verifier
+) -> tuple[str | None, dict[str, Any]]:
+    """The head commit of the collected branch, and the verdict of the `branch` row."""
+    try:
+        head_sha = verifier.head(repo, branch)
+    except Exception:  # the port may raise anything, and none of its text is kept
+        # A read that failed says nothing about whether the branch exists.
+        return None, _verdict("fail", "check_error")
+
+    if branch != predicate.get("branch"):
+        return head_sha, _verdict("fail", "branch_mismatch")
+    if head_sha is None:
+        return head_sha, _verdict("fail", "branch_missing")
+    return head_sha, _verdict("pass")
+
+
+def _check_commits(
+    predicate: dict[str, Any],
+    repo: str,
+    base_sha: str,
+    head_sha: str,
+    verifier: Verifier,
+) -> dict[str, Any]:
+    try:
+        # Ancestry first: past a rewritten history the count means nothing.
+        if not verifier.is_ancestor(repo, base_sha, head_sha):
+            return _verdict("fail", "base_not_ancestor")
+        found = verifier.count_commits(repo, base_sha, head_sha)
+        needed = predicate.get("min_commits_past_base")
+        if found < needed:
+            return _verdict("fail", "too_few_commits", found=found, needed=needed)
+        return _verdict("pass")
+    except Exception:  # an error inside a check is that check's failure, never a raise
+        return _verdict("fail", "check_error")
+
+
+def _verdict(
+    outcome: str,
+    reason: str | None = None,
+    found: int | None = None,
+    needed: int | None = None,
+) -> dict[str, Any]:
+    return {"outcome": outcome, "reason": reason, "found": found, "needed": needed}
+
+
+def _check_row(
+    seq: int, kind: str, ref: str | None, verdict: dict[str, Any]
+) -> dict[str, Any]:
     return {
         "seq": seq,
         "kind": kind,
         "ref": ref,
-        "outcome": "fail",
-        "reason": "check_error",
         "exit_code": None,
         "duration_ms": None,
-        "found": None,
-        "needed": None,
+        **verdict,
     }
