@@ -171,8 +171,8 @@
 - [x] T084 [SKIP-TDD: the sweep passes; closed with no code change] If the sweep is red, fix the disagreement it names in the adapter or the fake; if green, record no change — `src/software_factory/verifiers/local_git.py`, `tests/fakes/verifier.py` (SC-001)
 ### No push remote in the checkout
 
-- [ ] T127 [RED] Write failing test (real repository): inside a verify command the checkout lists no remote, `git push` and `git push origin` fail, and the source repository's branches and tags are unchanged — `tests/integration/test_local_git_verifier.py::test_checkout_has_no_push_remote` (FR-002)
-- [ ] T128 [GREEN] Remove the shared clone's `origin` remote before any verify command runs — `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T127)
+- [x] T127 [RED] Write failing test (real repository): inside a verify command the checkout lists no remote, `git push` and `git push origin` fail, and the source repository's branches and tags are unchanged — `tests/integration/test_local_git_verifier.py::test_checkout_has_no_push_remote` (FR-002)
+- [x] T128 [GREEN] Remove the shared clone's `origin` remote before any verify command runs — `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T127)
 
 ### PR 3 check
 

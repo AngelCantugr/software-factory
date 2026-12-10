@@ -220,7 +220,14 @@ class LocalGitVerifier:
                 # A clone, not a worktree: its refs and configuration are not the source's.
                 self._run(
                     [*self._hooks_off(repo), "clone", "--quiet", "--shared"]
-                    + ["--no-checkout", "--", repo, str(checkout)],
+                    + [
+                        "--origin",
+                        "origin",
+                        "--no-checkout",
+                        "--",
+                        repo,
+                        str(checkout),
+                    ],
                     (0,),
                     _CHECKOUT_TIMEOUT_SECONDS,
                 )
@@ -233,6 +240,9 @@ class LocalGitVerifier:
                     "--",
                     timeout=_CHECKOUT_TIMEOUT_SECONDS,
                 )
+                # So a command's `git push` has nowhere in the source to go. The clone
+                # names the remote itself because `clone.defaultRemoteName` can rename it.
+                self._git(str(checkout), "remote", "remove", "origin")
                 yield checkout
             finally:
                 # Relative to the descriptors: a command may have swapped a parent for a link.
