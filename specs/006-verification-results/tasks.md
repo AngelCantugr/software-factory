@@ -56,12 +56,12 @@
 
 ### Reads and questions
 
-- [ ] T024 [RED] Write failing test: `read_verification` returns the verification and its checks in `seq` order, `None` for an unverified order and `ORDER_NOT_FOUND` for an unknown id — `tests/unit/test_store_verification.py::test_read_verification` (FR-012)
-- [ ] T025 [GREEN] Add `read_verification` — `src/software_factory/sqlite_store.py` (FR-012) (pairs: T024)
-- [ ] T026 [RED] Write failing test: `count_by_verification_outcome` and `failed_checks_by_kind_reason` return exact counts over three seeded verifications (two `delivered`, one `partial`), both outcomes always present, the second sorted and counting only `fail` and `not_evaluated` — `tests/unit/test_store_verification.py::test_outcome_and_failed_check_questions` (FR-013, SC-009)
-- [ ] T027 [GREEN] Add the two counting questions — `src/software_factory/sqlite_store.py` (FR-013) (pairs: T026)
-- [ ] T028 [RED] Write failing test: `delivered_without_clean_verification` lists a `delivered` order with no verification or with any `fail` or `not_evaluated` check, and `verification_hash_mismatches` lists a verification whose `request_hash` differs from the order's request; both are empty on a clean store (seed the bad rows through `tests/support/raw_db.py` with the triggers dropped) — `tests/unit/test_store_verification.py::test_audit_questions_find_bad_rows` (FR-013, SC-009)
-- [ ] T029 [GREEN] Add the two audit questions — `src/software_factory/sqlite_store.py` (FR-013) (pairs: T028)
+- [x] T024 [RED] Write failing test: `read_verification` returns the verification and its checks in `seq` order, `None` for an unverified order and `ORDER_NOT_FOUND` for an unknown id — `tests/unit/test_store_verification.py::test_read_verification` (FR-012)
+- [x] T025 [GREEN] Add `read_verification` — `src/software_factory/sqlite_store.py` (FR-012) (pairs: T024)
+- [x] T026 [RED] Write failing test: `count_by_verification_outcome` and `failed_checks_by_kind_reason` return exact counts over three seeded verifications (two `delivered`, one `partial`), both outcomes always present, the second sorted and counting only `fail` and `not_evaluated` — `tests/unit/test_store_verification.py::test_outcome_and_failed_check_questions` (FR-013, SC-009)
+- [x] T027 [GREEN] Add the two counting questions — `src/software_factory/sqlite_store.py` (FR-013) (pairs: T026)
+- [x] T028 [RED] Write failing test: `delivered_without_clean_verification` lists a `delivered` order with no verification or with any `fail` or `not_evaluated` check, and `verification_hash_mismatches` lists a verification whose `request_hash` differs from the order's request; both are empty on a clean store (seed the bad rows through `tests/support/raw_db.py` with the triggers dropped) — `tests/unit/test_store_verification.py::test_audit_questions_find_bad_rows` (FR-013, SC-009)
+- [x] T029 [GREEN] Add the two audit questions — `src/software_factory/sqlite_store.py` (FR-013) (pairs: T028)
 
 ### Audit checks
 

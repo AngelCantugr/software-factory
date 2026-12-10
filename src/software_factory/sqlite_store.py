@@ -41,6 +41,12 @@ _ID_GLOB = "ord_" + "[0-9a-f]" * 16
 _VERDICTS = "'delivered', 'partial'"
 _CHECK_KINDS = "'branch', 'commits', 'verify', 'task', 'report', 'pr'"
 _CHECK_OUTCOMES = "'pass', 'fail', 'skipped', 'not_evaluated'"
+_UNMET_OUTCOMES = "'fail', 'not_evaluated'"
+# The request hash of the row joined as ``r``; NULL, never an error, for a body that is no object.
+_SEALED_HASH = (
+    "CASE WHEN json_valid(r.body) AND json_type(r.body) = 'object'"
+    " THEN json_extract(r.body, '$.request_hash') END"
+)
 
 # Tokens a trigger or an insert guard puts in its error message, mapped to the reason codes.
 _TOKENS = {
@@ -1055,6 +1061,43 @@ class SqliteStore:
                 "DELETE FROM verify_claims WHERE order_id = ? AND token = ?", (order_id, token)
             )
 
+    # -- verification results --------------------------------------------------------------
+
+    _VERIFICATION_COLUMNS = ("request_hash", "head_sha", "outcome", "started_at", "finished_at")
+    _CHECK_COLUMNS = (
+        "seq",
+        "kind",
+        "ref",
+        "outcome",
+        "reason",
+        "exit_code",
+        "duration_ms",
+        "found",
+        "needed",
+    )
+
+    def read_verification(self, order_id):
+        """The order's verification with its checks in ``seq`` order, or ``None``."""
+        self._check_id(order_id)
+        with self._read() as conn:
+            self._load_version(conn, order_id)
+            row = conn.execute(
+                f"SELECT {', '.join(self._VERIFICATION_COLUMNS)} FROM verifications"
+                " WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            checks = conn.execute(
+                f"SELECT {', '.join(self._CHECK_COLUMNS)} FROM verification_checks"
+                " WHERE order_id = ? ORDER BY seq",
+                (order_id,),
+            ).fetchall()
+        return {
+            **dict(zip(self._VERIFICATION_COLUMNS, row, strict=True)),
+            "checks": [dict(zip(self._CHECK_COLUMNS, check, strict=True)) for check in checks],
+        }
+
     # -- questions (FR-012) ----------------------------------------------------------------
 
     @staticmethod
@@ -1099,7 +1142,7 @@ class SqliteStore:
         """
         with self._read() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT DISTINCT e.order_id FROM events e
                 WHERE e.type = 'dispatched' AND NOT (
                     (SELECT count(*) FROM approvals a WHERE a.order_id = e.order_id) = 1
@@ -1107,9 +1150,7 @@ class SqliteStore:
                         SELECT 1 FROM approvals a JOIN requests r ON r.order_id = a.order_id
                         WHERE a.order_id = e.order_id
                           AND a.request_hash = e.request_hash
-                          AND a.request_hash = CASE
-                              WHEN json_valid(r.body) AND json_type(r.body) = 'object'
-                              THEN json_extract(r.body, '$.request_hash') END
+                          AND a.request_hash = {_SEALED_HASH}
                     )
                 )
                 ORDER BY e.order_id
@@ -1123,6 +1164,49 @@ class SqliteStore:
             rows = conn.execute(
                 "SELECT order_id FROM events WHERE type = 'dispatched'"
                 " GROUP BY order_id HAVING count(*) > 1 ORDER BY order_id"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def count_by_verification_outcome(self):
+        """Verified orders per outcome, both outcomes listed."""
+        counts = {"delivered": 0, "partial": 0}
+        with self._read() as conn:
+            for outcome, total in conn.execute(
+                "SELECT outcome, count(*) FROM verifications GROUP BY outcome"
+            ):
+                counts[outcome] = total
+        return counts
+
+    def failed_checks_by_kind_reason(self):
+        """Counts of the ``fail`` and ``not_evaluated`` checks, sorted by kind then reason."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT kind, reason, count(*) FROM verification_checks"
+                f" WHERE outcome IN ({_UNMET_OUTCOMES})"
+                " GROUP BY kind, reason ORDER BY kind, reason"
+            ).fetchall()
+        return [{"kind": kind, "reason": reason, "count": count} for kind, reason, count in rows]
+
+    def delivered_without_clean_verification(self):
+        """``delivered`` order ids with no verification, or with an unmet check."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT order_id FROM orders o WHERE status = 'delivered' AND ("
+                " NOT EXISTS (SELECT 1 FROM verifications v WHERE v.order_id = o.order_id)"
+                " OR EXISTS (SELECT 1 FROM verification_checks c WHERE c.order_id = o.order_id"
+                f" AND c.outcome IN ({_UNMET_OUTCOMES}))"
+                ") ORDER BY order_id"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def verification_hash_mismatches(self):
+        """Order ids whose verification carries a hash other than the sealed request's."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT v.order_id FROM verifications v"
+                " LEFT JOIN requests r ON r.order_id = v.order_id"
+                f" WHERE v.request_hash IS NOT {_SEALED_HASH}"
+                " ORDER BY v.order_id"
             ).fetchall()
         return [row[0] for row in rows]
 
