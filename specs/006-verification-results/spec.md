@@ -191,7 +191,9 @@ parts. It is on demand because it spends money.
   verification stored, then `VERIFY_IN_PROGRESS` (FR-009; the claim is taken here, before any
   runner call), then `HASH_MISMATCH` when the stored request no longer matches its hash (`collect`
   is not called and no commit is made), then `OUTPUTS_UNAVAILABLE` when the outputs cannot be had.
-  A claim taken is removed again by any refusal after it, so a refusal stores nothing. An
+  Taking the claim is atomic with re-checking that the order is still `running` with no stored
+  verification. A claim taken is removed again by any refusal after it, and on the FR-008 path where
+  the order moved, so a refusal stores nothing. An
   order that already has a verification returns it unchanged (Story 3, scenario 1) and is checked
   for actor and existence only.
 - **FR-002**: Verify MUST evaluate the predicate sealed in the request (never a value from the
@@ -219,7 +221,8 @@ parts. It is on demand because it spends money.
   duplicate task id; a non-list `verify` or `tasks`) makes its own check `fail` `invalid_predicate`
   and never an exception; the order ends `partial`. A non-list `verify` or `tasks` stores exactly
   one row of that kind with `ref` null; a duplicate task id stores one row per occurrence, each
-  `fail` `invalid_predicate`. An unexpected error inside a check (a git read failing for a reason
+  `fail` `invalid_predicate`; when `branch` or `commits` already failed, that row is instead
+  `not_evaluated` with that check's reason. An unexpected error inside a check (a git read failing for a reason
   other than a missing file) is that check's `fail` `check_error`, valid for every kind. Each such
   case is a test.
 
@@ -243,9 +246,12 @@ parts. It is on demand because it spends money.
   behind a port at the external boundary (constitution IV), faked in the default suite for the
   decision logic and exercised on real temporary repositories in the adapter tests.
 - **FR-006**: Each verify command MUST be bounded to 600 seconds, and verification as a whole to
-  3600 seconds. On a timeout the command, with every process it started, is stopped, its check is
-  `fail` `timed_out`, and the remaining commands still run until the whole bound; commands left
-  after that are `fail` `timed_out` without being started.
+  3600 seconds, counted from taking the claim to the commit (collect, checkout creation, commands).
+  On a command timeout the command, with every process it started, is stopped and its check is
+  `fail` `timed_out`. When the whole bound is reached, the running command is stopped the same way
+  and commands left are `fail` `timed_out` without being started; the commit then follows at once,
+  so a live verification is never older than the 4000-second claim limit of FR-009 (a test injects
+  a clock past the bound with a command running).
 - **FR-007**: No command output, environment value or path outside the checkout MUST be stored,
   returned, logged or raised. Only an exit code, a duration in milliseconds, and the fixed reason
   codes are kept (constitution V). The result handed to a caller is built from fixed fields and ids.
