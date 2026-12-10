@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -892,3 +893,310 @@ git("update-ref", "refs/heads/factory/order-1", "HEAD")
     assert branch == before[1], "the source's checked-out branch must be unchanged"
     assert config == before[2], "the source's configuration must be unchanged"
     assert count == before[3], "two runs must add no commit to the order's branch"
+
+
+# argv: child release file, parent release file, pid file. The parent of a one-child process group.
+_LEADER_AND_MEMBER = f"""
+import json, os, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", {_WAIT_FOR!r}, sys.argv[1]])
+with open(sys.argv[3] + ".tmp", "w") as handle:
+    json.dump(child.pid, handle)
+os.replace(sys.argv[3] + ".tmp", sys.argv[3])
+sys.argv[1] = sys.argv[2]
+{_WAIT_FOR}
+"""
+
+
+def _wait_until(path: Path) -> None:
+    deadline = time.monotonic() + 10
+    while not path.exists():
+        assert time.monotonic() < deadline, f"setup: {path.name} never appeared"
+        time.sleep(0.02)
+
+
+def _exits_within(process: subprocess.Popen, seconds: float) -> bool:
+    try:
+        process.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+def _running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_holder_liveness_and_stop_group(tmp_path, monkeypatch):
+    from software_factory import process_identity
+
+    behavior = (
+        "holder_alive() is false only for a process that is provably gone, and "
+        "stop_group() kills a group only when its leader's start time is readable and matches"
+    )
+    verifier = _adapter(tmp_path, behavior)
+    for name in ("holder_alive", "stop_group"):
+        assert callable(getattr(verifier, name, None)), (
+            f"LocalGitVerifier must define {name}(): {behavior}"
+        )
+
+    release_all = tmp_path / "release-all"
+    started: list[subprocess.Popen] = []
+    members: list[int] = []
+
+    def spawn(*argv, **kwargs) -> subprocess.Popen:
+        process = subprocess.Popen(_py(*argv), **kwargs)
+        started.append(process)
+        return process
+
+    def group(name: str) -> tuple[subprocess.Popen, int, Path]:
+        """A leader in its own group, its one member, and the file that ends the leader."""
+        end_leader = tmp_path / f"{name}-end-leader"
+        pid_file = tmp_path / f"{name}-member"
+        leader = spawn(
+            _LEADER_AND_MEMBER,
+            release_all,
+            end_leader,
+            pid_file,
+            start_new_session=True,
+        )
+        _wait_until(pid_file)
+        members.append(json.loads(pid_file.read_text()))
+        return leader, members[-1], end_leader
+
+    def other(identity: int | str) -> int | str:
+        return identity + 1 if isinstance(identity, int) else "Thu Jan  1 00:00:00 1970"
+
+    try:
+        # holder_alive
+        end_holder = tmp_path / "end-holder"
+        holder = spawn(_WAIT_FOR, end_holder)
+        recorded = _start_identity(holder.pid)
+        assert recorded is not None, "setup: the holder's start time must be readable"
+        assert verifier.holder_alive(holder.pid, recorded) is True, (
+            "a live pid with its own start time is a live holder"
+        )
+        assert verifier.holder_alive(holder.pid, other(recorded)) is False, (
+            "a live pid with another start time is a reused pid, so the holder is gone"
+        )
+        assert verifier.holder_alive(holder.pid, None) is True, (
+            "a holder recorded without a start time cannot be proven gone while its pid lives"
+        )
+        with monkeypatch.context() as patched:
+            patched.setattr(process_identity, "start_time", lambda pid: None)
+            assert verifier.holder_alive(holder.pid, recorded) is True, (
+                "a live pid whose start time cannot be read must count as alive"
+            )
+        end_holder.touch()
+        holder.wait(timeout=10)
+        assert verifier.holder_alive(holder.pid, recorded) is False, (
+            "a pid with no process is a dead holder"
+        )
+        assert verifier.holder_alive(holder.pid, None) is False, (
+            "a pid with no process is a dead holder even with no recorded start time"
+        )
+
+        # stop_group: nothing is signalled without a readable, matching start time.
+        sibling = spawn(_WAIT_FOR, release_all)
+        assert os.getpgid(sibling.pid) == os.getpgrp(), (
+            "setup: the sibling must be in the caller's own group"
+        )
+        leader, member, _ = group("target")
+        identity = _start_identity(leader.pid)
+        assert identity is not None, "setup: the leader's start time must be readable"
+
+        def assert_untouched(started_at, why: str) -> None:
+            result = verifier.stop_group(leader.pid, started_at)
+            assert not _exits_within(leader, 0.3), f"the leader was signalled: {why}"
+            assert _running(member), f"the group's member was signalled: {why}"
+            assert result is False or started_at is not None, (
+                f"a group that was not stopped is not gone: {why}"
+            )
+
+        assert_untouched(other(identity), "the start time does not match")
+        assert_untouched(None, "no start time was recorded")
+        with monkeypatch.context() as patched:
+            patched.setattr(process_identity, "start_time", lambda pid: None)
+            assert verifier.stop_group(leader.pid, identity) is False, (
+                "a live group whose start time cannot be read is not gone"
+            )
+            assert_untouched(identity, "the current start time cannot be read")
+            assert_untouched(None, "neither start time is known")
+
+        # A leader that has exited has no readable start time, but its group still has a member.
+        orphaned, survivor, end_leader = group("orphaned")
+        orphaned_identity = _start_identity(orphaned.pid)
+        end_leader.touch()
+        orphaned.wait(timeout=10)
+        assert verifier.stop_group(orphaned.pid, orphaned_identity) is False, (
+            "a group with a live member and no readable start time is not gone"
+        )
+        time.sleep(0.3)
+        assert _running(survivor), (
+            "a group whose start time is unreadable must never be signalled"
+        )
+
+        # The match. The holder would reap its command, so reap while stop_group runs.
+        reaper = threading.Thread(target=leader.wait, daemon=True)
+        reaper.start()
+        assert verifier.stop_group(leader.pid, identity) is True, (
+            "stop_group() must report a group it killed as gone"
+        )
+        reaper.join(timeout=10)
+        assert leader.returncode is not None and leader.returncode < 0, (
+            "the group's leader must be killed when its start time matches"
+        )
+        assert _still_alive([member]) == [], "the whole group must be killed"
+        assert not _exits_within(sibling, 0.3), (
+            "a sibling in the caller's own group must be left alive"
+        )
+        assert verifier.stop_group(leader.pid, identity) is True, (
+            "a group that no longer exists is gone"
+        )
+    finally:
+        release_all.touch()
+        for end_file in ("end-holder", "target-end-leader", "orphaned-end-leader"):
+            (tmp_path / end_file).touch()
+        for process in started:
+            process.wait(timeout=40)
+        assert _still_alive(members) == [], (
+            "teardown: no process of this test may remain"
+        )
+
+
+def _tree(root: Path) -> dict[str, str]:
+    return {
+        str(path.relative_to(root)): path.read_text() if path.is_file() else "<dir>"
+        for path in sorted(root.rglob("*"))
+    }
+
+
+def test_clean_and_root_safety(tmp_path, monkeypatch):
+    _private_home(tmp_path, monkeypatch)
+    repo, head = _repo_with_work(tmp_path)
+    behavior = (
+        "clean(order_id) removes the order's leftovers and those of orders with no live "
+        "claim without following links, and refuses an unsafe root"
+    )
+    verifier = _runner(tmp_path, behavior)
+    assert callable(getattr(verifier, "clean", None)), (
+        f"LocalGitVerifier must define clean(): {behavior}"
+    )
+    root = tmp_path / "verify-root"
+
+    # Everything a link points at is inside tmp_path and must survive.
+    outside = tmp_path / "outside"
+    (outside / "dir" / "nested").mkdir(parents=True)
+    (outside / "dir" / "nested" / "keep.txt").write_text("keep nested\n")
+    (outside / "dir" / "keep.txt").write_text("keep\n")
+    (outside / "file.txt").write_text("keep file\n")
+    outside_before = _tree(outside)
+
+    leftovers = [
+        root / "order-1" / "token-old",
+        root / "order-1" / "token-older",
+        root / "order-gone" / "token-old",
+    ]
+    for leftover in leftovers:
+        (leftover / "sub").mkdir(parents=True)
+        (leftover / "sub" / "left.txt").write_text("left\n")
+        (leftover / "to-dir").symlink_to(outside / "dir")
+        (leftover / "sub" / "deep-to-dir").symlink_to(outside / "dir")
+        (leftover / "to-file").symlink_to(outside / "file.txt")
+    # A leftover that is itself a link.
+    (root / "order-1" / "token-link").symlink_to(outside / "dir")
+
+    # An order whose verification is running right now, so its claim is live.
+    running = tmp_path / "live-running"
+    release = tmp_path / "release"
+    command = _py(
+        "import sys; open(sys.argv[2], 'w').close()\n" + _WAIT_FOR, release, running
+    )
+    live_results: list = []
+
+    def run_live() -> None:
+        from software_factory.verifier import VerifyLimits
+
+        live_results.extend(
+            verifier.run_commands(
+                str(repo),
+                head,
+                "order-live",
+                "token-live",
+                [command],
+                VerifyLimits(command_seconds=20),
+                60,
+                lambda pgid, started_at: None,
+            )
+        )
+
+    live = threading.Thread(target=run_live, daemon=True)
+    live.start()
+    try:
+        _wait_until(running)
+        # Another adapter on the same root, as another factory process would be.
+        _adapter(tmp_path, behavior).clean("order-1")
+
+        assert _tree(outside) == outside_before, (
+            "removal must not follow a symlink planted in a leftover directory"
+        )
+        assert not os.path.lexists(root / "order-1"), (
+            "the order's leftover directories and their empty parent must be removed"
+        )
+        assert not os.path.lexists(root / "order-gone"), (
+            "leftovers of an order with no live claim and their empty parent must be removed"
+        )
+        assert (root / "order-live" / "token-live" / "report.txt").is_file(), (
+            "the checkout of an order with a live claim must be left in place"
+        )
+        assert root.is_dir(), "the verification root itself must remain"
+    finally:
+        release.touch()
+        live.join(timeout=40)
+    assert _outcomes(live_results) == [("ran", 0)], "the live run must not be disturbed"
+
+    def assert_refused(target: Path, why: str) -> None:
+        """clean() and run_commands() both raise, and `target` is left exactly as it was."""
+        before = _tree(target)
+        ran = tmp_path / "ran-under-refused-root"
+        touch = _py("import sys; open(sys.argv[1], 'w').close()", ran)
+        for name, call in (
+            ("clean()", lambda adapter: adapter.clean("order-1")),
+            ("run_commands()", lambda a: _run_commands(a, repo, head, [touch])),
+        ):
+            try:
+                call(_adapter(tmp_path, behavior))
+            except Exception as exc:  # the port allows any exception
+                assert str(tmp_path) not in str(exc), (
+                    f"the refusal must not raise a path ({name}, {why})"
+                )
+            else:
+                pytest.fail(f"{name} must refuse a root that {why}")
+            assert _tree(target) == before, f"{name} changed a root that {why}"
+        assert not ran.exists(), f"no command may run under a root that {why}"
+
+    def plant(base: Path) -> None:
+        (base / "order-1" / "token-old").mkdir(parents=True)
+        (base / "order-1" / "token-old" / "left.txt").write_text("left\n")
+
+    plant(root)
+    root.chmod(0o755)
+    try:
+        assert_refused(root, "is not mode 0700")
+    finally:
+        root.chmod(0o700)
+
+    # Without privileges a directory cannot be given away, so the caller's uid changes instead.
+    other_uid = os.getuid() + 1
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "getuid", lambda: other_uid)
+        patched.setattr(os, "geteuid", lambda: other_uid)
+        assert_refused(root, "is not owned by the caller")
+
+    real_root = tmp_path / "real-root"
+    root.rename(real_root)
+    root.symlink_to(real_root)
+    assert_refused(real_root, "is a symlink")
