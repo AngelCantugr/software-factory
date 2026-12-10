@@ -35,6 +35,8 @@ class ReasonCode(StrEnum):
     STOP_UNCONFIRMED = "STOP_UNCONFIRMED"
     TEARDOWN_INCOMPLETE = "TEARDOWN_INCOMPLETE"
     OUTPUTS_UNAVAILABLE = "OUTPUTS_UNAVAILABLE"
+    # Added by 006-verification-results (verification and result storage).
+    VERIFY_IN_PROGRESS = "VERIFY_IN_PROGRESS"
 
 
 class FactoryError(Exception):

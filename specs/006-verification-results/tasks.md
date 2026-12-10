@@ -18,9 +18,9 @@
 
 ### Reason code and frozen schema
 
-- [ ] T001 [RED] Write failing test: `ReasonCode.VERIFY_IN_PROGRESS` exists and the exact reason-code set of `errors.py` equals the expected set including it — `tests/unit/test_errors.py::test_reason_code_set_includes_verify_in_progress` (FR-016)
-- [ ] T002 [GREEN] Add `VERIFY_IN_PROGRESS` to `ReasonCode` — `src/software_factory/errors.py` (FR-016) (pairs: T001)
-- [ ] T003 [SKIP-TDD: pure refactor, no new behaviour; the schema is asserted by T004-T005] Split `_schema()` into a frozen `_SCHEMA_V1` (today's statement list, unchanged) and an empty `_SCHEMA_V2`; a fresh store runs both, and `SCHEMA_VERSION` stays 1 until T005 — `src/software_factory/sqlite_store.py`
+- [x] T001 [RED] Write failing test: `ReasonCode.VERIFY_IN_PROGRESS` exists and the exact reason-code set of `errors.py` equals the expected set including it — `tests/unit/test_errors.py::test_reason_code_set_includes_verify_in_progress` (FR-016)
+- [x] T002 [GREEN] Add `VERIFY_IN_PROGRESS` to `ReasonCode` — `src/software_factory/errors.py` (FR-016) (pairs: T001)
+- [x] T003 [SKIP-TDD: pure refactor, no new behaviour; the schema is asserted by T004-T005] Split `_schema()` into a frozen `_SCHEMA_V1` (today's statement list, unchanged) and an empty `_SCHEMA_V2`; a fresh store runs both, and `SCHEMA_VERSION` stays 1 until T005 — `src/software_factory/sqlite_store.py`
 
 ### Tables, constraints and triggers
 

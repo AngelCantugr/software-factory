@@ -49,8 +49,8 @@ def _abort(token: str) -> str:
     return f"SELECT RAISE(ABORT, '{token}');"
 
 
-def _schema() -> list[str]:
-    """The statements that create the data model's tables, indexes and triggers."""
+def _v1_statements() -> list[str]:
+    """The statements that create schema version 1's tables, indexes and triggers."""
     immutable = _abort("STORE_IMMUTABLE")
     not_draft = "(SELECT status FROM orders WHERE order_id = {row}.order_id) != 'draft'"
     statements = [
@@ -176,6 +176,11 @@ def _schema() -> list[str]:
         clause = f"WHEN {when} " if when else ""
         statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {body} END")
     return statements
+
+
+# Version 1 is frozen: later schema changes go in a new list, never into this one.
+_SCHEMA_V1 = tuple(_v1_statements())
+_SCHEMA_V2: tuple[str, ...] = ()
 
 
 def _dumps_handle(handle):
@@ -453,7 +458,7 @@ class SqliteStore:
             user_version = conn.execute("PRAGMA user_version").fetchone()[0]
             if tables == 0 and application_id == 0 and user_version == 0:
                 self._point("init:before")
-                for statement in _schema():
+                for statement in (*_SCHEMA_V1, *_SCHEMA_V2):
                     conn.execute(statement)
                 conn.execute(f"PRAGMA application_id = {APPLICATION_ID}")
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
