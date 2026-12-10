@@ -67,8 +67,9 @@
 
 - [x] T030 [RED] Write failing test: the two audit questions are part of `CHECKS` in `tests/support/audit.py` and run on every journey; a seeded `delivered` order with no verification is reported; `test_status_must_equal_last_event_to_status` and `test_audit_output_has_no_runner_text` in the same file also expect the new `delivered_without_clean_verification` finding, with no other change to them — `tests/unit/test_book_audit.py::test_audit_flags_delivered_without_verification` (SC-009)
 - [x] T031 [GREEN] Add the two checks to the audit — `tests/support/audit.py` (SC-009) (pairs: T030)
-- [ ] T032 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-010, FR-011, SC-006)
+- [x] T032 [VERIFY: check] PR 1 suite is green with 0 skipped (FR-010, FR-011, SC-006)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=4cf6e58b204c326d0b729ee286bc45cb71403ed4 log-sha256=252c0c41d4a2715a63c4e792515e41d063ff2c9fd650f2ddea8695a9fb5347ec at=2026-12-10T06:16:44Z
 
 ---
 
