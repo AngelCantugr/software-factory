@@ -1,0 +1,553 @@
+"""Claude-local runner: operations on an already launched run (005 FR-002, FR-003).
+
+A mixin of ``ClaudeLocalRunner``; it uses the host's attributes and listing and never imports it.
+"""
+
+import contextlib
+import ctypes
+import errno
+import fcntl
+import os
+import re
+import signal
+import stat
+import sys
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+from software_factory.runner import Outputs, Poll
+from software_factory.runners._proc import RunnerError, run_bounded
+from software_factory.runners.claude_local_args import (
+    CHECKOUT_DIR,
+    SESSION_ID,
+    LaunchArgs,
+    is_safe_order_id,
+    parse_launch_args,
+)
+
+# research.md R1 as confirmed by s7-findings.md Q1; any other listed value is "unknown".
+_POLL_STATES: dict[str, Literal["running", "finished", "failed"]] = {
+    "working": "running",
+    "blocked": "running",
+    "done": "finished",
+    "stopped": "finished",
+    "failed": "failed",
+}
+_TRANSCRIPT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# The characters the CLI turns into "-" in a project directory name (s7-findings.md Q2).
+_MANGLED = re.compile(r"[/._]")
+# A stop is confirmed only in these states and with no process listed (research.md R1, R2).
+_STOPPED_STATES = frozenset(
+    state for state, polled in _POLL_STATES.items() if polled != "running"
+)
+_LSOF = "/usr/sbin/lsof"
+_SCAN_TIMEOUT = 30.0
+_SCAN_MAX_BYTES = 1024 * 1024
+# A killed process can still show in the very next scan, so allow it a moment to go.
+_SCAN_TRIES = 5
+_SCAN_PAUSE = 0.2
+_PID = re.compile(rb"[1-9][0-9]*")
+# How lsof prints a byte of a name that is not printable ASCII, and a backslash.
+_LSOF_ESCAPE = re.compile(rb"\\(x[0-9a-f]{2}|[\\bfnrt])")
+_LSOF_ESCAPED = {
+    b"\\": b"\\",
+    b"b": b"\b",
+    b"f": b"\f",
+    b"n": b"\n",
+    b"r": b"\r",
+    b"t": b"\t",
+}
+# <libproc.h>: struct proc_bsdshortinfo is 64 bytes and its second uint32 is the parent pid.
+_PROC_PIDT_SHORTBSDINFO = 13
+_SHORTBSDINFO_WORDS = 16
+# <sys/syslimits.h> MAXPATHLEN, the buffer F_GETPATH fills.
+_MAXPATHLEN = 1024
+# What Linux appends to the /proc cwd of a directory that has been removed.
+_DELETED = " (deleted)"
+# Added to the host's hook and fsmonitor settings for the factory's own commit (research.md R4).
+_COMMIT_CONFIG = ("-c", "commit.gpgsign=false", "-c", "diff.ignoreSubmodules=all")
+# Bound on git listings that must be read whole; a longer one is refused, never cut.
+_GIT_LISTING_MAX_BYTES = 1024 * 1024
+# The names that define a hook in configuration; group 1 is the hook's name.
+_HOOK_KEY = re.compile(r"hook\.(.*)\.(?:command|event)", re.DOTALL)
+
+
+def _is_stopped(session: dict) -> bool:
+    return (
+        session.get("state") in _STOPPED_STATES
+        and "pid" not in session
+        and "status" not in session
+    )
+
+
+def _require_no_symlink(path: Path) -> None:
+    """Refuse a symlink at any component of ``path``, so a planted link cannot redirect us."""
+    for component in (*reversed(path.parents), path):
+        try:
+            mode = os.lstat(component).st_mode
+        except FileNotFoundError:
+            return  # nothing exists from here down
+        if stat.S_ISLNK(mode):
+            raise RunnerError()
+
+
+def _is_real_directory(path: Path) -> bool:
+    """False when ``path`` is absent or anything else, a symlink to a directory included."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    return stat.S_ISDIR(mode)
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _require_no_nested_git(checkout: Path) -> None:
+    """Refuse a ``.git`` entry below the top level: git would not commit what it covers.
+
+    ``os.walk`` does not follow symlinks, and by default would skip an unreadable directory.
+    """
+    for directory, subdirectories, files in os.walk(checkout, onerror=_raise):
+        if directory == str(checkout):
+            if ".git" in subdirectories:
+                subdirectories.remove(".git")  # the checkout's own, which is never read
+        # Any letter case: git finds ".GIT" too on a case-insensitive disk.
+        elif any(name.casefold() == ".git" for name in (*subdirectories, *files)):
+            raise RunnerError()
+
+
+def _worktree_git_dir(common_dir: Path, checkout: Path) -> Path:
+    """The one git directory of the sealed repository that was made for ``checkout``.
+
+    Found from the repository's side: the session can rewrite the checkout's ``.git`` file to
+    aim git at configuration of its choosing, so that file is never read.
+    """
+    wanted = str(checkout / ".git")
+    found = []
+    for entry in (Path(os.path.realpath(common_dir)) / "worktrees").iterdir():
+        try:
+            recorded = os.fsdecode((entry / "gitdir").read_bytes()).removesuffix("\n")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        # git records a path relative to the entry under worktree.useRelativePaths.
+        if os.path.normpath(os.path.join(entry, recorded)) == wanted:
+            found.append(entry)
+    if len(found) != 1:
+        raise RunnerError()
+    return found[0]
+
+
+def _hooks_off(config_names: bytes) -> list[str]:
+    """``-c`` arguments that disable every hook the NUL-separated configuration names define.
+
+    Neither core.hooksPath nor --no-verify reaches a hook defined in configuration.
+    """
+    hooks = set()
+    # fsdecode round-trips any bytes back into argv, so no name is altered on the way.
+    for key in os.fsdecode(config_names).split("\0"):
+        if match := _HOOK_KEY.fullmatch(key):
+            if "=" in match[1]:
+                raise RunnerError()  # -c would end the key there and disable nothing
+            hooks.add(match[1])
+    return [
+        argument
+        for hook in sorted(hooks)
+        for argument in ("-c", f"hook.{hook}.enabled=false")
+    ]
+
+
+def _require_on_disk_spelling(root: Path) -> None:
+    """Refuse a root that the disk spells differently (letter case, normalization, firmlink).
+
+    A scan reports on-disk names, so such a root would match no process and look confirmed.
+    """
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if sys.platform == "darwin":
+            reply = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(_MAXPATHLEN))
+            on_disk = reply.partition(b"\0")[0]
+        else:
+            on_disk = os.fsencode(os.readlink(f"/proc/self/fd/{fd}"))
+    finally:
+        os.close(fd)
+    if on_disk != os.fsencode(root):
+        raise RunnerError()
+
+
+def _unescape(name: bytes) -> bytes:
+    def byte(match: re.Match[bytes]) -> bytes:
+        code = match[1]
+        decoded = (
+            bytes([int(code[1:], 16)]) if code[:1] == b"x" else _LSOF_ESCAPED[code]
+        )
+        # Neither can be part of a name, and "/" would invent a path component.
+        if decoded in (b"/", b"\0"):
+            raise RunnerError()
+        return decoded
+
+    return _LSOF_ESCAPE.sub(byte, name)
+
+
+def _lsof_directories(env: dict[str, str]) -> dict[int, str]:
+    """Working directory of each process of the current user (macOS)."""
+    out = run_bounded(
+        [_LSOF, "-w", "-a", "-u", str(os.getuid()), "-d", "cwd", "-F", "pn"],
+        timeout=_SCAN_TIMEOUT,
+        env=env,
+        cwd="/",  # lsof lists itself too, and must not appear to work in a checkout
+        max_bytes=_SCAN_MAX_BYTES + 1,
+    )
+    if len(out) > _SCAN_MAX_BYTES:
+        raise RunnerError()  # a cut listing confirms nothing
+    listed: set[int] = set()
+    directories: dict[int, str] = {}
+    pid = None
+    for line in out.split(b"\n"):
+        field, value = line[:1], line[1:]
+        if field == b"p" and _PID.fullmatch(value):
+            pid = int(value)
+            listed.add(pid)
+        elif field == b"n" and pid is not None:
+            directories[pid] = os.fsdecode(_unescape(value))
+        elif line not in (b"fcwd", b""):
+            raise RunnerError()
+    if os.getpid() not in listed:
+        raise RunnerError()  # a scan that misses its own caller did not work
+    return directories
+
+
+def _proc_directories() -> dict[int, str]:
+    """Working directory of each process of the current user (Linux)."""
+    directories: dict[int, str] = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        # Gone since the listing, or a process the kernel will not let us inspect.
+        with contextlib.suppress(
+            FileNotFoundError, ProcessLookupError, PermissionError
+        ):
+            if os.stat(f"/proc/{name}").st_uid == os.getuid():
+                link = f"/proc/{name}/cwd"
+                directory = os.readlink(link)
+                # No links left tells a removed directory from one really named that way.
+                if directory.endswith(_DELETED) and os.stat(link).st_nlink == 0:
+                    directory = directory.removesuffix(_DELETED)
+                directories[int(name)] = directory
+    return directories
+
+
+def _process_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)  # signal 0 delivers nothing
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _parent_pid(pid: int) -> int | None:
+    """Parent of ``pid``, or None when it is gone; OSError when it may not be inspected."""
+    if sys.platform != "darwin":
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as handle:
+                # The command name may hold spaces and ")", so split after the last ")".
+                return int(handle.read().rpartition(b")")[2].split()[1])
+        except (FileNotFoundError, ProcessLookupError):
+            # A /proc mounted with hidepid gives the same error for a live process.
+            if _process_exists(pid):
+                raise
+            return None
+    # libproc, unlike lsof, also reports other users' processes (a terminal's root "login").
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    info = (ctypes.c_uint32 * _SHORTBSDINFO_WORDS)()
+    size = ctypes.sizeof(info)
+    got = libproc.proc_pidinfo(
+        pid, _PROC_PIDT_SHORTBSDINFO, ctypes.c_uint64(0), info, size
+    )
+    if got == size:
+        return info[1]
+    code = ctypes.get_errno()
+    if code == errno.ESRCH:
+        return None
+    raise OSError(code, os.strerror(code))
+
+
+def _own_lineage() -> tuple[set[int], bool]:
+    """This process and its ancestors, and whether that is all of them.
+
+    None of them may ever be signalled, so an incomplete answer forbids signalling anything.
+    """
+    lineage = {os.getpid(), os.getppid()}
+    pid = os.getppid()
+    while pid > 1:
+        try:
+            parent = _parent_pid(pid)
+        except OSError:
+            return lineage, False
+        if parent is None:
+            break
+        if parent in lineage:
+            return lineage, False  # a loop means a reused pid: the chain is not trusted
+        lineage.add(parent)
+        pid = parent
+    return lineage, True
+
+
+def _require_valid_input(order_id: object, handle: object) -> None:
+    """FR-002: refuse a malformed order id or handle before any external command."""
+    if not (
+        is_safe_order_id(order_id)
+        and isinstance(handle, str)
+        and SESSION_ID.fullmatch(handle)
+    ):
+        raise RunnerError()
+
+
+class ClaudeLocalControl:
+    """``poll``, ``cancel``, ``collect`` and ``release`` for a stored handle."""
+
+    _root: Path
+    _env: dict[str, str]
+    _listed_sessions: Callable[[str, Path], list[dict]]
+    _order_lock: Callable[[str], contextlib.AbstractContextManager[None]]
+    _repo_lock: Callable[[str], contextlib.AbstractContextManager[None]]
+    _claude_exe: Callable[[], str]
+    _git: str
+    _git_out: Callable[..., str]
+    _sleep: Callable[[float], None]
+    _timeouts: Any  # the host's Timeouts
+
+    def poll(self, order_id: str, handle: str) -> Poll:
+        """State of the run, changing nothing; an unreadable listing is a bare RunnerError."""
+        try:
+            return self._poll(order_id, handle)
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        # Raised outside the handler so the error carries no chain.
+        raise RunnerError()
+
+    def cancel(self, order_id: str, handle: str) -> None:
+        """Stop and remove the order's sessions and kill what still works in its checkout.
+
+        Returns only once both are confirmed; anything else is a bare RunnerError (FR-004).
+        """
+        try:
+            self._cancel(order_id, handle)
+            return
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        raise RunnerError()
+
+    def collect(self, order_id: str, handle: str, launch_description: dict) -> Outputs:
+        """Commit what the run left uncommitted to the order's branch; never merge or push.
+
+        An absent checkout is reported as ``checkout=None``; a refusal is a bare RunnerError
+        and commits nothing (FR-005).
+        """
+        try:
+            return self._collect(order_id, handle, launch_description)
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        raise RunnerError()
+
+    def release(self, order_id: str, handle: str, launch_description: dict) -> None:
+        """Remove the order's sessions, then its checkout and worktree entry; keep the branch.
+
+        Uncommitted work is discarded. A session that is not over, or a removal that cannot be
+        completed, is a bare RunnerError; once done, calling again succeeds (FR-006).
+        """
+        try:
+            self._release(order_id, handle, launch_description)
+            return
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        raise RunnerError()
+
+    def _poll(self, order_id: str, handle: str) -> Poll:
+        _require_valid_input(order_id, handle)
+        checkout = self._root / order_id / CHECKOUT_DIR
+        sessions = self._listed_sessions(order_id, checkout)
+        # Only the one session that carries the handle may decide how the run ended.
+        if len(sessions) != 1 or sessions[0]["id"] != handle:
+            return Poll("unknown", None)
+        listed = sessions[0].get("state")
+        state = _POLL_STATES.get(listed) if isinstance(listed, str) else None
+        return Poll(
+            state or "unknown",
+            self._last_activity(checkout, sessions[0].get("sessionId")),
+        )
+
+    def _cancel(self, order_id: str, handle: str) -> None:
+        _require_valid_input(order_id, handle)
+        # Absolute and inside the root by construction: the order id is one safe component.
+        checkout = self._root / order_id / CHECKOUT_DIR
+        with self._order_lock(order_id):
+            for session in self._listed_sessions(order_id, checkout):
+                self._stop_and_remove(session["id"])
+            self._kill_processes_in(checkout)
+            if not all(map(_is_stopped, self._listed_sessions(order_id, checkout))):
+                raise RunnerError()
+
+    def _collect(self, order_id: str, handle: str, launch_description: dict) -> Outputs:
+        _require_valid_input(order_id, handle)
+        args = parse_launch_args(order_id, launch_description)
+        order_dir = self._root / order_id
+        checkout = order_dir / CHECKOUT_DIR
+        # Before the lock, which would otherwise write through a linked root.
+        _require_no_symlink(order_dir)
+        with self._order_lock(order_id):
+            if not _is_real_directory(checkout):
+                return Outputs(args.branch, None)
+            self._commit_leftovers(args, checkout)
+        return Outputs(args.branch, str(checkout))
+
+    def _commit_leftovers(self, args: LaunchArgs, checkout: Path) -> None:
+        _require_no_nested_git(checkout)
+        common_dir = self._git_out(
+            "-C", args.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"
+        )
+        git_dir = _worktree_git_dir(Path(common_dir), checkout)
+        located = (f"--git-dir={git_dir}", f"--work-tree={checkout}")
+        hooks_off = _hooks_off(self._config_names(*located))
+
+        def git(*argv: str) -> str:
+            return self._git_out(*_COMMIT_CONFIG, *hooks_off, *located, *argv)
+
+        # A detached HEAD makes symbolic-ref fail, which raises as well.
+        if git("symbolic-ref", "HEAD") != f"refs/heads/{args.branch}":
+            raise RunnerError()
+        # Explicit, so that a status.showUntrackedFiles=no setting cannot hide new files.
+        if git("status", "--porcelain", "--untracked-files=normal"):
+            git("add", "-A")
+            git("commit", "--no-verify", "-m", f"{args.branch}: work left by the run")
+
+    def _release(self, order_id: str, handle: str, launch_description: dict) -> None:
+        _require_valid_input(order_id, handle)
+        args = parse_launch_args(order_id, launch_description)
+        checkout = self._root / order_id / CHECKOUT_DIR
+        # Before the lock and any command: nothing may act through a planted link (FR-007).
+        _require_no_symlink(checkout)
+        with self._order_lock(order_id):
+            sessions = self._listed_sessions(order_id, checkout)
+            # A finished session may still list a process, which `stop` ends (research.md R3).
+            if not all(s.get("state") in _STOPPED_STATES for s in sessions):
+                raise RunnerError()
+            for session in sessions:
+                self._stop_and_remove(session["id"])
+            if self._listed_sessions(order_id, checkout):
+                raise RunnerError()  # a listed session keeps its checkout
+            self._remove_checkout(args.repo, checkout)
+
+    def _remove_checkout(self, repo: str, checkout: Path) -> None:
+        """Remove this one worktree: no ``prune``, which would reach the user's other entries."""
+        with self._repo_lock(repo):
+            # Again, because the session could still write while it was being stopped.
+            _require_no_symlink(checkout)
+            if not os.path.lexists(checkout) and not self._is_worktree(repo, checkout):
+                return
+            hooks_off = _hooks_off(self._config_names("-C", repo))
+            self._git_out(
+                *hooks_off, "-C", repo, "worktree", "remove", "--force", str(checkout)
+            )
+
+    def _is_worktree(self, repo: str, checkout: Path) -> bool:
+        listing = self._git_whole("-C", repo, "worktree", "list", "--porcelain", "-z")
+        wanted = b"worktree " + os.fsencode(os.path.realpath(checkout))
+        return wanted in listing.split(b"\0")
+
+    def _config_names(self, *located: str) -> bytes:
+        """Names (no values) of all the configuration git reads at ``located``; read-only."""
+        return self._git_whole(*located, "config", "--list", "--name-only", "-z")
+
+    def _git_whole(self, *argv: str) -> bytes:
+        """All of git's output as bytes, or a RunnerError when it exceeds the bound.
+
+        Run directly because ``_git_out`` would cut it and alter bytes that are not UTF-8.
+        """
+        out = run_bounded(
+            [
+                self._git,
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                *argv,
+            ],
+            timeout=self._timeouts.git,
+            env=self._env,
+            max_bytes=_GIT_LISTING_MAX_BYTES + 1,
+        )
+        if len(out) > _GIT_LISTING_MAX_BYTES:
+            raise RunnerError()
+        return out
+
+    def _stop_and_remove(self, session_id: str) -> None:
+        for command in ("stop", "rm"):
+            # The exit status proves nothing either way: the next listing decides.
+            with contextlib.suppress(RunnerError):
+                run_bounded(
+                    [self._claude_exe(), command, session_id],
+                    timeout=self._timeouts.stop,
+                    env=self._env,
+                )
+
+    def _kill_processes_in(self, checkout: Path) -> None:
+        """SIGKILL the user's processes working in ``checkout`` until a scan finds none.
+
+        A process that survives the last try, a scan that fails, or an ancestry that cannot be
+        read in full while there is something to kill, raises.
+        """
+        _require_on_disk_spelling(self._root)
+        for attempt in range(_SCAN_TRIES):
+            if attempt:
+                self._sleep(_SCAN_PAUSE)
+            directories = (
+                _lsof_directories(self._env)
+                if sys.platform == "darwin"
+                else _proc_directories()
+            )
+            _require_no_symlink(checkout)
+            spared, lineage_complete = _own_lineage()
+            targets = [
+                pid
+                for pid, directory in directories.items()
+                # By path components: "work-old" is not inside "work".
+                if pid not in spared and Path(directory).is_relative_to(checkout)
+            ]
+            if not targets:
+                return
+            if not lineage_complete:
+                raise RunnerError()  # a target could be an ancestor not identified
+            for pid in targets:
+                # Already gone is fine; anything still there shows in the next scan.
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)
+        raise RunnerError()
+
+    def _last_activity(self, checkout: Path, session_id: object) -> datetime | None:
+        """Modification time of the session's transcript, or None (research.md R5).
+
+        ``session_id`` is CLI output that becomes a file name, so only a UUID is accepted;
+        ``lstat`` keeps a symlink planted at the transcript from being followed.
+        """
+        if not isinstance(session_id, str) or not _TRANSCRIPT_ID.fullmatch(session_id):
+            return None
+        try:
+            transcript = (
+                Path(self._env["HOME"])
+                / ".claude"
+                / "projects"
+                / _MANGLED.sub("-", os.path.realpath(checkout))
+                / f"{session_id}.jsonl"
+            )
+            info = os.lstat(transcript)
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            return datetime.fromtimestamp(info.st_mtime, timezone.utc)
+        except (KeyError, OSError, OverflowError, ValueError):
+            return None

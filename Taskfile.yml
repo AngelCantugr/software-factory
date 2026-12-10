@@ -1,5 +1,17 @@
 version: '3'
 
+vars:
+  # The 005 observation tests, as pytest options: left out of the runs they are not being timed in.
+  WITHOUT_OBSERVATION_TESTS: >-
+    --ignore-glob=*test_time_limit.py
+    --ignore-glob=*test_observation_*.py
+    --ignore-glob=*test_observe.py
+    --ignore-glob=*test_cancel_teardown.py
+    --ignore-glob=*test_run_concurrency.py
+    --deselect=tests/integration/test_claude_local_text.py::test_observation_failures_never_carry_runner_text
+    --deselect=tests/integration/test_claude_local_text.py::test_observation_commands_use_the_allowlist
+    --deselect=tests/unit/test_claude_stub.py::test_stop_states_and_per_command_failures
+
 tasks:
   speckit:install:
     # Pinned. Keep this literal equal to the first line of the spec-kit-dev
@@ -68,12 +80,14 @@ tasks:
         sys.exit(1 if failed else 0)
         PY
 
-  runner:time:
-    # SC-004: three full-suite runs against a baseline run without the claude-local tests; write each
-    # run's exit status, skipped count, wall seconds, seconds added over the baseline and tree result
-    # (via tests/support/tree.py) to timings.md. A failing run does not stop the loop; the task exits
-    # non-zero at the end if any run failed, skipped a test or added 30 seconds or more.
-    desc: "Run the suite three times and write status, skips, duration, time added by the claude-local tests and tree result to specs/004-claude-local-runner/timings.md."
+  suite:time:
+    # Three suite runs against one baseline run; write each run's exit status, skipped count, wall
+    # seconds, seconds added over the baseline and tree result (via tests/support/tree.py) to TIMINGS.
+    # A failing run does not stop the loop; the task exits non-zero at the end if any run failed,
+    # skipped a test or added 30 seconds or more.
+    internal: true
+    requires:
+      vars: [TIMINGS, MEASURED, BASELINE_ARGS, RUN_ARGS]
     cmds:
       - |
         uv run python - <<'PY'
@@ -87,8 +101,10 @@ tasks:
         tree = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tree)
 
-        timings = "specs/004-claude-local-runner/timings.md"
+        timings = "{{.TIMINGS}}"
         limit = 30.0
+        baseline_args = "{{.BASELINE_ARGS}}".split()
+        run_args = "{{.RUN_ARGS}}".split()
 
         def snap():
             files = tree.snapshot(".")  # the snapshot already skips .git, .spec-kit-dev and caches
@@ -105,9 +121,9 @@ tasks:
             found = re.search(r"(\d+) skipped", done.stdout)
             return done.returncode, int(found.group(1)) if found else 0, seconds
 
-        _, _, baseline = run_suite(["--ignore-glob=*test_claude_*"])
+        _, _, baseline = run_suite(baseline_args)
         header = (
-            "baseline without the claude-local tests: %.1f s\n\n"
+            "baseline without the {{.MEASURED}} tests: %.1f s\n\n"
             "| run | exit status | skipped | seconds | added seconds | tree result |\n"
             "| --- | --- | --- | --- | --- | --- |\n" % baseline
         )
@@ -116,7 +132,7 @@ tasks:
         failed = False
         for run in (1, 2, 3):
             before = snap()
-            status, skipped, seconds = run_suite([])
+            status, skipped, seconds = run_suite(run_args)
             added = seconds - baseline
             changes = tree.diff(before, snap())
             paths = (
@@ -135,13 +151,44 @@ tasks:
         sys.exit(1 if failed else 0)
         PY
 
+  runner:time:
+    # 004 SC-004: what the claude-local tests add. The 005 tests are in neither side of the comparison.
+    desc: "Run the suite three times and write status, skips, duration, time added by the claude-local tests and tree result to specs/004-claude-local-runner/timings.md."
+    cmds:
+      - task: suite:time
+        vars:
+          TIMINGS: specs/004-claude-local-runner/timings.md
+          MEASURED: claude-local
+          BASELINE_ARGS: "{{.WITHOUT_OBSERVATION_TESTS}} --ignore-glob=*test_claude_*"
+          RUN_ARGS: "{{.WITHOUT_OBSERVATION_TESTS}}"
+
+  observation:time:
+    # 005 SC-006: what the observation tests add over the suite without them.
+    desc: "Run the suite three times and write status, skips, duration, time added by the observation tests and tree result to specs/005-claude-local-observation/timings.md."
+    cmds:
+      - task: suite:time
+        vars:
+          TIMINGS: specs/005-claude-local-observation/timings.md
+          MEASURED: observation
+          BASELINE_ARGS: "{{.WITHOUT_OBSERVATION_TESTS}}"
+          RUN_ARGS: ""
+
   acceptance:claude-local:
     # FR-013, FR-014: opt-in, paid, real-CLI run. Without SF_ACCEPTANCE=1 it prints why and exits 0;
     # with it, it asks for a typed `yes` on a terminal that names the model. Never part of `task test`.
     desc: "Opt-in paid acceptance run of the claude-local runner against the real CLI (SF_ACCEPTANCE=1)."
     interactive: true
     cmds:
-      - uv run python scripts/acceptance_claude_local.py
+      # A target exported in the shell would otherwise make this task pay for another run.
+      - env -u SF_ACCEPTANCE_TARGET uv run python scripts/acceptance_claude_local.py
+
+  acceptance:claude-local-observe:
+    # 005 FR-018: the same opt-in and typed `yes` as above, for the observe, cancel and time-limit run.
+    desc: "Opt-in paid acceptance run of observe, cancel and the time limit against the real CLI (SF_ACCEPTANCE=1)."
+    interactive: true
+    cmds:
+      # Set on the command, not under `env:`, which a variable already exported in the shell overrides.
+      - SF_ACCEPTANCE_TARGET=observe uv run python scripts/acceptance_claude_local.py
 
   quickstart:check:
     desc: "Walk the 004 quickstart (T092): suite and cleanup checks; pass --with-acceptance via CLI_ARGS to add the paid step."

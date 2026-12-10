@@ -54,7 +54,7 @@ def test_late_handle_keeps_earlier_handle(tmp_path):
             store.commit(order_id, record, event, order["version"])
         seen["first_at"] = at
         now[0] = START + timedelta(minutes=10)
-        runner.release()
+        runner.open_launch_gate()
 
     runner.hook = forge_race
 

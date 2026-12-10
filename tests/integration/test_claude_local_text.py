@@ -8,20 +8,30 @@ and file contents alike; the stand-in executables themselves (which must contain
 it) live in `bin/` and are the only thing excluded.
 """
 
+import json
 import os
+import shutil
+import subprocess
 import sys
 import traceback
 
+import pytest
+
+from software_factory.runner import Outputs, Poll
+from software_factory.runners import claude_local_control
 from software_factory.runners._proc import RunnerError
 from tests.integration._claude_local_helpers import (
     ORDER_ID,
     STUB,
+    calls,
     launch_description,
     make_repo,
     make_runner,
     make_wrapper,
+    git_out,
     try_launch,
 )
+from tests.support import signal_guard
 
 CANARY = "CANARY-7f3a9c1e-never-leak"
 
@@ -67,8 +77,6 @@ def _claude_that_fails_at_start(base, mode):
 
 
 def _canary_git(base):
-    import shutil
-
     path = base / "bin" / "git"
     path.parent.mkdir(exist_ok=True)
     path.write_text(
@@ -276,3 +284,686 @@ def _walk_files(base):
                     content = handle.read()
             found.append((name.encode(), content))
     return found
+
+
+# `claude` stand-in for observation of a launched run (005). Each call appends the environment it
+# received to `envs`, writes the canary to stderr, and runs the shared stub with the mode `modes` gives
+# that command; a failing command carries the canary on stdout too, ahead of whatever the stub prints.
+_OBSERVED_CLAUDE = """#!{python}
+import json, os, sys
+with open({envs!r}, "a") as handle:
+    handle.write(json.dumps(dict(os.environ)) + "\\n")
+command = sys.argv[1]
+modes = {modes!r}
+mode = modes.get(command, "ok")
+# "relisting" is the mode of a listing made after the sessions were removed.
+if command == "agents" and os.path.exists({log!r}) and '["rm",' in open({log!r}).read():
+    mode = modes.get("relisting", mode)
+print({canary!r}, file=sys.stderr)
+if mode != "ok":
+    print({canary!r})
+    os.environ["STUB_" + command.upper() + "_MODE"] = mode
+sys.stdout.flush()
+sys.stderr.flush()
+os.environ["STUB_MODE"] = "ok"
+os.environ["STUB_LOG"] = {log!r}
+os.environ["STUB_CANARY"] = {canary!r}
+os.execv({python!r}, [{python!r}, {stub!r}] + sys.argv[1:])
+"""
+
+# `lsof` stand-in: records that it ran, then misbehaves as `fault` says with the canary in its output.
+# `{caller}` is the test process, which a working scan always lists.
+_OBSERVED_LSOF = """#!{python}
+import sys, time
+with open({ran!r}, "a") as handle:
+    handle.write("ran\\n")
+canary, fault = {canary!r}, {fault!r}
+print(canary, file=sys.stderr)
+if fault == "elsewhere":
+    print("p{caller}\\nfcwd\\nn/" + canary)
+elif fault == "oversized":
+    print("p{caller}\\nfcwd\\nn/" + canary * 100000)
+elif fault == "caller-missing":
+    print("p1\\nfcwd\\nn/" + canary)
+elif fault == "unparseable":
+    print(canary)
+else:
+    print(canary, flush=True)
+    if fault == "hang":
+        time.sleep(60)
+    sys.exit(1)
+"""
+
+# `git` stand-in for observation: records its argv and environment, writes the canary to stderr, then
+# runs the real git unless `faults` has "git:<subcommand>": "exit" and "hang" print the canary and
+# fail or stall, "lie" prints the canary in place of the answer and succeeds.
+_OBSERVED_GIT = """#!{python}
+import json, os, sys, time
+argv = sys.argv[1:]
+with open({log!r}, "a") as handle:
+    handle.write(json.dumps(argv) + "\\n")
+with open({envs!r}, "a") as handle:
+    handle.write(json.dumps(dict(os.environ)) + "\\n")
+i = 0
+while argv[i].startswith("-"):
+    i += 2 if argv[i] in ("-c", "-C") else 1
+name = " ".join(argv[i : i + 2]) if argv[i] == "worktree" else argv[i]
+fault = {faults!r}.get("git:" + name)
+print({canary!r}, file=sys.stderr, flush=True)
+if fault:
+    print({canary!r}, flush=True)
+    if fault == "hang":
+        time.sleep(60)
+    sys.exit(0 if fault == "lie" else 1)
+os.execv({git!r}, [{git!r}] + argv)
+"""
+
+# The observation operations under test: name -> call on a launched order.
+_OPERATIONS = {
+    "poll": lambda runner, handle, description: runner.poll(ORDER_ID, handle),
+    "cancel": lambda runner, handle, description: runner.cancel(ORDER_ID, handle),
+    "collect": lambda runner, handle, description: runner.collect(
+        ORDER_ID, handle, description
+    ),
+    "release": lambda runner, handle, description: runner.release(
+        ORDER_ID, handle, description
+    ),
+}
+
+# The commands each operation runs on a launched order (`lsof` on macOS only; Linux reads /proc).
+_COMMANDS = {
+    "poll": {"agents"},
+    "cancel": {"agents", "stop", "rm"}
+    | ({"lsof"} if sys.platform == "darwin" else set()),
+    "collect": {
+        f"git {name}"
+        for name in ("rev-parse", "config", "symbolic-ref", "status", "add", "commit")
+    },
+    # `worktree list` runs only when the checkout is already gone, as on a second release.
+    "release": {
+        "agents",
+        "stop",
+        "rm",
+        "git config",
+        "git worktree remove",
+        "git worktree list",
+    },
+}
+
+# Stands for the `Outputs` of the launched order, whose checkout path is only known per test.
+_COLLECTED = object()
+
+# `lsof` is the process scan on macOS only. Elsewhere these cases are left out, not skipped:
+# the suite fails on any skip it does not expect.
+_LSOF_FAULTS = (
+    ("non-zero-exit", "hang", "unparseable", "oversized", "caller-missing", "elsewhere")
+    if sys.platform == "darwin"
+    else ()
+)
+
+# (operation, case, faults, fields overwritten in the listed session, expected)
+# `faults` gives the stand-in's mode by command ("git:<subcommand>" for git), "relisting" for the
+# listing after removal, "scan" for the process scan and "work" for what the checkout holds.
+# `expected` is RunnerError, or the value the operation must return despite the canary it was shown.
+_OBSERVED_OUTPUTS = [
+    ("poll", "non-zero-exit", {"agents": "canary"}, {}, RunnerError),
+    ("poll", "hang", {"agents": "hang"}, {}, RunnerError),
+    ("poll", "invalid-listing", {"agents": "badjson"}, {}, RunnerError),
+    ("poll", "malformed-id", {}, {"id": CANARY}, RunnerError),
+    ("poll", "missing-executable", {}, {}, RunnerError),
+    ("poll", "unrecognized-state", {}, {"state": CANARY}, Poll("unknown", None)),
+    ("poll", "malformed-session-id", {}, {"sessionId": CANARY}, Poll("finished", None)),
+    ("poll", "extra-field", {}, {"note": CANARY}, Poll("finished", None)),
+    ("cancel", "listing-non-zero-exit", {"agents": "canary"}, {}, RunnerError),
+    ("cancel", "listing-hang", {"agents": "hang"}, {}, RunnerError),
+    ("cancel", "invalid-listing", {"agents": "badjson"}, {}, RunnerError),
+    ("cancel", "malformed-id", {}, {"id": CANARY}, RunnerError),
+    ("cancel", "missing-executable", {}, {}, RunnerError),
+    ("cancel", "relisting-non-zero-exit", {"relisting": "canary"}, {}, RunnerError),
+    ("cancel", "relisting-hang", {"relisting": "hang"}, {}, RunnerError),
+    ("cancel", "invalid-relisting", {"relisting": "badjson"}, {}, RunnerError),
+    # A failed `stop` or `rm` alone is not a failure: the other one leaves nothing running.
+    ("cancel", "stop-fails", {"stop": "canary"}, {}, None),
+    ("cancel", "rm-fails", {"rm": "canary"}, {}, None),
+    (
+        "cancel",
+        "stop-and-rm-fail",
+        {"stop": "canary", "rm": "canary"},
+        {"state": CANARY},
+        RunnerError,
+    ),
+    ("cancel", "stop-and-rm-hang", {"stop": "hang", "rm": "hang"}, {}, RunnerError),
+    ("cancel", "extra-field", {}, {"note": CANARY}, None),
+    ("cancel", "scan-os-error", {"scan": "os-error"}, {}, RunnerError),
+    ("cancel", "process-survives", {"scan": "survivor"}, {}, RunnerError),
+    *[
+        (
+            "cancel",
+            f"scan-{fault}",
+            {"scan": fault},
+            {},
+            None if fault == "elsewhere" else RunnerError,
+        )
+        for fault in _LSOF_FAULTS
+    ],
+    *[
+        (
+            "collect",
+            f"git-{name}-{fault}",
+            {f"git:{name}": fault},
+            {},
+            RunnerError,
+        )
+        for name in ("rev-parse", "config", "symbolic-ref", "status", "add", "commit")
+        for fault in ("exit", "hang")
+    ],
+    # The canary as git's answer: a path that does not exist, then another branch.
+    ("collect", "git-rev-parse-lie", {"git:rev-parse": "lie"}, {}, RunnerError),
+    ("collect", "git-symbolic-ref-lie", {"git:symbolic-ref": "lie"}, {}, RunnerError),
+    # The canary as the list of configuration names, which defines no hook.
+    ("collect", "git-config-lie", {"git:config": "lie"}, {}, _COLLECTED),
+    ("collect", "git-status-lie", {"git:status": "lie"}, {}, _COLLECTED),
+    ("collect", "canary-in-work", {}, {}, _COLLECTED),
+    ("collect", "missing-git", {}, {}, RunnerError),
+    ("collect", "nested-git", {"work": "nested-git"}, {}, RunnerError),
+    ("collect", "unreadable-directory", {"work": "unreadable"}, {}, RunnerError),
+    ("collect", "malformed-handle", {}, {}, RunnerError),
+    ("release", "listing-non-zero-exit", {"agents": "canary"}, {}, RunnerError),
+    ("release", "listing-hang", {"agents": "hang"}, {}, RunnerError),
+    ("release", "invalid-listing", {"agents": "badjson"}, {}, RunnerError),
+    ("release", "malformed-id", {}, {"id": CANARY}, RunnerError),
+    ("release", "missing-executable", {}, {}, RunnerError),
+    ("release", "session-not-over", {}, {"state": CANARY}, RunnerError),
+    ("release", "relisting-non-zero-exit", {"relisting": "canary"}, {}, RunnerError),
+    ("release", "relisting-hang", {"relisting": "hang"}, {}, RunnerError),
+    ("release", "invalid-relisting", {"relisting": "badjson"}, {}, RunnerError),
+    # `rm` removes the session whatever `stop` did; without `rm` it stays listed.
+    ("release", "stop-fails", {"stop": "canary"}, {}, None),
+    ("release", "stop-hang", {"stop": "hang"}, {}, None),
+    ("release", "rm-fails", {"rm": "canary"}, {}, RunnerError),
+    ("release", "rm-hang", {"rm": "hang"}, {}, RunnerError),
+    ("release", "extra-field", {}, {"note": CANARY}, None),
+    *[
+        (
+            "release",
+            f"git-{name.replace(' ', '-')}-{fault}",
+            {f"git:{name}": fault, **work},
+            {},
+            RunnerError,
+        )
+        for name, work in (
+            ("config", {}),
+            ("worktree remove", {}),
+            ("worktree list", {"work": "absent"}),
+        )
+        for fault in ("exit", "hang")
+    ],
+    # The canary as the list of configuration names, then as the list of worktrees.
+    ("release", "git-config-lie", {"git:config": "lie"}, {}, None),
+    (
+        "release",
+        "git-worktree-list-lie",
+        {"git:worktree list": "lie", "work": "absent"},
+        {},
+        None,
+    ),
+    ("release", "missing-git", {}, {}, RunnerError),
+    ("release", "malformed-handle", {}, {}, RunnerError),
+]
+
+
+def _observed_claude(base, modes):
+    path = base / "bin" / "claude"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        _OBSERVED_CLAUDE.format(
+            python=sys.executable,
+            envs=str(base / "envs.jsonl"),
+            modes=modes,
+            log=str(base / "stub.log"),
+            stub=str(STUB),
+            canary=CANARY,
+        )
+    )
+    path.chmod(0o755)
+    return path
+
+
+def _observed_git(base, faults):
+    path = base / "bin" / "git"
+    path.write_text(
+        _OBSERVED_GIT.format(
+            python=sys.executable,
+            log=str(base / "git.log"),
+            envs=str(base / "envs.jsonl"),
+            faults=faults,
+            canary=CANARY,
+            git=shutil.which("git"),
+        )
+    )
+    path.chmod(0o755)
+    return path
+
+
+def _git_subcommand(argv):
+    i = 0
+    while argv[i].startswith("-"):
+        i += 2 if argv[i] in ("-c", "-C") else 1
+    return " ".join(argv[i : i + 2]) if argv[i] == "worktree" else argv[i]
+
+
+def _leave_work(base):
+    """Leave the checkout dirty, with the canary in git's own output; return the checkout."""
+    # A throwaway HOME, so the commit needs an identity of its own.
+    (base / ".gitconfig").write_text(
+        "[user]\n\tname = t\n\temail = t@example.invalid\n"
+    )
+    checkout = base / "runner-root" / ORDER_ID / "work"
+    (checkout / CANARY).write_text(CANARY)
+    return checkout
+
+
+def _faulty_scan(base, monkeypatch, fault):
+    """Make the process scan fail with the canary in what it reads; return the "it ran" marker."""
+    ran = base / "scan-ran"
+    if fault == "os-error":
+
+        def scan(*_args):
+            ran.touch()
+            raise OSError(CANARY)
+
+        monkeypatch.setattr(claude_local_control, "_lsof_directories", scan)
+        monkeypatch.setattr(claude_local_control, "_proc_directories", scan)
+        return ran
+    path = base / "bin" / "lsof"
+    path.write_text(
+        _OBSERVED_LSOF.format(
+            python=sys.executable,
+            ran=str(ran),
+            canary=CANARY,
+            fault=fault,
+            caller=os.getpid(),
+        )
+    )
+    path.chmod(0o755)
+    monkeypatch.setattr(claude_local_control, "_LSOF", str(path))
+    if fault == "hang":
+        monkeypatch.setattr(claude_local_control, "_SCAN_TIMEOUT", 1.5)
+    return ran
+
+
+def _launched_order(base, env):
+    """Launch one order with a well-behaved stand-in; return (handle, launch description)."""
+    repo, sha = make_repo(base)
+    description = launch_description(repo, sha)
+    runner = make_runner(base, _observed_claude(base, {}), env)
+    return runner.launch(ORDER_ID, description), description
+
+
+@pytest.mark.parametrize(
+    ("operation", "case", "faults", "session_fields", "expected"),
+    _OBSERVED_OUTPUTS,
+    ids=[
+        "-".join(row[:2] if isinstance(row[0], str) else row.values[:2])
+        for row in _OBSERVED_OUTPUTS
+    ],
+)
+def test_observation_failures_never_carry_runner_text(
+    tmp_path, monkeypatch, operation, case, faults, session_fields, expected
+):
+    """005 FR-016: 0 canary occurrences in what an observation returns or raises."""
+    from software_factory.runners.claude_local import ClaudeLocalRunner, Timeouts
+
+    guard = signal_guard.install(monkeypatch)  # `cancel` sends real signals
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    handle, description = _launched_order(tmp_path, env)
+    sessions_file = tmp_path / "stub.log.sessions"
+    sessions = [{**s, **session_fields} for s in json.loads(sessions_file.read_text())]
+    sessions_file.write_text(json.dumps(sessions))
+    claude = _observed_claude(tmp_path, faults)
+    if case == "missing-executable":
+        claude = tmp_path / "bin" / f"absent-{CANARY}"
+    git = _observed_git(tmp_path, faults)
+    if case == "missing-git":
+        git = tmp_path / "bin" / f"absent-{CANARY}"
+    runner = ClaudeLocalRunner(
+        root=tmp_path / "runner-root",
+        claude=str(claude),
+        git=str(git),
+        env=env,
+        timeouts=Timeouts(
+            start=1.5, stop=1.5, git=1.5 if "hang" in faults.values() else 20.0
+        ),
+    )
+    unreadable = None
+    if operation in ("collect", "release"):
+        checkout = _leave_work(tmp_path)
+        if faults.get("work") == "absent":
+            checkout.rename(tmp_path / "moved-away")
+        if expected is _COLLECTED:
+            expected = Outputs(f"factory/{ORDER_ID}", str(checkout))
+        if faults.get("work") == "nested-git":
+            (checkout / f"{CANARY}-nested" / ".git").mkdir(parents=True)
+        if faults.get("work") == "unreadable":
+            unreadable = checkout / f"{CANARY}-closed"
+            unreadable.mkdir(mode=0o000)
+    if case == "malformed-handle":
+        handle = CANARY
+    scan = faults.get("scan")
+    survivor = None
+    if scan == "survivor":
+        # A real process in the checkout whose kill is dropped, so the scan keeps reading its path.
+        workdir = tmp_path / "runner-root" / ORDER_ID / "work" / CANARY
+        workdir.mkdir()
+        survivor = subprocess.Popen(["sleep", "60"], cwd=workdir)
+        guard.swallow.add(survivor.pid)
+    elif scan:
+        scan_ran = _faulty_scan(tmp_path, monkeypatch, scan)
+    before = len(calls(tmp_path / "stub.log"))
+
+    try:
+        result, exc = _OPERATIONS[operation](runner, handle, description), None
+    except Exception as raised:  # noqa: BLE001 - the test inspects what was raised
+        result, exc = None, raised
+    finally:
+        if unreadable is not None:
+            unreadable.chmod(0o700)
+        if survivor is not None:
+            guard.swallow.clear()
+            survivor.kill()
+            survivor.wait()
+
+    assert guard.refused == [], "no process outside the test's own may be signalled"
+    # The canary must really have been shown to the runner.
+    ran = [call["argv"][0] for call in calls(tmp_path / "stub.log")[before:]]
+    git_log = tmp_path / "git.log"
+    git_ran = (
+        [_git_subcommand(json.loads(line)) for line in git_log.read_text().splitlines()]
+        if git_log.exists()
+        else []
+    )
+    if case == "malformed-handle":
+        assert ran == [] and git_ran == [], "a malformed handle must run nothing"
+    else:
+        if operation != "collect" and case != "missing-executable":
+            assert "agents" in ran and set(faults) & {"stop", "rm"} <= set(ran), ran
+        for name in (k.removeprefix("git:") for k in faults if k.startswith("git:")):
+            if expected is RunnerError:
+                # The faulty command is the one that ended the operation: no git runs after it.
+                assert git_ran[-1] == name, git_ran
+            else:
+                assert name in git_ran, git_ran
+    if "relisting" in faults:
+        assert ran.count("agents") == 2, ran
+    if survivor is not None:
+        assert guard.sent_to(survivor.pid), "the scan must have found the process"
+    elif scan:
+        assert scan_ran.exists(), "the faulty scan must have run"
+    if expected is RunnerError:
+        assert type(exc) is RunnerError, (
+            f"{operation} must raise RunnerError, got raised={exc!r} result={result!r}"
+        )
+        text = _exception_text(exc)
+    else:
+        assert exc is None, f"{operation} must return, raised {exc!r}"
+        text = f"{result!s}\n{result!r}"
+    assert text.count(CANARY) == 0, (
+        "the canary must occur 0 times in the return value, or in the exception message, args, "
+        f"repr, cause, context and traceback (FR-016); found {text.count(CANARY)}"
+    )
+    if expected is RunnerError:
+        assert exc.args == () and _chain(exc) == [exc], (
+            "the failure must be one argument-less error with no chain (FR-016)"
+        )
+    else:
+        assert result == expected
+
+
+@pytest.mark.parametrize("operation", list(_OPERATIONS))
+def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation):
+    """005 FR-016: list-form commands, no shell, only PATH, HOME, USER, no spend cap."""
+    guard = signal_guard.install(monkeypatch)  # `cancel` sends real signals
+    allowed = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    extra = {"ANTHROPIC_API_KEY": "sk-should-not-leak", "LOGNAME": "tester"}
+    for name, value in extra.items():  # also real, in case the runner reads them
+        monkeypatch.setenv(name, value)
+    handle, description = _launched_order(tmp_path, allowed)
+    runner = make_runner(
+        tmp_path,
+        tmp_path / "bin" / "claude",
+        {**allowed, **extra},
+        git=_observed_git(tmp_path, {}),
+    )
+    if operation in ("collect", "release"):
+        _leave_work(tmp_path)
+    envs = tmp_path / "envs.jsonl"
+    envs.unlink()
+    started = []
+
+    class RecordingPopen(subprocess.Popen):
+        def __init__(self, args, *rest, **kwargs):
+            started.append((args, kwargs))
+            super().__init__(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+
+    _OPERATIONS[operation](runner, handle, description)
+    if operation == "release":
+        _OPERATIONS[operation](runner, handle, description)
+
+    assert guard.refused == [], "no process outside the test's own may be signalled"
+    ran = {
+        f"git {_git_subcommand(args[1:])}"
+        if args[0] == str(tmp_path / "bin" / "git")
+        else "lsof"
+        if args[0] == "/usr/sbin/lsof"
+        else args[1]
+        for args, _kwargs in started
+    }
+    assert ran == _COMMANDS[operation], f"{operation} ran {ran}"
+    for args, kwargs in started:
+        assert isinstance(args, list) and not kwargs.get("shell"), (
+            f"commands take a list of arguments and no shell (FR-016): {args!r}"
+        )
+        assert kwargs.get("env") == allowed, (
+            f"{args!r} must get exactly PATH, HOME, USER (FR-016)"
+        )
+        assert not any("budget" in str(arg) for arg in args), (
+            f"no spend cap may be passed (FR-016): {args!r}"
+        )
+    received = [json.loads(line) for line in envs.read_text().splitlines()]
+    assert received, "the stand-in must have recorded the environment it received"
+    for environment in received:
+        # added by the Python stand-in's own interpreter (locale coercion, macOS), not the runner
+        environment.pop("LC_CTYPE", None)
+        environment.pop("__CF_USER_TEXT_ENCODING", None)
+        assert environment == allowed
+
+
+def _git_runs_configured_hooks():
+    """Hooks defined in configuration (`hook.<name>.command`) arrived in git 2.54."""
+    version = subprocess.run(
+        ["git", "--version"], check=True, capture_output=True, text=True
+    ).stdout.split()[2]
+    return tuple(int(part) for part in version.split(".")[:2]) >= (2, 54)
+
+
+@pytest.mark.parametrize(
+    "hook_name", ["x", f"{CANARY}=b"], ids=["plain-name", "name-with-equals"]
+)
+def test_collect_runs_no_configured_hook(tmp_path, hook_name):
+    """005 FR-005: neither core.hooksPath nor --no-verify reaches a hook defined in configuration.
+
+    A name containing "=" cannot be disabled with `-c`, so collect must refuse and commit nothing.
+    """
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    handle, description = _launched_order(tmp_path, env)
+    runner = make_runner(tmp_path, tmp_path / "bin" / "claude", env)
+    checkout = _leave_work(tmp_path)
+    marker = tmp_path / "hook-ran"
+    script = tmp_path / "bin" / "hook"
+    script.write_text(f'#!/bin/sh\necho ran >> "{marker}"\n')
+    script.chmod(0o755)
+    # Written after the launch, whose own `git worktree add` is not under test.
+    with (tmp_path / "source-repo" / ".git" / "config").open("a") as config:
+        config.write(
+            f'[hook "{hook_name}"]\n\tcommand = "{script}"\n'
+            "\tevent = post-commit\n\tevent = prepare-commit-msg\n"
+            "\tevent = post-index-change\n"
+        )
+    base = description["args"]["base_sha"]
+
+    try:
+        result, exc = runner.collect(ORDER_ID, handle, description), None
+    except RunnerError as raised:
+        result, exc = None, raised
+
+    assert not marker.exists(), "collect must run no hook defined in configuration"
+    commits = int(git_out(checkout, "rev-list", "--count", f"{base}..HEAD"))
+    if "=" in hook_name:
+        assert exc is not None, f"collect must refuse the name, returned {result!r}"
+        assert exc.args == () and _chain(exc) == [exc]
+        assert _exception_text(exc).count(CANARY) == 0
+        assert commits == 0, "a refused collect must commit nothing"
+    else:
+        assert exc is None and result == Outputs(f"factory/{ORDER_ID}", str(checkout))
+        assert commits == 1, "collect must commit what the run left"
+
+    # Control: the same configuration does run its hook under plain git. An older git ignores
+    # configured hooks, so there is nothing to control for there.
+    if _git_runs_configured_hooks():
+        git_out(checkout, "commit", "-q", "--allow-empty", "-m", "control")
+        assert marker.exists(), "the hook is not set up to run, so the check above is empty"
+
+
+def _release_order(base, git_faults=None):
+    """A launched order with work left in its checkout; return what a release needs."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(base), "USER": "tester"}
+    handle, description = _launched_order(base, env)
+    runner = make_runner(
+        base, base / "bin" / "claude", env, git=_observed_git(base, git_faults or {})
+    )
+    return env, runner, handle, description, _leave_work(base)
+
+
+def _git_calls(base):
+    log = base / "git.log"
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def test_release_removes_the_worktree_with_configured_hooks_disabled(tmp_path):
+    """005 FR-006: `git worktree remove` gets every configuration-defined hook switched off.
+
+    git 2.56 fires no hook on `worktree remove --force`, so no marker can show the difference there;
+    the marker covers a git that does, and the arguments are what pins the behaviour today.
+    """
+    _env, runner, handle, description, checkout = _release_order(tmp_path)
+    marker = tmp_path / "hook-ran"
+    script = tmp_path / "bin" / "hook"
+    script.write_text(f'#!/bin/sh\necho ran >> "{marker}"\n')
+    script.chmod(0o755)
+    # Written after the launch, whose own `git worktree add` is not under test.
+    with (tmp_path / "source-repo" / ".git" / "config").open("a") as config:
+        config.write(
+            f'[hook "x"]\n\tcommand = "{script}"\n'
+            "\tevent = post-checkout\n\tevent = post-index-change\n"
+            "\tevent = reference-transaction\n"
+        )
+
+    runner.release(ORDER_ID, handle, description)
+
+    assert not checkout.exists(), "release must remove the checkout"
+    assert not marker.exists(), "release must run no hook defined in configuration"
+    removals = [
+        argv
+        for argv in _git_calls(tmp_path)
+        if _git_subcommand(argv) == "worktree remove"
+    ]
+    assert len(removals) == 1, removals
+    before_command = removals[0][: removals[0].index("worktree")]
+    assert ("-c", "hook.x.enabled=false") in zip(before_command, before_command[1:]), (
+        f"`git worktree remove` must disable the configured hook: {removals[0]}"
+    )
+
+
+# `claude` stand-in for a session that, while it is being removed, moves its checkout aside and leaves
+# a symlink to `target` (holding a copy of the checkout's `.git` file) in its place.
+_SWAPPING_CLAUDE = """#!{python}
+import os, shutil, sys
+if sys.argv[1] == "rm":
+    shutil.copy({checkout!r} + "/.git", {target!r} + "/.git")
+    os.rename({checkout!r}, {aside!r})
+    os.symlink({target!r}, {checkout!r})
+os.environ["STUB_MODE"] = "ok"
+os.environ["STUB_LOG"] = {log!r}
+os.execv({python!r}, [{python!r}, {stub!r}] + sys.argv[1:])
+"""
+
+
+def test_release_refuses_a_checkout_swapped_for_a_symlink_while_stopping(tmp_path):
+    """005 FR-007: the checkout is checked again just before removal, so no link is followed."""
+    _env, runner, handle, description, checkout = _release_order(tmp_path)
+    target = tmp_path / "not-the-factorys"
+    target.mkdir()
+    (target / "keep.txt").write_text("mine\n")
+    claude = tmp_path / "bin" / "claude"
+    claude.write_text(
+        _SWAPPING_CLAUDE.format(
+            python=sys.executable,
+            checkout=str(checkout),
+            target=str(target),
+            aside=str(tmp_path / "moved-away"),
+            log=str(tmp_path / "stub.log"),
+            stub=str(STUB),
+        )
+    )
+
+    try:
+        result, exc = runner.release(ORDER_ID, handle, description), None
+    except RunnerError as raised:
+        result, exc = None, raised
+
+    assert checkout.is_symlink(), "the stand-in must have swapped the checkout"
+    assert exc is not None, f"release must refuse the symlink, returned {result!r}"
+    assert exc.args == () and _chain(exc) == [exc]
+    assert sorted(p.name for p in target.iterdir()) == [".git", "keep.txt"], (
+        "the symlink's target must be left alone"
+    )
+    assert (target / "keep.txt").read_text() == "mine\n"
+    assert "worktree remove" not in map(_git_subcommand, _git_calls(tmp_path))
+
+
+@pytest.mark.parametrize("lock", ["order", "repository"])
+def test_release_waits_for_the_order_and_repository_locks(tmp_path, lock):
+    """005 FR-016: release removes nothing while another holder has either lock, then gives up."""
+    from software_factory.runners.claude_local import ClaudeLocalRunner, Timeouts
+
+    env, holder, handle, description, checkout = _release_order(tmp_path)
+    runner = ClaudeLocalRunner(
+        root=tmp_path / "runner-root",
+        claude=str(tmp_path / "bin" / "claude"),
+        git=str(tmp_path / "bin" / "git"),
+        env=env,
+        timeouts=Timeouts(lock=0.2),
+    )
+    held = (
+        holder._order_lock(ORDER_ID)
+        if lock == "order"
+        else holder._repo_lock(description["args"]["repo"])
+    )
+
+    with held:
+        try:
+            result, exc = runner.release(ORDER_ID, handle, description), None
+        except RunnerError as raised:
+            result, exc = None, raised
+
+    assert exc is not None, f"release must give up on the {lock} lock, got {result!r}"
+    assert exc.args == () and _chain(exc) == [exc]
+    assert (checkout / CANARY).exists(), "the checkout must be left in place"
+    assert "worktree remove" not in map(_git_subcommand, _git_calls(tmp_path))
+    # Control: with the lock free the same release goes through.
+    runner.release(ORDER_ID, handle, description)
+    assert not checkout.exists()

@@ -23,19 +23,22 @@ from pathlib import Path
 
 from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
+    CHECKOUT_DIR,
+    SESSION_ID,
     LaunchArgs,
     build_env,
     is_safe_order_id,
     parse_launch_args,
 )
+from software_factory.runners.claude_local_control import ClaudeLocalControl
 from software_factory.safe_paths import open_root
 
 RUNNER_ID = "claude@local"
 _HANDLE = re.compile(r"backgrounded · ([0-9a-f]{8}) · ")
-_SESSION_ID = re.compile(r"[0-9a-f]{8}")
 _LISTING_MAX_BYTES = 1024 * 1024
 _LOOKUP_TRIES = 3
 _LOOKUP_PAUSE = 1
+_LOCK_PAUSE = 0.05
 
 
 @dataclass(frozen=True)
@@ -44,12 +47,15 @@ class Timeouts:
 
     git: float = 20.0
     start: float = 60.0
+    stop: float = 30.0
+    # Longer than one launch, or several queued cancels, can hold a lock.
+    lock: float = 300.0
 
 
 DEFAULT_TIMEOUTS = Timeouts()
 
 
-class ClaudeLocalRunner:
+class ClaudeLocalRunner(ClaudeLocalControl):
     """Starts one ``claude --bg`` session per order in its own git worktree."""
 
     RUNNER_ID = RUNNER_ID
@@ -88,7 +94,7 @@ class ClaudeLocalRunner:
     def _launch(self, order_id: str, launch_description: dict) -> str:
         args = parse_launch_args(order_id, launch_description)
         order_dir = self._root / order_id
-        worktree = order_dir / "work"
+        worktree = order_dir / CHECKOUT_DIR
         if self._is_inside(self._root, args.repo) or self._is_inside(
             self._root, self._checkout_root(args.repo)
         ):
@@ -117,11 +123,11 @@ class ClaudeLocalRunner:
     def _launch_locked(
         self, args: LaunchArgs, order_id: str, order_dir: Path, worktree: Path
     ) -> str:
-        listed = self._listed_ids(order_id, worktree)
+        listed = self._listed_sessions(order_id, worktree)
         if len(listed) > 1:
             raise RunnerError()
         if listed:
-            return listed[0]
+            return listed[0]["id"]
         if (order_dir / "receipt.json").exists():
             raise RunnerError()
         created = not os.path.lexists(worktree)
@@ -155,7 +161,7 @@ class ClaudeLocalRunner:
         if not is_safe_order_id(order_id):
             raise RunnerError()
         order_dir = self._root / order_id
-        worktree = order_dir / "work"
+        worktree = order_dir / CHECKOUT_DIR
         # Only an order that was started (receipt and checkout) can be slow to show up.
         tries = (
             _LOOKUP_TRIES
@@ -165,11 +171,11 @@ class ClaudeLocalRunner:
         for attempt in range(tries):
             if attempt:
                 self._sleep(_LOOKUP_PAUSE)
-            listed = self._listed_ids(order_id, worktree)
+            listed = self._listed_sessions(order_id, worktree)
             if len(listed) > 1:
                 raise RunnerError()
             if listed:
-                return listed[0]
+                return listed[0]["id"]
         return None
 
     @staticmethod
@@ -245,8 +251,8 @@ class ClaudeLocalRunner:
     def _lock(self, kind: str, name: str) -> Iterator[None]:
         """Hold an exclusive flock, kept under the runner root and never in the repository.
 
-        A symlink at the lock directory or file is refused and any failure to lock is a bare
-        RunnerError.
+        A symlink at the lock directory or file is refused and any failure to lock, including
+        a holder that outlasts the bounded wait (FR-016), is a bare RunnerError.
         """
         fd = -1
         failed = False
@@ -262,7 +268,7 @@ class ClaudeLocalRunner:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 failed = True
             else:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                self._flock_within_bound(fd)
         except (OSError, RunnerError):
             failed = True
         try:
@@ -272,6 +278,18 @@ class ClaudeLocalRunner:
         finally:
             if fd >= 0:
                 os.close(fd)
+
+    def _flock_within_bound(self, fd: int) -> None:
+        """Take the exclusive flock, or let BlockingIOError out once the wait is spent."""
+        deadline = time.monotonic() + self._timeouts.lock
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+            time.sleep(_LOCK_PAUSE)
 
     def _git_run(self, *argv: str) -> None:
         run_bounded(
@@ -287,8 +305,8 @@ class ClaudeLocalRunner:
             env=self._env,
         )
 
-    def _listed_ids(self, order_id: str, worktree: Path) -> list[str]:
-        """Ids of the listed sessions named ``factory/<order_id>`` running in ``worktree``."""
+    def _listed_sessions(self, order_id: str, worktree: Path) -> list[dict]:
+        """Listing entries of the sessions named ``factory/<order_id>`` running in ``worktree``."""
         out = run_bounded(
             [
                 self._claude_exe(),
@@ -312,7 +330,7 @@ class ClaudeLocalRunner:
             raise RunnerError()
         name = f"factory/{order_id}"
         where = os.path.realpath(worktree)
-        ids = []
+        sessions = []
         for entry in entries:
             cwd = entry.get("cwd")
             if entry.get("name") != name or not isinstance(cwd, str):
@@ -320,10 +338,10 @@ class ClaudeLocalRunner:
             if os.path.realpath(cwd) != where:
                 continue
             session_id = entry.get("id")
-            if not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id):
+            if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
                 raise RunnerError()
-            ids.append(entry["id"])
-        return ids
+            sessions.append(entry)
+        return sessions
 
     def _git_out(self, *argv: str) -> str:
         return (

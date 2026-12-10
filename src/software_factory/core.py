@@ -7,8 +7,10 @@ import time
 from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
+from software_factory.events import _event
 from software_factory.hashing import check_sealed_values, request_hash
 from software_factory.lifecycle import TRANSITIONS, check_actor, transition
+from software_factory.run_control import RunControl
 from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 
@@ -55,6 +57,8 @@ _REQUIRED_AT_SEAL = (
 )
 _SCANNED_FIELDS = ("intent", "brief", "repo", "conventions", "memories", "launch_description")
 _HEX = frozenset("0123456789abcdefABCDEF")
+_DEFAULT_TIME_LIMIT_SECONDS = 6 * 60 * 60
+_MAX_TIME_LIMIT_SECONDS = 24 * 60 * 60
 
 
 def _is_empty(value) -> bool:
@@ -107,8 +111,20 @@ def _check_keys(value, path: str = "") -> None:
             _check_keys(item, f"{path}[{index}]")
 
 
+def _check_time_limit(launch_description: dict) -> None:
+    """Refuse a named limit that is not a whole number of seconds in range (005 FR-008)."""
+    if "time_limit_seconds" not in launch_description:
+        return
+    limit = launch_description["time_limit_seconds"]
+    # bool is an int subclass, so `true` would otherwise seal as a one-second limit.
+    is_whole = isinstance(limit, int) and not isinstance(limit, bool)
+    if not (is_whole and 1 <= limit <= _MAX_TIME_LIMIT_SECONDS):
+        raise FactoryError(ReasonCode.INVALID_FIELD, field="launch_description.time_limit_seconds")
+
+
 def _check_valid(draft: dict) -> None:
     _check_types(draft)
+    _check_time_limit(draft["launch_description"])
     base_sha = draft["base_sha"]
     if not (isinstance(base_sha, str) and len(base_sha) == 40 and _HEX.issuperset(base_sha)):
         raise FactoryError(ReasonCode.INVALID_FIELD, field="base_sha")
@@ -146,20 +162,7 @@ _LIST_FIELDS = ("order_id", "repo", "status", "updated_at")
 _LIVE_TOKENS: set[str] = set()
 
 
-def _event(type_, actor, from_status, to_status, at, *, reason=None, **extra):
-    """An event the store logs with its commit; the store adds the version, seq and order id."""
-    return {
-        "type": type_,
-        "actor": actor,
-        "reason": reason,
-        "from_status": from_status,
-        "to_status": to_status,
-        "at": at,
-        **extra,
-    }
-
-
-class OrderCore:
+class OrderCore(RunControl):
     def __init__(
         self, store_root, runners, *, clock=None, ids=None, launch_grace=60, store_options=None
     ):
@@ -257,8 +260,14 @@ class OrderCore:
             raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
         _scan_draft(draft)
         now = self._clock().isoformat()
+        # Defaulted here, not in the draft, so the request hash covers the limit (005 FR-008).
+        launch_description = {
+            "time_limit_seconds": _DEFAULT_TIME_LIMIT_SECONDS,
+            **draft["launch_description"],
+        }
         request = {
-            **order["draft"],
+            **draft,
+            "launch_description": launch_description,
             "order_id": order_id,
             "target_branch": f"factory/{order_id}",
         }
@@ -362,10 +371,17 @@ class OrderCore:
         return self._commit_resolution(order_id, order, "running", handle)
 
     def cancel_order(self, actor, order_id):
-        """Cancel a sealed or running order; any other state is refused with no event (FR-017)."""
+        """Cancel a sealed or running order; any other state is refused with no event (FR-017).
+
+        A running order's session is then stopped and released, after ``cancelled`` is committed;
+        a teardown that does not finish raises, and the order stays ``cancelled`` (005 FR-012).
+        """
         check_actor("cancel_order", actor)
         self._store.read_order(order_id)  # an unknown id is ORDER_NOT_FOUND, after the actor check
-        return self._retrying(lambda: self._cancel_order(actor, order_id))
+        previous, status = self._retrying(lambda: self._cancel_order(actor, order_id))
+        if previous == "running":
+            self._teardown_cancelled(order_id)
+        return status
 
     def _cancel_order(self, actor, order_id):
         order = self._store.read_order(order_id)
@@ -374,7 +390,7 @@ class OrderCore:
         event = _event("cancelled", actor, order["status"], status, now)
         record = {**order, "status": status, "updated_at": now}
         self._store.commit(order_id, record, event, order["version"])
-        return status
+        return order["status"], status
 
     def get_order(self, actor, order_id):
         """The fixed-field summary of one order; read-only, reads only (FR-015, FR-013)."""

@@ -8,6 +8,10 @@ from pathlib import PurePosixPath
 from software_factory.runners._proc import RunnerError
 
 ENV_ALLOWLIST = ("PATH", "HOME", "USER")
+# A session id as the CLI lists it, which is also the handle the runner returns.
+SESSION_ID = re.compile(r"[0-9a-f]{8}")
+# An order's checkout is <root>/<order_id>/<CHECKOUT_DIR>.
+CHECKOUT_DIR = "work"
 ALLOWED_PERMISSION_MODES = frozenset({"acceptEdits", "dontAsk", "plan"})
 # Below Linux's 128 KiB single-argument limit (research.md R4b).
 MAX_BRIEF_BYTES = 100 * 1024

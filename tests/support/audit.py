@@ -38,6 +38,10 @@ _EVENT_ONLY = frozenset(
         "launch_outcome_unknown",
         "resolution_inconclusive",
         "late_handle",
+        "run_finished",
+        "released",
+        "stop_unconfirmed",
+        "teardown_incomplete",
     }
 )
 

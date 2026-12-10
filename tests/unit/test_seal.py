@@ -67,7 +67,8 @@ def test_seal_complete_draft(core_factory, store_root):
 
     # FR-003: request.json holds every sealed field plus target branch and hash
     request = store.read_request(order_id)
-    for name, value in FIELDS.items():
+    sealed_launch = {**FIELDS["launch_description"], "time_limit_seconds": 21600}
+    for name, value in {**FIELDS, "launch_description": sealed_launch}.items():
         assert request.get(name) == value, f"request.json must hold sealed field {name}"
     assert request.get("order_id") == order_id
     assert request.get("target_branch") == f"factory/{order_id}", (

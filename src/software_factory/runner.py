@@ -1,6 +1,22 @@
-"""The Runner interface: how the core asks an external runner to start and find work."""
+"""The Runner interface: how the core asks an external runner to start, observe and end work."""
 
-from typing import Protocol
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal, Protocol
+
+
+@dataclass(frozen=True)
+class Poll:
+    """What a runner reports about a run; the core treats it as untrusted."""
+
+    state: Literal["running", "finished", "failed", "unknown"]
+    last_activity: datetime | None  # aware UTC
+
+
+@dataclass(frozen=True)
+class Outputs:
+    branch: str
+    checkout: str | None  # None when the checkout is absent
 
 
 class Runner(Protocol):
@@ -17,5 +33,33 @@ class Runner(Protocol):
         """Return the handle for an already-launched order, or None if none is found.
 
         The core treats any Exception raised here as an inconclusive lookup.
+        """
+        ...
+
+    def poll(self, order_id: str, handle: str) -> Poll:
+        """Report the state of the run, changing nothing.
+
+        The core treats any Exception raised here as an unreadable poll.
+        """
+        ...
+
+    def cancel(self, order_id: str, handle: str) -> None:
+        """Stop the run.
+
+        The core treats any Exception raised here as an unconfirmed stop.
+        """
+        ...
+
+    def collect(self, order_id: str, handle: str, launch_description: dict) -> Outputs:
+        """Return where the run's work is.
+
+        The core treats any Exception raised here as outputs unavailable.
+        """
+        ...
+
+    def release(self, order_id: str, handle: str, launch_description: dict) -> None:
+        """Tear down what the run holds.
+
+        The core treats any Exception raised here as an incomplete teardown.
         """
         ...

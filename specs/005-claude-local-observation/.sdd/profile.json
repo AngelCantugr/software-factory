@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "Extends the Runner port and the order core with new operations and needs a spike and real-CLI acceptance, so the separate tasks stage and converge earn their cost.",
+  "explored_from": null
+}
