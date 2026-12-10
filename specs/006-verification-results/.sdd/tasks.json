@@ -53,7 +53,8 @@
     "T009": {
       "expected_files": [
         "src/software_factory/sqlite_store.py",
-        "tests/unit/test_book_audit.py"
+        "tests/unit/test_book_audit.py",
+        "tests/support/seed.py"
       ],
       "depends_on_packages": []
     },
