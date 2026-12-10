@@ -167,8 +167,15 @@
 
 ### Real-repository sweep
 
-- [ ] T083 [RED] Write failing test (seeded, small): generated repositories (linear, diverged, no commit past base, symlinked and empty report, task file states) give the same rows through `local_git` as through `FakeVerifier` loaded with the same facts — `tests/integration/test_local_git_verifier.py::test_real_and_fake_agree_on_generated_repositories` (SC-001, SC-002)
-- [ ] T084 [GREEN] If the sweep is red, fix the disagreement it names in the adapter or the fake; if green, record no change — `src/software_factory/verifiers/local_git.py`, `tests/fakes/verifier.py` (SC-001) (pairs: T083)
+- [ ] T083 [SKIP-TDD: guard over behaviour the earlier pairs built; it already holds] Write guard test (passes on arrival by design): (seeded, small) generated repositories (linear, diverged, no commit past base, symlinked and empty report, task file states) give the same rows through `local_git` as through `FakeVerifier` loaded with the same facts — `tests/integration/test_local_git_verifier.py::test_real_and_fake_agree_on_generated_repositories` (SC-001, SC-002)
+- [x] T084 [SKIP-TDD: the sweep passes; closed with no code change] If the sweep is red, fix the disagreement it names in the adapter or the fake; if green, record no change — `src/software_factory/verifiers/local_git.py`, `tests/fakes/verifier.py` (SC-001)
+### No push remote in the checkout
+
+- [ ] T127 [RED] Write failing test (real repository): inside a verify command the checkout lists no remote, `git push` and `git push origin` fail, and the source repository's branches and tags are unchanged — `tests/integration/test_local_git_verifier.py::test_checkout_has_no_push_remote` (FR-002)
+- [ ] T128 [GREEN] Remove the shared clone's `origin` remote before any verify command runs — `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T127)
+
+### PR 3 check
+
 - [ ] T085 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-017)
       check: `uv run pytest -q`
 
@@ -215,8 +222,8 @@
 
 ### End to end on a real repository
 
-- [ ] T104 [RED] Write failing test: with the stand-in runner, `local_git` and a temporary repository, Story 1 scenarios 1 to 4 end as stated, including the S3 replay (failing-test-only commit is `partial`, failing test plus its fix is `delivered`), the branch ref and tags are identical before and after, and a retry after `OUTPUTS_UNAVAILABLE` adds no commit — `tests/integration/test_verify_real_git.py::test_story_one_on_a_real_repository` (FR-002, FR-005, SC-001)
-- [ ] T105 [GREEN] If the end-to-end run is red, fix the wiring defect it names; if green, record no change — `src/software_factory/verification.py`, `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T104)
+- [ ] T104 [SKIP-TDD: guard over behaviour the earlier pairs built; it already holds] Write guard test (passes on arrival by design): with the stand-in runner, `local_git` and a temporary repository, Story 1 scenarios 1 to 4 end as stated, including the S3 replay (failing-test-only commit is `partial`, failing test plus its fix is `delivered`), the branch ref and tags are identical before and after, and a retry after `OUTPUTS_UNAVAILABLE` adds no commit — `tests/integration/test_verify_real_git.py::test_story_one_on_a_real_repository` (FR-002, FR-005, SC-001)
+- [ ] T105 [SKIP-TDD: fix only if the T104 guard is red; if green, record no change] If the end-to-end run is red, fix the wiring defect it names; if green, record no change — `src/software_factory/verification.py`, `src/software_factory/verifiers/local_git.py` (FR-002)
 - [ ] T106 [SKIP-TDD: test-only wiring, no production code; the sweep and seam guard are themselves the tests] `verify_order` joins the refusal sweep (every refusal code in order, no event written) and the seam guard allows the new store operations (`claim_verification`, `release_claim`, `read_verification`, `read_claim`, `record_command_group`; plan.md lists three and is amended) — `tests/integration/test_refusal_sweep.py`, `tests/contract/test_store_seam.py` (FR-001, FR-017)
 
 ### Teardown amendment
