@@ -167,12 +167,10 @@ not miss:
    `data-model.md` is frozen before PR 1 merges (a change after that needs a version 3), and a running
    gateway built before PR 1 must be restarted: it would keep the old teardown behaviour.
 
-## Open for Angel
+## Confirmed by Angel
 
-Two spec clarifications are still marked proposed and are not yet confirmed by Angel in so many words:
-a `pr: required` predicate ends `partial` until a delivery feature exists, and commands run with a
-three-variable environment and no shell. Confirm or reverse them before `tasks` is generated; each is
-one table row or one adapter setting.
+On 2026-12-10 Angel confirmed both spec proposals: a `pr: required` predicate ends `partial` until a
+delivery feature exists, and verify commands run with only `PATH`, `HOME` and `USER` and no shell.
 
 ## PR Stack (gh stack, bottom to top)
 
