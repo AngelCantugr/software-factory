@@ -2,13 +2,24 @@
 
 import os
 import shutil
+import signal
 import subprocess
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from software_factory import process_identity
 from software_factory.git_hooks import disable_configured_hooks
+from software_factory.verifier import CommandResult, VerifyLimits
 
 _MAX_READ_BYTES = 1024 * 1024
+# A clone and checkout write a whole working tree, so they get longer than a read.
+_CHECKOUT_TIMEOUT_SECONDS = 120
+# The wait is sliced so that a jump of the wall clock, or a sleep, is noticed.
+_WAIT_SLICE_SECONDS = 0.25
 _REGULAR_FILE_MODES = (b"100644", b"100755")
 _ALWAYS_OFF = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 
@@ -28,11 +39,21 @@ class _TreeEntry(NamedTuple):
 
 
 class LocalGitVerifier:
-    """Reads facts from a local repository's commits, never from its working tree."""
+    """Reads facts from a local repository's commits, never from its working tree.
 
-    def __init__(self, root: Path, read_timeout: float = 30) -> None:
-        self._root = Path(root)
+    Commands run in a throwaway clone under `root`.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        read_timeout: float = 30,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        # Absolute because git would resolve a relative clone target against the repository.
+        self._root = Path(root).absolute()
         self._read_timeout = read_timeout
+        self._clock = clock
 
     def head(self, repo: str, branch: str) -> str | None:
         """40-hex tip of refs/heads/<branch>, or None if it does not resolve."""
@@ -89,6 +110,110 @@ class LocalGitVerifier:
         ):  # it holds the file's bytes, which must not be raised
             raise GitReadError("file is not UTF-8 text") from None
 
+    def run_commands(
+        self,
+        repo: str,
+        head: str,
+        order_id: str,
+        token: str,
+        argvs: list[list[str]],
+        limits: VerifyLimits,
+        seconds_left: float,
+        on_group: Callable[[int, int | str | None], None],
+    ) -> list[CommandResult]:
+        """Run each argv in a shared clone detached at `head`; see the `Verifier` port."""
+        deadline = self._clock() + timedelta(seconds=seconds_left)
+        env = _base_environment()
+        with self._throwaway_checkout(repo, head, order_id, token) as checkout:
+            return [
+                self._run_command(
+                    argv, checkout, env, limits.command_seconds, deadline, on_group
+                )
+                for argv in argvs
+            ]
+
+    @contextmanager
+    def _throwaway_checkout(
+        self, repo: str, head: str, order_id: str, token: str
+    ) -> Iterator[Path]:
+        """A clone of `repo` at `head` that is removed on the way out.
+
+        A failure to make it raises; a failure to remove it is ignored, so that it cannot
+        replace the results or the error that is already on its way to the caller.
+        """
+        order_dir = self._root / order_id
+        checkout = order_dir / token
+        order_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            # A clone, not a worktree: its refs and configuration are not the source's.
+            self._run(
+                [*self._hooks_off(repo), "clone", "--quiet", "--shared"]
+                + ["--no-checkout", "--", repo, str(checkout)],
+                (0,),
+                _CHECKOUT_TIMEOUT_SECONDS,
+            )
+            self._git(
+                str(checkout),
+                "checkout",
+                "--quiet",
+                "--detach",
+                head,
+                "--",
+                timeout=_CHECKOUT_TIMEOUT_SECONDS,
+            )
+            yield checkout
+        finally:
+            with suppress(OSError):
+                shutil.rmtree(checkout)
+            # Fails, as wanted, while another run's directory is still in it.
+            with suppress(OSError):
+                order_dir.rmdir()
+
+    def _run_command(
+        self,
+        argv: list[str],
+        checkout: Path,
+        env: dict[str, str],
+        command_seconds: float,
+        deadline: datetime,
+        on_group: Callable[[int, int | str | None], None],
+    ) -> CommandResult:
+        now = self._clock()
+        if now >= deadline:
+            return CommandResult("timed_out", None, 0)
+        stop_at = min(now + timedelta(seconds=command_seconds), deadline)
+        started = time.monotonic()
+        try:
+            process = subprocess.Popen(
+                argv,
+                cwd=checkout,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                shell=False,
+            )
+        # Not only a missing program: also no shebang, a file used as a directory, a NUL byte.
+        except (OSError, ValueError):
+            return CommandResult("not_started", None, 0)
+        try:
+            # The new session makes the child's pid the id of its group.
+            on_group(process.pid, process_identity.start_time(process.pid))
+            exit_code = self._wait(process, stop_at)
+        finally:
+            _kill_group(process)
+        duration_ms = int((time.monotonic() - started) * 1000)
+        state = "timed_out" if exit_code is None else "ran"
+        return CommandResult(state, exit_code, duration_ms)
+
+    def _wait(self, process: subprocess.Popen, stop_at: datetime) -> int | None:
+        """The exit code, or None if the wall clock reached `stop_at` first."""
+        while (remaining := (stop_at - self._clock()).total_seconds()) > 0:
+            with suppress(subprocess.TimeoutExpired):
+                return process.wait(timeout=min(_WAIT_SLICE_SECONDS, remaining))
+        return None
+
     def _file_entry(self, repo: str, head: str, path: str) -> _TreeEntry:
         entry = self._look_up(repo, head, path)[1]
         if entry is None:
@@ -138,13 +263,18 @@ class LocalGitVerifier:
         return self._git(repo, *argv)[1]
 
     def _git(
-        self, repo: str, *argv: str, accepted: tuple[int, ...] = (0,)
+        self,
+        repo: str,
+        *argv: str,
+        accepted: tuple[int, ...] = (0,),
+        timeout: float | None = None,
     ) -> tuple[int, bytes]:
         """Run one git subcommand in `repo` with everything it could be made to run off."""
         return self._run(
             [*self._hooks_off(repo), "--literal-pathspecs", "--no-replace-objects"]
             + ["-C", repo, *argv],
             accepted,
+            timeout,
         )
 
     def _hooks_off(self, repo: str) -> list[str]:
@@ -161,7 +291,9 @@ class LocalGitVerifier:
             raise GitReadError("a configured hook cannot be disabled")
         return [*_ALWAYS_OFF, *disabled]
 
-    def _run(self, argv: list[str], accepted: tuple[int, ...]) -> tuple[int, bytes]:
+    def _run(
+        self, argv: list[str], accepted: tuple[int, ...], timeout: float | None = None
+    ) -> tuple[int, bytes]:
         env = _git_environment()
         git = shutil.which("git", path=env["PATH"])
         if git is None:
@@ -174,7 +306,7 @@ class LocalGitVerifier:
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                timeout=self._read_timeout,
+                timeout=self._read_timeout if timeout is None else timeout,
                 check=False,
             )
         except subprocess.TimeoutExpired:
@@ -186,17 +318,32 @@ class LocalGitVerifier:
         return done.returncode, done.stdout
 
 
-def _git_environment() -> dict[str, str]:
-    """The whole environment of a git call; nothing else is inherited.
+def _base_environment() -> dict[str, str]:
+    """PATH, HOME and USER: all that a command or a git call inherits.
 
     Relative PATH entries are dropped so a file in a checkout cannot stand in for a program.
     """
     entries = os.environ.get("PATH", "").split(os.pathsep)
     env = {name: os.environ[name] for name in ("HOME", "USER") if name in os.environ}
     env["PATH"] = os.pathsep.join(entry for entry in entries if os.path.isabs(entry))
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
     return env
+
+
+def _git_environment() -> dict[str, str]:
+    """The whole environment of a git call; nothing else is inherited."""
+    return {
+        **_base_environment(),
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+
+
+def _kill_group(process: subprocess.Popen) -> None:
+    """Kill the command and whatever it left in its group, then reap it."""
+    # macOS reports PermissionError, not ProcessLookupError, for a group of only zombies.
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 def _is_regular_file(entry: _TreeEntry) -> bool:
