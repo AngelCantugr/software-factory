@@ -127,7 +127,8 @@ def test_status_must_equal_last_event_to_status(tmp_path):
     book = make_book(tmp_path)
     _tamper_status(book.j.root, book.run_a, "delivered")  # last event says running
 
-    assert _audit(book) == [(book.run_a, "status_last_event")], (
+    expected = _expect((book.run_a, "status_last_event"), (book.run_a, "delivered_without_clean_verification"))
+    assert _audit(book) == expected, (
         "FR-007: an order whose status differs from its last event's to-status must be flagged status_last_event"
     )
 
@@ -327,7 +328,11 @@ def test_audit_output_has_no_runner_text(tmp_path):
     # A log line that carries runner text: the audit may count it but must never echo it.
     _append_log(log, order_id=book.run_b, method="launch", text=MARKER)
 
-    expected = _expect((book.run_a, "status_last_event"), (book.run_b, "launches"))
+    expected = _expect(
+        (book.run_a, "status_last_event"),
+        (book.run_a, "delivered_without_clean_verification"),
+        (book.run_b, "launches"),
+    )
     violations = _audit(book)
     assert violations == expected, "FR-007: the planted violations must be reported by order id and check name"
     assert MARKER not in repr(violations), "FR-012: runner text must never appear in the violation list"
