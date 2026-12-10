@@ -118,8 +118,8 @@
 - [ ] T054 [GREEN] Implement the invalid-predicate rules before each check — `src/software_factory/verification_checks.py` (FR-004) (pairs: T053)
 - [ ] T055 [RED] Write failing test: every cell of the precedence table in data-model.md (rows `commits`, `verify` valid and invalid, `task` valid and invalid, `report` valid and invalid, `pr`; columns branch failed, commits failed, neither) gives its stored outcome and reason; the test reads the table from the document so the two cannot drift — `tests/unit/test_verification_checks.py::test_precedence_table` (FR-003, FR-004)
 - [ ] T056 [GREEN] Apply the precedence rules — `src/software_factory/verification_checks.py` (FR-004) (pairs: T055)
-- [ ] T057 [RED] Write failing test: a git read that raises is that row's `fail` `check_error`, valid for every kind, and later rows are still evaluated; a file over 1 MiB is `check_error` — `tests/unit/test_verification_checks.py::test_read_errors_are_check_error` (FR-003, FR-004)
-- [ ] T058 [GREEN] Catch read errors per row — `src/software_factory/verification_checks.py` (FR-003) (pairs: T057)
+- [ ] T057 [SKIP-TDD: guard over behaviour the earlier pairs built; each already catches a read error on its own row] Write guard test (passes on arrival by design): a git read that raises is that row's `fail` `check_error`, valid for every kind, and later rows are still evaluated; a file over 1 MiB is `check_error` — `tests/unit/test_verification_checks.py::test_read_errors_are_check_error` (FR-003, FR-004)
+- [x] T058 [SKIP-TDD: already built by T038-T052; closed with no code change] Catch read errors per row — `src/software_factory/verification_checks.py` (FR-003)
 - [ ] T059 [SKIP-TDD: guard over behaviour the earlier pairs built; each kind removes its own stub in its GREEN] Write guard test (passes on arrival by design): every reason code in the closed set of data-model.md is produced by at least one case of this file and no other value is ever stored — `tests/unit/test_verification_checks.py::test_every_reason_code_is_reachable` (FR-004, SC-002)
 - [ ] T060 [VERIFY: check] PR 2 suite is green with 0 skipped (FR-017)
       check: `uv run pytest -q`
