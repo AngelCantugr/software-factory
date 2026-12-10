@@ -12,6 +12,8 @@ Calling convention these tests pin, beyond the signature
 import random
 from types import SimpleNamespace
 
+import pytest
+
 import software_factory.verification_checks as checks
 from software_factory.verifier import CommandResult, VerifyLimits
 from tests.fakes.verifier import FakeVerifier
@@ -212,4 +214,113 @@ def test_seeded_sweep_properties(tmp_path):
         assert result["outcome"] == ("partial" if blocking else "delivered"), (
             f"SC-001/FR-004: outcome {result['outcome']!r} with blocking rows {blocking}; "
             f"only fail and not_evaluated block delivery, skipped does not; {context}"
+        )
+
+
+def _evaluate(predicate, collected, fake):
+    budget = SimpleNamespace(
+        order_id="ord_1",
+        token="token-1",
+        limits=VerifyLimits(),
+        seconds_left=3600.0,
+        on_group=lambda pgid, started_at: None,
+    )
+    return checks.evaluate(predicate, collected, "repo", BASE, fake, budget)
+
+
+def _verdict(row):
+    return row["kind"], row["outcome"], row["reason"]
+
+
+@pytest.mark.parametrize(
+    "collected, tip, expected_reason",
+    [
+        pytest.param(BRANCH, HEAD, None, id="same-branch-that-resolves"),
+        pytest.param("factory/other", HEAD, "branch_mismatch", id="differs"),
+        pytest.param(BRANCH, None, "branch_missing", id="does-not-resolve"),
+    ],
+)
+def test_branch_check(tmp_path, collected, tip, expected_reason):
+    fake = FakeVerifier(tmp_path / "calls.jsonl")
+    fake.answer("head", ("repo", collected), tip)
+    predicate = {
+        "branch": BRANCH,
+        "min_commits_past_base": 1,
+        "verify": [{"cmd": "pytest -q", "expect": "0"}],
+        "tasks": ["T1", "T2"],
+        "pr": "optional",
+        "report_path": "report.md",
+    }
+
+    result = _evaluate(predicate, collected, fake)
+
+    expected_outcome = "pass" if expected_reason is None else "fail"
+    assert _verdict(result["checks"][0]) == (
+        "branch",
+        expected_outcome,
+        expected_reason,
+    ), f"FR-004: collected {collected!r} against {BRANCH!r}, tip {tip!r}"
+    assert result["head_sha"] == tip, (
+        "FR-002/FR-004: head_sha is the collected branch's commit, None if it does not resolve"
+    )
+
+    # Every row between `branch` and `pr`.
+    later = [_verdict(row) for row in result["checks"][1:-1]]
+    if expected_reason is None:
+        assert [v for v in later if v[2] == "branch_failed"] == [], (
+            "FR-004: a passing branch check must not mark later rows branch_failed"
+        )
+    else:
+        assert later == [
+            (kind, "not_evaluated", "branch_failed")
+            for kind in ("commits", "verify", "task", "task", "report")
+        ], (
+            "FR-004: after a failed branch check every later row except pr is not_evaluated"
+        )
+    assert result["checks"][-1]["reason"] != "branch_failed", (
+        "FR-004: the pr row is decided by the predicate, not by the branch check"
+    )
+
+
+@pytest.mark.parametrize(
+    "minimum, count, base_is_ancestor, expected",
+    [
+        pytest.param(3, 3, True, ("pass", None), id="exactly-the-minimum"),
+        pytest.param(3, 7, True, ("pass", None), id="above-the-minimum"),
+        pytest.param(0, 0, True, ("pass", None), id="minimum-zero"),
+        pytest.param(3, 2, True, ("fail", "too_few_commits"), id="one-short"),
+        # Spike S3: a run that did no work must not pass.
+        pytest.param(1, 0, True, ("fail", "too_few_commits"), id="no-work"),
+        # The count would satisfy the minimum, so only the ancestry can fail it.
+        pytest.param(1, 9, False, ("fail", "base_not_ancestor"), id="not-ancestor"),
+    ],
+)
+def test_commits_check(tmp_path, minimum, count, base_is_ancestor, expected):
+    fake = FakeVerifier(tmp_path / "calls.jsonl")
+    fake.answer("head", ("repo", BRANCH), HEAD)
+    fake.answer("is_ancestor", ("repo", BASE, HEAD), base_is_ancestor)
+    fake.answer("count_commits", ("repo", BASE, HEAD), count)
+    predicate = {
+        "branch": BRANCH,
+        "min_commits_past_base": minimum,
+        "verify": [],
+        "tasks": [],
+        "pr": "optional",
+        "report_path": "report.md",
+    }
+
+    row = _evaluate(predicate, BRANCH, fake)["checks"][1]
+
+    context = (
+        f"FR-004: minimum {minimum}, {count} commits past base, "
+        f"base is ancestor: {base_is_ancestor}"
+    )
+    assert _verdict(row) == ("commits", *expected), context
+    if expected[1] == "too_few_commits":
+        assert (row["found"], row["needed"]) == (count, minimum), (
+            f"{context}; too_few_commits stores the found and needed counts"
+        )
+    elif expected[1] == "base_not_ancestor":
+        assert (row["found"], row["needed"]) == (None, None), (
+            f"{context}; base_not_ancestor stores no counts"
         )
