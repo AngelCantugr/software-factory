@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from software_factory.git_hooks import disable_configured_hooks
 from software_factory.runner import Outputs, Poll
 from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
@@ -70,8 +71,6 @@ _DELETED = " (deleted)"
 _COMMIT_CONFIG = ("-c", "commit.gpgsign=false", "-c", "diff.ignoreSubmodules=all")
 # Bound on git listings that must be read whole; a longer one is refused, never cut.
 _GIT_LISTING_MAX_BYTES = 1024 * 1024
-# The names that define a hook in configuration; group 1 is the hook's name.
-_HOOK_KEY = re.compile(r"hook\.(.*)\.(?:command|event)", re.DOTALL)
 
 
 def _is_stopped(session: dict) -> bool:
@@ -142,22 +141,11 @@ def _worktree_git_dir(common_dir: Path, checkout: Path) -> Path:
 
 
 def _hooks_off(config_names: bytes) -> list[str]:
-    """``-c`` arguments that disable every hook the NUL-separated configuration names define.
-
-    Neither core.hooksPath nor --no-verify reaches a hook defined in configuration.
-    """
-    hooks = set()
-    # fsdecode round-trips any bytes back into argv, so no name is altered on the way.
-    for key in os.fsdecode(config_names).split("\0"):
-        if match := _HOOK_KEY.fullmatch(key):
-            if "=" in match[1]:
-                raise RunnerError()  # -c would end the key there and disable nothing
-            hooks.add(match[1])
-    return [
-        argument
-        for hook in sorted(hooks)
-        for argument in ("-c", f"hook.{hook}.enabled=false")
-    ]
+    """``disable_configured_hooks``, refusing with a RunnerError what it cannot disable."""
+    options = disable_configured_hooks(config_names)
+    if options is None:
+        raise RunnerError()
+    return options
 
 
 def _require_on_disk_spelling(root: Path) -> None:

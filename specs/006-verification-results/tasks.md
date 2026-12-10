@@ -138,12 +138,12 @@
 
 ### Git facts on real repositories
 
-- [ ] T063 [RED] Write failing test: `head` returns the 40-hex tip of `refs/heads/<branch>` and `None` for an unknown branch; `is_ancestor` and `count_commits` are right for a linear history, a diverged base (not an ancestor) and equal base and head — `tests/integration/test_local_git_verifier.py::test_head_ancestry_and_counts` (FR-004)
-- [ ] T064 [GREEN] Implement the adapter's git helper (list argv, no shell, environment `PATH` `HOME` `USER`, a timeout on every call) and the three methods — `src/software_factory/verifiers/__init__.py`, `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T063)
-- [ ] T065 [RED] Write failing test: `file_kind` is `file` for a regular blob, `absent` for a missing path, `unsafe` for a symlink, a directory, an absolute path, a `..` component and a NUL; `read_file` returns the text and raises for a file over 1 MiB — `tests/integration/test_local_git_verifier.py::test_file_facts_never_follow_links` (FR-004; Edge Cases)
-- [ ] T066 [GREEN] Implement `file_kind`, `file_size` and `read_file` with `ls-tree` and `cat-file` — `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T065)
-- [ ] T067 [RED] Write failing test: a repository whose configuration defines `core.hooksPath`, a `hook.<name>.*` command and a `post-checkout` hook sees none run during any adapter call, and a git call that exceeds its injected timeout raises — `tests/integration/test_local_git_verifier.py::test_hooks_off_and_timeouts` (FR-006, FR-007)
-- [ ] T068 [GREEN] Run every git call with hooks disabled (`_hooks_off` approach), `core.fsmonitor=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1` — `src/software_factory/verifiers/local_git.py` (FR-006) (pairs: T067)
+- [x] T063 [RED] Write failing test: `head` returns the 40-hex tip of `refs/heads/<branch>` and `None` for an unknown branch; `is_ancestor` and `count_commits` are right for a linear history, a diverged base (not an ancestor) and equal base and head — `tests/integration/test_local_git_verifier.py::test_head_ancestry_and_counts` (FR-004)
+- [x] T064 [GREEN] Implement the adapter's git helper (list argv, no shell, environment `PATH` `HOME` `USER`, a timeout on every call) and the three methods — `src/software_factory/verifiers/__init__.py`, `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T063)
+- [x] T065 [RED] Write failing test: `file_kind` is `file` for a regular blob, `absent` for a missing path, `unsafe` for a symlink, a directory, an absolute path, a `..` component and a NUL; `read_file` returns the text and raises for a file over 1 MiB — `tests/integration/test_local_git_verifier.py::test_file_facts_never_follow_links` (FR-004; Edge Cases)
+- [x] T066 [GREEN] Implement `file_kind`, `file_size` and `read_file` with `ls-tree` and `cat-file` — `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T065)
+- [x] T067 [RED] Write failing test: a repository whose configuration defines `core.hooksPath`, a `hook.<name>.*` command and a `post-checkout` hook sees none run during any adapter call, and a git call that exceeds its injected timeout raises — `tests/integration/test_local_git_verifier.py::test_hooks_off_and_timeouts` (FR-006, FR-007)
+- [x] T068 [GREEN] Run every git call with hooks disabled (`_hooks_off` approach), `core.fsmonitor=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1` — `src/software_factory/verifiers/local_git.py` (FR-006) (pairs: T067)
 
 ### Throwaway checkout and commands
 
