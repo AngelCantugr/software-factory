@@ -49,10 +49,10 @@
 
 ### Verification commit
 
-- [ ] T020 [RED] Write failing test: `commit(..., verification=...)` writes the verification, every check, the status change, one event and the claim removal in one transaction, and a kill at every write point leaves the old state or the whole new one — `tests/unit/test_store_verification.py::test_verification_commit_is_atomic` (FR-008, FR-010, SC-003)
-- [ ] T021 [GREEN] Add keyword-only `verification=` to `commit` — `src/software_factory/sqlite_store.py` (FR-008) (pairs: T020)
-- [ ] T022 [RED] Write failing test (parametrized): `commit` refuses with `STORE_IMMUTABLE` an event that is not `delivered` or `partial`, or a status change other than `running -> delivered|partial`, and raises `StoreConflict` on a stale version, a claim token that no longer holds the claim, and an existing verification — `tests/unit/test_store_verification.py::test_verification_commit_refusals_and_fence` (FR-008, FR-009)
-- [ ] T023 [GREEN] Add the event and status check, delete the claim `WHERE token` requiring one row, and raise `StoreConflict` otherwise — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T022)
+- [x] T020 [RED] Write failing test: `commit(..., verification=...)` writes the verification, every check, the status change, one event and the claim removal in one transaction, and a kill at every write point leaves the old state or the whole new one — `tests/unit/test_store_verification.py::test_verification_commit_is_atomic` (FR-008, FR-010, SC-003)
+- [x] T021 [GREEN] Add keyword-only `verification=` to `commit` — `src/software_factory/sqlite_store.py` (FR-008) (pairs: T020)
+- [x] T022 [RED] Write failing test (parametrized): `commit` refuses with `STORE_IMMUTABLE` an event that is not `delivered` or `partial`, or a status change other than `running -> delivered|partial`, and raises `StoreConflict` on a stale version, a claim token that no longer holds the claim, and an existing verification — `tests/unit/test_store_verification.py::test_verification_commit_refusals_and_fence` (FR-008, FR-009)
+- [x] T023 [GREEN] Add the event and status check, delete the claim `WHERE token` requiring one row, and raise `StoreConflict` otherwise — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T022)
 
 ### Reads and questions
 

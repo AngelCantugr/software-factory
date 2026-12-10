@@ -829,12 +829,21 @@ class SqliteStore:
     def _json_or_none(value):
         return None if value is None else json.dumps(value, sort_keys=True)
 
-    def commit(self, order_id, record, event, expected_version, request=None):
+    def commit(self, order_id, record, event, expected_version, request=None, *, verification=None):
+        """Write one new order version and its event in a single transaction.
+
+        ``verification`` is the one way to a verdict: its rows are stored and the verify claim it
+        names is removed in that same transaction.
+        """
         self._check_id(order_id)
         with self._write("commit") as conn:
             stored = self._load_order(conn, order_id)
             if stored["version"] != expected_version:
                 raise StoreConflict
+            if verification is not None:
+                # Ahead of the status update: the triggers want the results stored first, and
+                # take check rows only while the order is still running.
+                self._write_verification(conn, order_id, stored, record, event, verification)
             if request is not None:
                 conn.execute(
                     "INSERT INTO requests (order_id, body) VALUES (?, ?)"
@@ -864,6 +873,39 @@ class SqliteStore:
             )
             written = self._load_order(conn, order_id)
         return written
+
+    @staticmethod
+    def _write_verification(conn, order_id, stored, record, event, verification) -> None:
+        """Spend the claim on its results; refuses anything but a running order's verdict."""
+        verdicts = ("delivered", "partial")
+        if (
+            event["type"] not in verdicts
+            or stored["status"] != "running"
+            or record["status"] not in verdicts
+        ):
+            raise FactoryError(ReasonCode.STORE_IMMUTABLE)
+        # The token fences out a verify whose claim was taken over or released.
+        released = conn.execute(
+            "DELETE FROM verify_claims WHERE order_id = ? AND token = ?",
+            (order_id, verification["token"]),
+        )
+        if released.rowcount != 1:
+            raise StoreConflict
+        if conn.execute("SELECT 1 FROM verifications WHERE order_id = ?", (order_id,)).fetchone():
+            raise StoreConflict
+        conn.execute(
+            "INSERT INTO verifications"
+            " (order_id, request_hash, head_sha, outcome, started_at, finished_at)"
+            " VALUES (:order_id, :request_hash, :head_sha, :outcome, :started_at, :finished_at)",
+            {**verification, "order_id": order_id},
+        )
+        conn.executemany(
+            "INSERT INTO verification_checks (order_id, seq, kind, ref, outcome, reason,"
+            " exit_code, duration_ms, found, needed)"
+            " VALUES (:order_id, :seq, :kind, :ref, :outcome, :reason,"
+            " :exit_code, :duration_ms, :found, :needed)",
+            [{**check, "order_id": order_id} for check in verification["checks"]],
+        )
 
     @staticmethod
     def _event_extra(stored, record, event):
