@@ -15,7 +15,7 @@ import pytest
 from software_factory.errors import FactoryError, ReasonCode, StoreConflict
 from software_factory.sqlite_store import SqliteStore
 from tests.integration._crash_helpers import CRASH_EXIT_CODE
-from tests.support.raw_db import TABLES, raw
+from tests.support.raw_db import TABLES, drop_trigger, raw
 from tests.support.records import (
     HASH,
     NOW,
@@ -650,3 +650,171 @@ def test_verification_commit_refusals_and_fence(
             f"{what} must be refused with {refusal}, raised {raised!r}"
         )
     assert everything(store_root) == before, f"the refusal of {what} must change no row"
+
+
+# -- reading results, and the store's questions (FR-012, FR-013, SC-009) -------------------
+
+
+def require_reads(*names):
+    missing = [name for name in names if not hasattr(SqliteStore, name)]
+    assert not missing, f"the store cannot answer from its verification tables: it has no {missing}"
+
+
+def check_dicts(rows):
+    return [dict(zip(CHECK_COLUMNS, row, strict=True)) for row in rows]
+
+
+def commit_results(store, order_id, outcome, rows):
+    """Verify a new order through the store's public operations, storing ``rows`` as its checks."""
+    finished_order(store, order_id)
+    token = f"token-{order_id}"
+    store.claim_verification(order_id, holder(token), CLAIM_AT, dead=False)
+    order = store.read_order(order_id)
+    store.commit(
+        order_id,
+        {**order, "status": outcome},
+        event(outcome, "running", outcome, actor="core"),
+        order["version"],
+        verification={**verification(token), "outcome": outcome, "checks": check_dicts(rows)},
+    )
+
+
+def test_read_verification(store):
+    require_reads("read_verification")
+    verified, other, unverified, unknown = (f"ord_{n:016x}" for n in range(1, 5))
+    # handed over last seq first, so the order read back is the store's doing
+    commit_results(store, verified, "partial", CHECK_ROWS[::-1])
+    commit_results(
+        store, other, "delivered", [(1, "branch", None, "pass", None, None, None, None, None)]
+    )
+    finished_order(store, unverified)
+
+    read = store.read_verification(verified)
+    assert read is not None, "a verified order must read back its verification"
+    fixed = {name: read[name] for name in ("outcome", "head_sha", "started_at", "finished_at")}
+    assert fixed == {
+        "outcome": "partial",
+        "head_sha": HEAD_SHA,
+        "started_at": STARTED,
+        "finished_at": FINISHED,
+    }, "the verification must read back as it was stored"
+    assert read["checks"] == check_dicts(CHECK_ROWS), (
+        "the checks must be this order's own, in seq order, each with the fixed fields only"
+    )
+
+    assert store.read_verification(unverified) is None, (
+        "an order with no verification must read as None, not as a refusal"
+    )
+    try:
+        store.read_verification(unknown)
+    except FactoryError as refusal:
+        assert refusal.code == ReasonCode.ORDER_NOT_FOUND, (
+            f"an unknown order id was refused with {refusal.code}"
+        )
+    else:
+        pytest.fail("reading the verification of an unknown order id must be refused")
+
+
+def test_outcome_and_failed_check_questions(store):
+    require_reads("count_by_verification_outcome", "failed_checks_by_kind_reason")
+    assert store.count_by_verification_outcome() == {"delivered": 0, "partial": 0}, (
+        "both outcomes must be present, at zero, when nothing is verified"
+    )
+    assert store.failed_checks_by_kind_reason() == [], "an empty store has no failed check"
+
+    first, second, third = (f"ord_{n:016x}" for n in range(1, 4))
+    clean = [
+        (1, "branch", None, "pass", None, None, None, None, None),
+        (2, "pr", None, "skipped", "pr_optional", None, None, None, None),
+    ]
+    commit_results(store, first, "delivered", clean)
+    commit_results(store, second, "delivered", clean)
+    commit_results(
+        store,
+        third,
+        "partial",
+        [
+            (1, "branch", None, "pass", None, None, None, None, None),
+            (2, "commits", None, "fail", "too_few_commits", None, None, 0, 1),
+            (3, "verify", "0", "not_evaluated", "commits_failed", None, None, None, None),
+            (4, "verify", "1", "not_evaluated", "commits_failed", None, None, None, None),
+            (5, "task", "T002", "fail", "task_unchecked", None, None, None, None),
+            (6, "task", "T001", "fail", "task_absent", None, None, None, None),
+            (7, "pr", None, "not_evaluated", "no_git_host", None, None, None, None),
+        ],
+    )
+
+    assert store.count_by_verification_outcome() == {"delivered": 2, "partial": 1}, (
+        "orders must be counted by the outcome of their verification"
+    )
+    assert store.failed_checks_by_kind_reason() == [
+        {"kind": "commits", "reason": "too_few_commits", "count": 1},
+        {"kind": "pr", "reason": "no_git_host", "count": 1},
+        {"kind": "task", "reason": "task_absent", "count": 1},
+        {"kind": "task", "reason": "task_unchecked", "count": 1},
+        {"kind": "verify", "reason": "commits_failed", "count": 2},
+    ], "only fail and not_evaluated checks count (no pass, no skipped), sorted by kind and reason"
+
+
+def test_audit_questions_find_bad_rows(store, store_root):
+    require_reads("delivered_without_clean_verification", "verification_hash_mismatches")
+    clean, partial, unverified, failing, unevaluated, mismatched, mismatched_partial = (
+        f"ord_{n:016x}" for n in range(1, 8)
+    )
+    passed = (1, "branch", None, "pass", None, None, None, None, None)
+    skipped = (2, "pr", None, "skipped", "pr_optional", None, None, None, None)
+    failed = (2, "task", "T001", "fail", "task_unchecked", None, None, None, None)
+    commit_results(store, clean, "delivered", [passed, skipped])
+    commit_results(store, partial, "partial", [passed, failed])
+    commit_results(store, mismatched, "delivered", [passed])
+    commit_results(store, mismatched_partial, "partial", [passed, failed])
+
+    assert store.delivered_without_clean_verification() == [], (
+        "a skipped check, or a partial order's failed one, is no delivery without verification"
+    )
+    assert store.verification_hash_mismatches() == [], (
+        "verifications that carry their order's request hash are no mismatch"
+    )
+
+    for order_id in (unverified, failing, unevaluated):
+        finished_order(store, order_id)
+    bad_checks = {
+        failing: [("task", "fail", "task_unchecked"), ("report", "fail", "report_missing")],
+        unevaluated: [("pr", "not_evaluated", "no_git_host")],
+    }
+    with raw(store_root) as conn:
+
+        def mark_delivered(order_id):
+            conn.execute(
+                "UPDATE orders SET status = 'delivered', version = version + 1 WHERE order_id = ?",
+                (order_id,),
+            )
+
+        trigger = drop_trigger(conn, "orders_verdict_needs_verification")
+        mark_delivered(unverified)
+        conn.execute(trigger)
+
+        for order_id, checks in bad_checks.items():
+            insert_verification(conn, order_id)
+            for seq, (kind, outcome, reason) in enumerate(checks, start=1):
+                conn.execute(
+                    "INSERT INTO verification_checks (order_id, seq, kind, outcome, reason)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (order_id, seq, kind, outcome, reason),
+                )
+            mark_delivered(order_id)
+
+        trigger = drop_trigger(conn, "verifications_no_update")
+        conn.execute(
+            "UPDATE verifications SET request_hash = ? WHERE order_id IN (?, ?)",
+            ("sha256:" + "cd" * 32, mismatched, mismatched_partial),
+        )
+        conn.execute(trigger)
+
+    assert store.delivered_without_clean_verification() == [unverified, failing, unevaluated], (
+        "each delivered order with no verification, a failed check or an unevaluated one"
+        " must be listed once, sorted"
+    )
+    assert store.verification_hash_mismatches() == [mismatched, mismatched_partial], (
+        "each verification whose request hash is not its order's must be listed, sorted"
+    )
