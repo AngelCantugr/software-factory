@@ -79,8 +79,8 @@
 
 ### Port and fake
 
-- [ ] T033 [RED] Write failing test: `Verifier`, `CommandResult` and `VerifyLimits` (defaults 600, 3600, 4000) are importable from `software_factory.verifier`; `FakeVerifier` answers every port method from a table, logs each call durably, counts its own calls (`run_commands`, `stop_group`), can block in `run_commands` until a gate opens, and simulates holders — `tests/unit/test_fake_verifier.py::test_fake_verifier_is_scriptable_and_counts` (FR-005a, FR-017)
-- [ ] T034 [GREEN] Add the port types and the fake — `src/software_factory/verifier.py`, `tests/fakes/verifier.py` (FR-005a) (pairs: T033)
+- [x] T033 [RED] Write failing test: `Verifier`, `CommandResult` and `VerifyLimits` (defaults 600, 3600, 4000) are importable from `software_factory.verifier`; `FakeVerifier` answers every port method from a table, logs each call durably, counts its own calls (`run_commands`, `stop_group`), can block in `run_commands` until a gate opens, and simulates holders — `tests/unit/test_fake_verifier.py::test_fake_verifier_is_scriptable_and_counts` (FR-005a, FR-017)
+- [x] T034 [GREEN] Add the port types and the fake — `src/software_factory/verifier.py`, `tests/fakes/verifier.py` (FR-005a) (pairs: T033)
 
 ### Decision skeleton and properties
 
