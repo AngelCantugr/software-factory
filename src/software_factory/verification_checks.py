@@ -56,7 +56,7 @@ def evaluate(
         elif branch_failed:
             verdict = _verdict("not_evaluated", "branch_failed")
         elif kind == "task":
-            verdict = _check_task(ref, repo, head_sha, verifier)
+            verdict = _check_task(predicate, ref, repo, head_sha, verifier)
         else:
             verdict = _check_report(predicate, repo, head_sha, verifier)
         checks.append(_check_row(seq, kind, ref, verdict))
@@ -100,7 +100,10 @@ def _check_branch(
         # A read that failed says nothing about whether the branch exists.
         return None, _verdict("fail", "check_error")
 
-    if branch != predicate.get("branch"):
+    wanted = predicate.get("branch")
+    if not _is_filled_string(wanted):
+        return head_sha, _verdict("fail", "invalid_predicate")
+    if branch != wanted:
         return head_sha, _verdict("fail", "branch_mismatch")
     if head_sha is None:
         return head_sha, _verdict("fail", "branch_missing")
@@ -114,12 +117,15 @@ def _check_commits(
     head_sha: str,
     verifier: Verifier,
 ) -> dict[str, Any]:
+    needed = predicate.get("min_commits_past_base")
+    # `type`, not `isinstance`: `True` is an `int` and would pass as a minimum of 1.
+    if type(needed) is not int or needed < 0:
+        return _verdict("fail", "invalid_predicate")
     try:
         # Ancestry first: past a rewritten history the count means nothing.
         if not verifier.is_ancestor(repo, base_sha, head_sha):
             return _verdict("fail", "base_not_ancestor")
         found = verifier.count_commits(repo, base_sha, head_sha)
-        needed = predicate.get("min_commits_past_base")
         if found < needed:
             return _verdict("fail", "too_few_commits", found=found, needed=needed)
         return _verdict("pass")
@@ -210,11 +216,21 @@ def _file_kind(
 
 
 def _check_task(
-    task_id: str, repo: str, head_sha: str, verifier: Verifier
+    predicate: dict[str, Any],
+    task_id: Any,
+    repo: str,
+    head_sha: str,
+    verifier: Verifier,
 ) -> dict[str, Any]:
     """Judge a `T012` or `<path>:T012` id against the task lines that carry it."""
+    # A `task_id` that is not a string includes the None row of a non-list `tasks`.
+    if not isinstance(task_id, str) or predicate["tasks"].count(task_id) > 1:
+        return _verdict("fail", "invalid_predicate")
     try:
         path, separator, token = task_id.rpartition(":")
+        # An empty token would match any line with a blank where the id goes.
+        if not token:
+            return _verdict("fail", "invalid_predicate")
         if not separator:
             path = "tasks.md"
         kind = _file_kind(repo, head_sha, path, verifier)
@@ -237,8 +253,10 @@ def _check_task(
 def _check_report(
     predicate: dict[str, Any], repo: str, head_sha: str, verifier: Verifier
 ) -> dict[str, Any]:
+    path = predicate.get("report_path")
+    if not _is_filled_string(path):
+        return _verdict("fail", "invalid_predicate")
     try:
-        path = predicate.get("report_path")
         kind = _file_kind(repo, head_sha, path, verifier)
         if kind == "unsafe":
             return _verdict("fail", "unsafe_path")
@@ -258,7 +276,11 @@ def _check_pr(predicate: dict[str, Any]) -> dict[str, Any]:
         return _verdict("skipped", "pr_optional")
     if wanted == "required":
         return _verdict("not_evaluated", "no_git_host")
-    return _verdict("fail", "check_error")
+    return _verdict("fail", "invalid_predicate")
+
+
+def _is_filled_string(value: Any) -> bool:
+    return isinstance(value, str) and value != ""
 
 
 def _verdict(
