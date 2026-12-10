@@ -9,6 +9,7 @@ Calling convention these tests pin, beyond the signature
   `verification` argument; each check is a dict keyed by the `verification_checks` columns.
 """
 
+import json
 import random
 from types import SimpleNamespace
 
@@ -489,3 +490,243 @@ def test_checkout_failure_propagates(tmp_path):
         ("verify", "fail", "not_started"),
         ("verify", "pass", None),
     ], "FR-004: a returned not_started is that row's verdict, and later commands count"
+
+
+def _file_predicate(**parts):
+    """A well-formed predicate with no commands and no tasks, with `parts` replaced."""
+    return {
+        "branch": BRANCH,
+        "min_commits_past_base": 1,
+        "verify": [],
+        "tasks": [],
+        "pr": "optional",
+        "report_path": "report.md",
+        **parts,
+    }
+
+
+def _put_file(fake, path, content, kind="file"):
+    """Give the fake what the head commit holds at `path`.
+
+    Size and content are scripted for every kind, so a check that reads what it must not
+    gets a passing answer instead of an error.
+    """
+    fake.answer("file_kind", ("repo", HEAD, path), kind)
+    fake.answer("file_size", ("repo", HEAD, path), len(content.encode()))
+    fake.answer("read_file", ("repo", HEAD, path), content)
+
+
+def _content_requests(fake):
+    """The calls that asked for a file's size or content."""
+    with open(fake.log_path, encoding="utf-8") as log:
+        methods = [json.loads(line)["method"] for line in log]
+    return [method for method in methods if method in ("file_size", "read_file")]
+
+
+_CHECKED = "- [x] T12 work\n"
+_UNCHECKED = "- [ ] T12 work\n"
+
+
+@pytest.mark.parametrize(
+    "task_id, files, reasons",
+    [
+        pytest.param("T12", {"tasks.md": _CHECKED}, {None}, id="checked"),
+        pytest.param(
+            "T12", {"tasks.md": "- [X] T12 work\n"}, {None}, id="checked-upper-x"
+        ),
+        pytest.param(
+            "T12", {"tasks.md": "  - [x] T12 work\n"}, {None}, id="checked-indented"
+        ),
+        pytest.param(
+            "T12", {"tasks.md": _UNCHECKED}, {"task_unchecked"}, id="unchecked"
+        ),
+        pytest.param(
+            "T12", {"tasks.md": "- [x] T3 work\n"}, {"task_absent"}, id="id-absent"
+        ),
+        pytest.param("T12", {}, {"task_file_absent"}, id="file-absent"),
+        pytest.param(
+            "T12",
+            {"tasks.md": _CHECKED + "- [X] T12 again\n"},
+            {None},
+            id="several-lines-all-checked",
+        ),
+        pytest.param(
+            "T12",
+            {"tasks.md": _CHECKED + _UNCHECKED},
+            {"task_unchecked"},
+            id="several-lines-last-unchecked",
+        ),
+        pytest.param(
+            "T12",
+            {"tasks.md": _UNCHECKED + _CHECKED},
+            {"task_unchecked"},
+            id="several-lines-first-unchecked",
+        ),
+        pytest.param("T1", {"tasks.md": _CHECKED}, {"task_absent"}, id="T1-is-not-T12"),
+        pytest.param(
+            "T1",
+            {"tasks.md": _UNCHECKED + "- [x] T1 work\n"},
+            {None},
+            id="unchecked-T12-does-not-count-for-T1",
+        ),
+        pytest.param(
+            "T1",
+            {"tasks.md": "- [x] T1-a work\n- [x] T1_b work\n- [x] T1c work\n"},
+            {"task_absent"},
+            id="adjoined-id-is-another-token",
+        ),
+        # The spec leaves open whether a mention in prose makes the id absent or
+        # unchecked; either way it is not checked.
+        pytest.param(
+            "T1",
+            {"tasks.md": "- [x] T9 unblocks T1\n"},
+            {"task_absent", "task_unchecked"},
+            id="named-in-another-task-line",
+        ),
+        pytest.param(
+            "specs/x/tasks.md:T12",
+            {"specs/x/tasks.md": _CHECKED, "tasks.md": _UNCHECKED},
+            {None},
+            id="path-id-reads-that-file",
+        ),
+        pytest.param(
+            "specs/x/tasks.md:T12",
+            {"specs/x/tasks.md": _UNCHECKED, "tasks.md": _CHECKED},
+            {"task_unchecked"},
+            id="path-id-ignores-root-file",
+        ),
+        pytest.param(
+            "specs/x/tasks.md:T12",
+            {"tasks.md": _CHECKED},
+            {"task_file_absent"},
+            id="path-id-file-absent",
+        ),
+        pytest.param(
+            "/etc/tasks.md:T12",
+            {"/etc/tasks.md": _CHECKED},
+            {"unsafe_path"},
+            id="absolute-path",
+        ),
+        pytest.param(
+            "../tasks.md:T12",
+            {"../tasks.md": _CHECKED},
+            {"unsafe_path"},
+            id="leading-dotdot",
+        ),
+        pytest.param(
+            "docs/../tasks.md:T12",
+            {"docs/../tasks.md": _CHECKED},
+            {"unsafe_path"},
+            id="inner-dotdot",
+        ),
+    ],
+)
+def test_task_check(tmp_path, task_id, files, reasons):
+    fake = _passing_repository(tmp_path)
+    for path in ("tasks.md", "specs/x/tasks.md", "report.md"):
+        fake.answer("file_kind", ("repo", HEAD, path), "absent")
+    for path, content in files.items():
+        _put_file(fake, path, content)
+
+    rows = _evaluate(_file_predicate(tasks=[task_id]), BRANCH, fake)["checks"]
+
+    [row] = [row for row in rows if row["kind"] == "task"]
+    context = f"FR-004: task {task_id!r} with files {files!r}"
+    assert row["reason"] in reasons, f"{context}; expected reason in {reasons}"
+    expected_outcome = "pass" if reasons == {None} else "fail"
+    assert (row["ref"], row["outcome"]) == (task_id, expected_outcome), context
+    if reasons == {"unsafe_path"}:
+        assert _content_requests(fake) == [], f"{context}; an unsafe path is never read"
+
+
+@pytest.mark.parametrize(
+    "row_kind, path, port_kind, content, reason",
+    [
+        pytest.param("report", "report.md", "file", "done\n", None, id="regular"),
+        pytest.param(
+            "report", "docs/v1..v2.md", "file", "done\n", None, id="dots-in-a-name"
+        ),
+        pytest.param(
+            "report", "report.md", "absent", "", "report_missing", id="missing"
+        ),
+        pytest.param("report", "report.md", "file", "", "report_empty", id="empty"),
+        # Where `port_kind` is "file" the head commit would answer with a regular
+        # non-empty file, so only the core's own path rule can refuse the path.
+        pytest.param(
+            "report", "/etc/r.md", "file", "done\n", "unsafe_path", id="absolute"
+        ),
+        pytest.param(
+            "report", "docs/../r.md", "file", "done\n", "unsafe_path", id="dotdot"
+        ),
+        pytest.param("report", "r\0.md", "file", "done\n", "unsafe_path", id="nul"),
+        pytest.param("task", "a\0b.md", "file", _CHECKED, "unsafe_path", id="task-nul"),
+        # The port reports a symlink and a directory alike, as "unsafe".
+        pytest.param(
+            "report", "report.md", "unsafe", "done\n", "unsafe_path", id="link-or-dir"
+        ),
+        pytest.param(
+            "task", "tasks.md", "unsafe", _CHECKED, "unsafe_path", id="tasks-md-link"
+        ),
+        pytest.param(
+            "task", "docs/t.md", "unsafe", _CHECKED, "unsafe_path", id="named-file-link"
+        ),
+    ],
+)
+def test_report_and_unsafe_paths(tmp_path, row_kind, path, port_kind, content, reason):
+    fake = _passing_repository(tmp_path)
+    if row_kind == "report":
+        predicate = _file_predicate(report_path=path)
+    else:
+        # An absent report asks for no size or content, so any such request is the task's.
+        fake.answer("file_kind", ("repo", HEAD, "report.md"), "absent")
+        task_id = "T12" if path == "tasks.md" else f"{path}:T12"
+        predicate = _file_predicate(tasks=[task_id])
+    _put_file(fake, path, content, port_kind)
+
+    rows = _evaluate(predicate, BRANCH, fake)["checks"]
+
+    [row] = [row for row in rows if row["kind"] == row_kind]
+    context = f"FR-004: {row_kind} file {path!r} of kind {port_kind!r}, {content!r}"
+    expected_outcome = "pass" if reason is None else "fail"
+    assert _verdict(row) == (row_kind, expected_outcome, reason), context
+    if reason == "unsafe_path":
+        assert _content_requests(fake) == [], f"{context}; an unsafe path is never read"
+
+
+@pytest.mark.parametrize(
+    "pr, pr_verdict, outcome",
+    [
+        pytest.param(
+            "optional", ("skipped", "pr_optional"), "delivered", id="optional"
+        ),
+        pytest.param(
+            "required", ("not_evaluated", "no_git_host"), "partial", id="required"
+        ),
+    ],
+)
+def test_pr_check(tmp_path, pr, pr_verdict, outcome):
+    # Every other check is satisfied, so only the `pr` row can decide the outcome.
+    fake = _passing_repository(tmp_path)
+    fake.answer("run_commands", ("ord_1",), [CommandResult("ran", 0, 5)])
+    _put_file(fake, "tasks.md", _CHECKED)
+    _put_file(fake, "report.md", "done\n")
+    predicate = _file_predicate(
+        verify=[{"cmd": "pytest -q", "expect": "0"}], tasks=["T12"], pr=pr
+    )
+
+    result = _evaluate(predicate, BRANCH, fake)
+
+    assert _verdict(result["checks"][-1]) == ("pr", *pr_verdict), (
+        f"FR-004: the pr row of a predicate with pr {pr!r}"
+    )
+    assert [_verdict(row) for row in result["checks"]] == [
+        ("branch", "pass", None),
+        ("commits", "pass", None),
+        ("verify", "pass", None),
+        ("task", "pass", None),
+        ("report", "pass", None),
+        ("pr", *pr_verdict),
+    ], f"FR-004: pr {pr!r} on an order whose other checks all pass"
+    assert result["outcome"] == outcome, (
+        f"FR-004: with pr {pr!r} and all else passing the order is {outcome}"
+    )
