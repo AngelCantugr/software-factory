@@ -1404,3 +1404,70 @@ def test_real_and_fake_agree_on_generated_repositories(tmp_path):
     assert wanted <= reached, (
         f"the sweep never reached {sorted(wanted - reached, key=str)}"
     )
+
+
+def test_checkout_has_no_push_remote(tmp_path, monkeypatch):
+    _private_home(tmp_path, monkeypatch)
+    repo, base = _repo_with_work(tmp_path)
+    # A branch the source does not have checked out, so git would accept a push to it.
+    _git(repo, "checkout", "-q", "-b", "factory/order-1")
+    head = _commit(repo, "order work")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "tag", "v1", base)
+
+    def source_refs() -> str:
+        return _git(
+            repo,
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            "refs/heads",
+            "refs/tags",
+        )
+
+    before = source_refs()
+    verifier = _runner(
+        tmp_path,
+        "a verify command's checkout has no remote, so it cannot push to the source",
+    )
+    seen_path = tmp_path / "seen.json"
+    # The switch gives the push a branch that tracks the source, where there is a remote to
+    # make one from. Without it a detached HEAD alone would make both pushes fail.
+    push = """
+import json, subprocess, sys
+
+def git(*argv):
+    return subprocess.run(["git", *argv], capture_output=True, text=True)
+
+remotes = git("remote")
+git("switch", "factory/order-1")
+commit = git("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+             "commit", "-q", "--allow-empty", "-m", "from a command")
+seen = {
+    "remotes": remotes.stdout.split() if remotes.returncode == 0 else remotes.stderr,
+    "committed": commit.returncode == 0,
+    "git push": "failed" if git("push").returncode else "succeeded",
+    "git push origin": "failed" if git("push", "origin").returncode else "succeeded",
+}
+with open(sys.argv[1], "w") as handle:
+    json.dump(seen, handle)
+"""
+
+    results = _run_commands(verifier, repo, head, [_py(push, seen_path)])
+
+    assert _outcomes(results) == [("ran", 0)], (
+        "setup: the verify command must run to its end"
+    )
+    seen = json.loads(seen_path.read_text())
+    assert seen.pop("committed"), "setup: the command must have a commit to push"
+    seen["source branches and tags"] = (
+        "unchanged" if source_refs() == before else "changed"
+    )
+    assert seen == {
+        "remotes": [],
+        "git push": "failed",
+        "git push origin": "failed",
+        "source branches and tags": "unchanged",
+    }, (
+        "inside a verify command the checkout must list no remote, `git push` and "
+        "`git push origin` must fail, and the source's branches and tags must not change"
+    )
