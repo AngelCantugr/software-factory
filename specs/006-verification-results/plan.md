@@ -88,7 +88,7 @@ src/software_factory/
 │   └── local_git.py            # PR 3: git facts, throwaway checkout, bounded commands
 ├── sqlite_store.py             # PR 1: v1 and v2 statement lists, migration, claim, commit(verification=), reads, questions
 ├── errors.py                   # PR 1: VERIFY_IN_PROGRESS (the store raises it)
-├── process_identity.py         # PR 4: pid and start-time reads moved out of core.py (Linux /proc, macOS ps)
+├── process_identity.py         # PR 3: pid and start-time reads moved out of core.py (needed by the adapter's holder_alive) (Linux /proc, macOS ps)
 ├── lifecycle.py                # PR 4: ALLOWED_ACTORS rows verify_order, get_verification
 ├── run_control.py              # PR 4: teardown_order accepts delivered/partial, refuses running without a verification
 └── core.py                     # PR 4: mix in Verification; optional keywords verifier=None, verify_limits=None
@@ -112,7 +112,7 @@ scripts/acceptance_claude_local.py              # PR 5: a verify target
 Taskfile.yml                                    # PR 5: acceptance:verify, verification:time (its own BASELINE/RUN args)
 .gitignore                                      # PR 5: specs/006-verification-results/timings.md, as 003 to 005
 specs/006-verification-results/acceptance-runs.md   # PR 5: created with a header
-specs/006-verification-results/timings.md       # PR 5: checked-in result of `task verification:time`
+specs/006-verification-results/timings.md       # PR 5: git-ignored result of `task verification:time`, not required by the SC coverage test
 ```
 
 **Structure Decision**: one module for the pure decision, one for the core mixin, one adapter, kept
@@ -128,9 +128,9 @@ out of `core.py` (620 lines) and `sqlite_store.py` (934), which only gain store 
   `tests/unit/test_journey_harness.py` for the two new audit checks. Version 1 files are built from a
   frozen v1 statement list kept beside the v2 additions in `sqlite_store.py` (R1).
 - PR 4: `tests/contract/test_store_seam.py` (SEAM gains `claim_verification`, `release_claim`,
-  `read_verification`; every existing commit assertion expects four positional arguments, so
+  `read_verification`, `read_claim`, `record_command_group`; every existing commit assertion expects four positional arguments, so
   `verification=` is passed by keyword); `tests/unit/test_actors.py` (picks up the new rows);
-  `tests/integration/test_cancel_teardown.py` (`test_teardown_of_a_finished_run` is rewritten around a
+  `tests/unit/test_fake_verifier.py` and `tests/unit/test_process_identity.py` are new test files; `tests/integration/test_cancel_teardown.py` (`test_teardown_of_a_finished_run` is rewritten around a
   verified `delivered` or `partial` order, release only; `test_teardown_refusals` gains a finished,
   unverified `running` case expecting `INVALID_TRANSITION`, 0 runner calls, 0 events);
   `tests/integration/test_refusal_sweep.py` (verify_order refusals); `acceptance/test_claude_local_observe_real.py:137`
@@ -180,8 +180,8 @@ PRs depend on the one below. Each layer is green and mergeable on its own (AGENT
 |---|---|---|---|
 | 1 | `006-verification-results-1-store` | `VERIFY_IN_PROGRESS`, schema v2 split into frozen v1 plus additions, forward migration, three tables and triggers, `commit(verification=)` with claim fencing, claim operations, reads, four questions, two audit checks. Nothing calls them yet | FR-010, 011, 013 (store side), 015 (trigger) |
 | 2 | `006-verification-results-2-checks` | `Verifier` port types, `FakeVerifier`, the pure decision `evaluate(predicate, branch, repo, base_sha, verifier, budget)` with every reason code, the precedence table, the invalid-predicate rules, a seeded sweep over fake repository facts | FR-003, 004, 005a |
-| 3 | `006-verification-results-3-local-git` | `local_git` adapter: git facts with hooks off and a timeout on every call, the throwaway shared clone, bounded commands, process-group kill after every command, liveness and stop-recorded-group, leftover sweep, S3 replay and a small seeded sweep on real repos. Nothing calls it yet | FR-005, 006, 007 |
-| 4 | `006-verification-results-4-verify` | slice A: `process_identity.py`, `verify_order`, `get_verification`, claim protocol and takeover, actors, the real-git end-to-end test. Slice B: teardown amendment, the 005 acceptance-test fix | FR-001, 002, 008, 009, 012, 014, 015, 016 |
+| 3 | `006-verification-results-3-local-git` | `local_git` adapter: git facts with hooks off and a timeout on every call, the throwaway shared clone, bounded commands, process-group kill after every command, liveness and stop-recorded-group, leftover sweep, S3 replay, a small seeded sweep on real repos, and the `process_identity.py` move out of `core.py`. Nothing else calls it yet | FR-005, 006, 007 |
+| 4 | `006-verification-results-4-verify` | slice A: `verify_order`, `get_verification`, claim protocol and takeover, actors, the real-git end-to-end test. Slice B: teardown amendment, the 005 acceptance-test fix | FR-001, 002, 008, 009, 012, 014, 015, 016 |
 | 5 | `006-verification-results-5-acceptance` | wrapper target, real-CLI test, task, `acceptance-runs.md`, timings, SC coverage. Merge waits for one real paid run by Angel | FR-017, 018 |
 
 Between PR 3 and PR 4 nothing can verify, so main stays correct: `delivered` and `partial` still have
