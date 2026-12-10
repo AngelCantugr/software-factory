@@ -324,3 +324,168 @@ def test_commits_check(tmp_path, minimum, count, base_is_ancestor, expected):
         assert (row["found"], row["needed"]) == (None, None), (
             f"{context}; base_not_ancestor stores no counts"
         )
+
+
+def _with_two_commands(expect="0"):
+    """A well-formed predicate with two commands; `expect` belongs to the second one."""
+    return {
+        "branch": BRANCH,
+        "min_commits_past_base": 1,
+        "verify": [
+            {"cmd": "ruff check", "expect": "0"},
+            {"cmd": "pytest -q", "expect": expect},
+        ],
+        "tasks": [],
+        "pr": "optional",
+        "report_path": "report.md",
+    }
+
+
+def _passing_repository(tmp_path):
+    """A fake on which the `branch` and `commits` checks pass."""
+    fake = FakeVerifier(tmp_path / "calls.jsonl")
+    fake.answer("head", ("repo", BRANCH), HEAD)
+    fake.answer("is_ancestor", ("repo", BASE, HEAD), True)
+    fake.answer("count_commits", ("repo", BASE, HEAD), 1)
+    return fake
+
+
+@pytest.mark.parametrize(
+    "expect, command_result, expected",
+    [
+        pytest.param(
+            "0", CommandResult("ran", 0, 41), ("pass", None, 0, 41), id="zero-expected"
+        ),
+        pytest.param(
+            "3",
+            CommandResult("ran", 3, 42),
+            ("pass", None, 3, 42),
+            id="nonzero-expected",
+        ),
+        pytest.param(
+            "0",
+            CommandResult("ran", 2, 43),
+            ("fail", "wrong_exit_code", 2, 43),
+            id="nonzero-instead-of-zero",
+        ),
+        pytest.param(
+            "1",
+            CommandResult("ran", 0, 44),
+            ("fail", "wrong_exit_code", 0, 44),
+            id="zero-instead-of-nonzero",
+        ),
+        pytest.param(
+            "0",
+            CommandResult("timed_out", None, 600_000),
+            ("fail", "timed_out", None, 600_000),
+            id="timed-out",
+        ),
+        pytest.param(
+            "0",
+            CommandResult("not_started", None, 7),
+            ("fail", "not_started", None, 7),
+            id="not-started",
+        ),
+    ],
+)
+def test_verify_command_outcomes(tmp_path, expect, command_result, expected):
+    fake = _passing_repository(tmp_path)
+    # The first command always passes, so each row must take its own result, in order.
+    fake.answer(
+        "run_commands", ("ord_1",), [CommandResult("ran", 0, 5), command_result]
+    )
+
+    rows = _evaluate(_with_two_commands(expect), BRANCH, fake)["checks"]
+
+    observed = [
+        (
+            row["ref"],
+            row["outcome"],
+            row["reason"],
+            row["exit_code"],
+            row["duration_ms"],
+        )
+        for row in rows
+        if row["kind"] == "verify"
+    ]
+    assert observed == [("0", "pass", None, 0, 5), ("1", *expected)], (
+        f"FR-004: (ref, outcome, reason, exit_code, duration_ms) of the verify rows for "
+        f"expect {expect!r} and {command_result}"
+    )
+
+
+@pytest.mark.parametrize(
+    "collected, tip, base_is_ancestor, count, cause",
+    [
+        pytest.param(
+            "factory/other", HEAD, True, 1, "branch_failed", id="branch-mismatch"
+        ),
+        pytest.param(BRANCH, None, True, 1, "branch_failed", id="branch-missing"),
+        pytest.param(BRANCH, HEAD, True, 0, "commits_failed", id="too-few-commits"),
+        pytest.param(BRANCH, HEAD, False, 1, "commits_failed", id="base-not-ancestor"),
+    ],
+)
+def test_no_command_runs_after_branch_or_commits_failure(
+    tmp_path, collected, tip, base_is_ancestor, count, cause
+):
+    fake = FakeVerifier(tmp_path / "calls.jsonl")
+    fake.answer("head", ("repo", collected), tip)
+    fake.answer("is_ancestor", ("repo", BASE, HEAD), base_is_ancestor)
+    fake.answer("count_commits", ("repo", BASE, HEAD), count)
+    # Commands that would pass if they were run, as in a run that did no work (spike S3).
+    fake.answer("run_commands", ("ord_1",), [CommandResult("ran", 0, 5)] * 2)
+
+    rows = _evaluate(_with_two_commands(), collected, fake)["checks"]
+
+    assert fake.run_commands_count("ord_1") == 0, (
+        f"FR-005: no command may run when the check behind {cause} failed"
+    )
+    observed = [
+        (
+            row["ref"],
+            row["outcome"],
+            row["reason"],
+            row["exit_code"],
+            row["duration_ms"],
+        )
+        for row in rows
+        if row["kind"] == "verify"
+    ]
+    assert observed == [
+        ("0", "not_evaluated", cause, None, None),
+        ("1", "not_evaluated", cause, None, None),
+    ], f"FR-004: every valid verify row must be not_evaluated {cause}"
+
+
+class _CheckoutFailed(Exception):
+    """Stands for whatever the adapter raises when it cannot make the checkout."""
+
+
+def test_checkout_failure_propagates(tmp_path):
+    fake = _passing_repository(tmp_path)
+    failure = _CheckoutFailed("cannot clone")
+    fake.answer("run_commands", ("ord_1",), failure)
+
+    try:
+        result = _evaluate(_with_two_commands(), BRANCH, fake)
+    except _CheckoutFailed as raised:
+        assert raised is failure, "FR-005: the setup failure itself must reach the core"
+    else:
+        pytest.fail(
+            "FR-005: a raise from run_commands must propagate out of evaluate so nothing "
+            f"is stored, but it returned rows: {result['checks']}"
+        )
+
+    # A command that cannot start is a result of a checkout that was made, not a raise.
+    fake.answer(
+        "run_commands",
+        ("ord_1",),
+        [CommandResult("not_started", None, 0), CommandResult("ran", 0, 5)],
+    )
+
+    rows = _evaluate(_with_two_commands(), BRANCH, fake)["checks"]
+
+    assert [_verdict(row) for row in rows if row["kind"] == "verify"] == [
+        ("verify", "fail", "not_started"),
+        ("verify", "pass", None),
+    ], "FR-004: a returned not_started is that row's verdict, and later commands count"
