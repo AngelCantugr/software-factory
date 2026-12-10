@@ -946,6 +946,73 @@ class SqliteStore:
                 raise StoreConflict
             conn.execute("UPDATE attempts SET marker = NULL WHERE order_id = ?", (order_id,))
 
+    # -- verify claim ----------------------------------------------------------------------
+
+    _CLAIM_COLUMNS = (
+        "order_id",
+        "token",
+        "holder_pid",
+        "holder_started_at",
+        "claimed_at",
+        "command_pgid",
+        "command_started_at",
+    )
+
+    def claim_verification(self, order_id, holder, now, dead, dead_token=None):
+        """Give ``holder`` the order's verify claim, replacing only a claim it found dead.
+
+        ``dead`` was decided before this transaction for the row whose token is ``dead_token``,
+        so it counts only while that same row is still stored.
+        """
+        self._check_id(order_id)
+        with self._write("claim_verification") as conn:
+            status = self._load_order(conn, order_id)["status"]
+            finished = conn.execute(
+                "SELECT 1 FROM events WHERE type = 'run_finished' AND order_id = ?", (order_id,)
+            ).fetchone()
+            verified = conn.execute(
+                "SELECT 1 FROM verifications WHERE order_id = ?", (order_id,)
+            ).fetchone()
+            if status != "running" or not finished or verified:
+                raise _refused(ReasonCode.INVALID_TRANSITION)
+            held = conn.execute(
+                "SELECT token FROM verify_claims WHERE order_id = ?", (order_id,)
+            ).fetchone()
+            if held and not (dead and held[0] == dead_token):
+                raise _refused(ReasonCode.VERIFY_IN_PROGRESS)
+            # REPLACE rewrites the whole row, so a takeover starts with no command group.
+            conn.execute(
+                "INSERT OR REPLACE INTO verify_claims"
+                " (order_id, token, holder_pid, holder_started_at, claimed_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (order_id, holder["token"], holder["pid"], holder["started_at"], now.isoformat()),
+            )
+
+    def read_claim(self, order_id):
+        """The order's claim row keyed by column name, or ``None``."""
+        with self._read() as conn:
+            row = conn.execute(
+                f"SELECT {', '.join(self._CLAIM_COLUMNS)} FROM verify_claims WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()
+        return dict(zip(self._CLAIM_COLUMNS, row, strict=True)) if row else None
+
+    def record_command_group(self, order_id, token, pgid, started_at):
+        """Record the process group of the claim's command; no-op if ``token`` lost the claim."""
+        with self._write("record_command_group") as conn:
+            conn.execute(
+                "UPDATE verify_claims SET command_pgid = ?, command_started_at = ?"
+                " WHERE order_id = ? AND token = ?",
+                (pgid, started_at, order_id, token),
+            )
+
+    def release_claim(self, order_id, token):
+        """Drop the claim held by ``token``; no-op if it no longer holds it."""
+        with self._write("release_claim") as conn:
+            conn.execute(
+                "DELETE FROM verify_claims WHERE order_id = ? AND token = ?", (order_id, token)
+            )
+
     # -- questions (FR-012) ----------------------------------------------------------------
 
     @staticmethod

@@ -40,12 +40,12 @@
 
 ### Claim operations
 
-- [ ] T014 [RED] Write failing test: `claim_verification` inserts a claim for a `running` order with `run_finished` and no verification, and refuses with `INVALID_TRANSITION` for any other order and `ORDER_NOT_FOUND` for an unknown id — `tests/unit/test_store_verification.py::test_claim_requires_running_finished_unverified` (FR-001, FR-009)
-- [ ] T015 [GREEN] Add `claim_verification` and `read_claim` — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T014)
-- [ ] T016 [RED] Write failing test: a second claim fails with `VERIFY_IN_PROGRESS` unless it passes `dead=True` for the row it read, and `dead=True` is ignored when the row's token changed since the read — `tests/unit/test_store_verification.py::test_claim_in_progress_and_takeover` (FR-009)
-- [ ] T017 [GREEN] Refuse a live claim, replace a dead one only when its token still matches — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T016)
-- [ ] T018 [RED] Write failing test: `record_command_group` sets the group on the claim of its token and does nothing for another token; `release_claim` deletes only the claim of its token — `tests/unit/test_store_verification.py::test_claim_group_and_release_by_token` (FR-009)
-- [ ] T019 [GREEN] Add `record_command_group` and `release_claim` — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T018)
+- [x] T014 [RED] Write failing test: `claim_verification` inserts a claim for a `running` order with `run_finished` and no verification, and refuses with `INVALID_TRANSITION` for any other order and `ORDER_NOT_FOUND` for an unknown id — `tests/unit/test_store_verification.py::test_claim_requires_running_finished_unverified` (FR-001, FR-009)
+- [x] T015 [GREEN] Add `claim_verification` and `read_claim` — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T014)
+- [x] T016 [RED] Write failing test: a second claim fails with `VERIFY_IN_PROGRESS` unless it passes `dead=True` for the row it read, and `dead=True` is ignored when the row's token changed since the read — `tests/unit/test_store_verification.py::test_claim_in_progress_and_takeover` (FR-009)
+- [x] T017 [GREEN] Refuse a live claim, replace a dead one only when its token still matches — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T016)
+- [x] T018 [RED] Write failing test: `record_command_group` sets the group on the claim of its token and does nothing for another token; `release_claim` deletes only the claim of its token — `tests/unit/test_store_verification.py::test_claim_group_and_release_by_token` (FR-009)
+- [x] T019 [GREEN] Add `record_command_group` and `release_claim` — `src/software_factory/sqlite_store.py` (FR-009) (pairs: T018)
 
 ### Verification commit
 
