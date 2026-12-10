@@ -176,8 +176,9 @@
 
 ### PR 3 check
 
-- [ ] T085 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-017)
+- [x] T085 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-017)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=01b03875103de66c2bd14f2a3d52da508b6cb6eb log-sha256=3c44a00b3fe72934ed154da0b0e6b62a02003572c20c94f4a417b2728c59c5be at=2026-12-10T23:49:58Z
 
 ---
 
