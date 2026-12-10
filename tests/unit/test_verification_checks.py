@@ -11,6 +11,8 @@ Calling convention these tests pin, beyond the signature
 
 import json
 import random
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -729,4 +731,274 @@ def test_pr_check(tmp_path, pr, pr_verdict, outcome):
     ], f"FR-004: pr {pr!r} on an order whose other checks all pass"
     assert result["outcome"] == outcome, (
         f"FR-004: with pr {pr!r} and all else passing the order is {outcome}"
+    )
+
+
+def _invalid(ref=None):
+    return ref, "fail", "invalid_predicate"
+
+
+def _not_evaluated(ref, cause):
+    return ref, "not_evaluated", cause
+
+
+# The (ref, outcome, reason) rows of each kind when every part of the predicate is satisfied.
+_SATISFIED_ROWS = {
+    "branch": [(None, "pass", None)],
+    "commits": [(None, "pass", None)],
+    "verify": [("0", "pass", None)],
+    "task": [("T12", "pass", None)],
+    "report": [(None, "pass", None)],
+    "pr": [(None, "skipped", "pr_optional")],
+}
+
+
+def _broken(case_id, part, value, **rows):
+    """A case: the satisfied predicate with `part` set to `value`, and the rows that change."""
+    return pytest.param(part, value, rows, id=case_id)
+
+
+def _broken_branch(case_id, value):
+    return _broken(
+        case_id,
+        "branch",
+        value,
+        branch=[_invalid()],
+        commits=[_not_evaluated(None, "branch_failed")],
+        verify=[_not_evaluated("0", "branch_failed")],
+        task=[_not_evaluated("T12", "branch_failed")],
+        report=[_not_evaluated(None, "branch_failed")],
+    )
+
+
+def _broken_minimum(case_id, value):
+    return _broken(
+        case_id,
+        "min_commits_past_base",
+        value,
+        commits=[_invalid()],
+        verify=[_not_evaluated("0", "commits_failed")],
+    )
+
+
+def _broken_entry(case_id, entry):
+    return _broken(case_id, "verify", [entry], verify=[_invalid("0")])
+
+
+@pytest.mark.parametrize(
+    "part, value, changed_rows",
+    [
+        _broken_branch("branch-missing", _MISSING),
+        _broken_minimum("minimum-missing", _MISSING),
+        _broken_minimum("minimum-negative", -1),
+        _broken_minimum("minimum-true", True),
+        _broken_minimum("minimum-float", 1.5),
+        _broken("pr-unknown", "pr", "maybe", pr=[_invalid()]),
+        _broken("pr-wrong-case", "pr", "Optional", pr=[_invalid()]),
+        _broken("pr-missing", "pr", _MISSING, pr=[_invalid()]),
+        _broken("report-path-empty", "report_path", "", report=[_invalid()]),
+        _broken("report-path-missing", "report_path", _MISSING, report=[_invalid()]),
+        _broken_entry("cmd-empty", {"cmd": "", "expect": "0"}),
+        _broken_entry("cmd-blank", {"cmd": "   ", "expect": "0"}),
+        _broken_entry("cmd-missing", {"expect": "0"}),
+        _broken_entry("cmd-not-a-string", {"cmd": ["pytest", "-q"], "expect": "0"}),
+        _broken_entry("cmd-unbalanced-quote", {"cmd": "echo 'x", "expect": "0"}),
+        _broken_entry("expect-word", {"cmd": "pytest -q", "expect": "zero"}),
+        _broken_entry("expect-padded", {"cmd": "pytest -q", "expect": " 0"}),
+        _broken_entry("expect-not-a-string", {"cmd": "pytest -q", "expect": 0}),
+        _broken_entry("expect-missing", {"cmd": "pytest -q"}),
+        _broken("task-id-empty", "tasks", [""], task=[_invalid("")]),
+        _broken(
+            "task-token-empty",
+            "tasks",
+            ["specs/x/tasks.md:"],
+            task=[_invalid("specs/x/tasks.md:")],
+        ),
+        _broken("verify-a-string", "verify", "pytest -q", verify=[_invalid()]),
+        _broken("verify-missing", "verify", _MISSING, verify=[_invalid()]),
+        _broken("tasks-a-string", "tasks", "T12", task=[_invalid()]),
+        _broken("tasks-missing", "tasks", _MISSING, task=[_invalid()]),
+        _broken(
+            "task-id-duplicated",
+            "tasks",
+            ["T12", "T13", "T12"],
+            task=[_invalid("T12"), ("T13", "pass", None), _invalid("T12")],
+        ),
+        _broken("verify-empty-list", "verify", [], verify=[]),
+        _broken("tasks-empty-list", "tasks", [], task=[]),
+    ],
+)
+def test_invalid_predicate_parts(tmp_path, part, value, changed_rows):
+    fake = _passing_repository(tmp_path)
+    fake.answer("run_commands", ("ord_1",), [CommandResult("ran", 0, 5)])
+    # The line with two spaces is what an empty task id would match if it were looked up.
+    task_lines = "- [x] T12 work\n- [x] T13 work\n- [x]  spaced out\n"
+    _put_file(fake, "tasks.md", task_lines)
+    _put_file(fake, "specs/x/tasks.md", task_lines)
+    _put_file(fake, "report.md", "done\n")
+    # An empty report path would pass if it reached the port.
+    _put_file(fake, "", "done\n")
+    predicate = _file_predicate(
+        verify=[{"cmd": "pytest -q", "expect": "0"}], tasks=["T12"]
+    )
+    if value is _MISSING:
+        del predicate[part]
+    else:
+        predicate[part] = value
+
+    result = _evaluate(predicate, BRANCH, fake)
+
+    expected = [
+        (kind, *row)
+        for kind, rows in {**_SATISFIED_ROWS, **changed_rows}.items()
+        for row in rows
+    ]
+    observed = [
+        (row["kind"], row["ref"], row["outcome"], row["reason"])
+        for row in result["checks"]
+    ]
+    context = f"FR-004: predicate {predicate!r}"
+    assert observed == expected, (
+        f"{context}; a missing or malformed part is fail invalid_predicate on its own row"
+    )
+    blocked = any(row[2] in ("fail", "not_evaluated") for row in expected)
+    assert result["outcome"] == ("partial" if blocked else "delivered"), context
+    runnable = ("verify", "0", "pass", None) in expected
+    assert fake.run_commands_count("ord_1") == int(runnable), (
+        f"{context}; only a valid, unblocked verify entry reaches the port"
+    )
+
+
+DATA_MODEL = (
+    Path(__file__).resolve().parents[2] / "specs/006-verification-results/data-model.md"
+)
+
+
+def _precedence_table():
+    """The precedence table of data-model.md: its row labels, each with its three cells."""
+    section = DATA_MODEL.read_text(encoding="utf-8").split("\n## Precedence", 1)[1]
+    lines = [line for line in section.split("\n## ", 1)[0].splitlines() if "|" in line]
+    cells = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
+    header, _rule, *rows = cells
+    assert header == [
+        "Row kind",
+        "branch failed",
+        "commits failed (branch ok)",
+        "neither failed",
+    ], f"the precedence table has columns this test does not know: {header}"
+    return {label.replace("`", ""): columns for label, *columns in rows}
+
+
+def _table_expectations(label, cell, evaluated):
+    """The (predicate variant, (outcome, reason)) pairs one table cell stands for.
+
+    `evaluated` is the verdict the scripted facts give a row that the cell says is evaluated.
+    A cell worded in a way not handled here fails the test, so the table cannot drift.
+    """
+    invalid = ("fail", "invalid_predicate")
+    if label == "pr":
+        assert re.findall(r"`([^`]+)`", cell) == [
+            "pr_optional",
+            "no_git_host",
+            "pr",
+            "fail",
+            "invalid_predicate",
+        ], f"unhandled pr cell: {cell!r}"
+        return [
+            ("optional", ("skipped", "pr_optional")),
+            ("required", ("not_evaluated", "no_git_host")),
+            ("invalid", invalid),
+        ]
+    variant = "invalid" if label.endswith("(invalid)") else "valid"
+    if cell == "evaluated":
+        return [(variant, evaluated)]
+    if label == "commits" and re.fullmatch(
+        r"evaluated( \(valid\))? or `fail` `invalid_predicate`", cell
+    ):
+        return [("valid", evaluated), ("invalid", invalid)]
+    pair = re.fullmatch(r"`(\w+)` `(\w+)`", cell)
+    assert pair, f"unhandled cell in row {label!r}: {cell!r}"
+    if label == "commits":
+        # The commits row is not split in the table, so its cell covers both variants.
+        return [("valid", pair.groups()), ("invalid", pair.groups())]
+    return [(variant, pair.groups())]
+
+
+# For each row kind, the predicate part under test as a valid and as a malformed value.
+_VARIANTS = {
+    "commits": ("min_commits_past_base", {"valid": 1, "invalid": -1}),
+    "verify": (
+        "verify",
+        {
+            "valid": [{"cmd": "pytest -q", "expect": "0"}],
+            "invalid": [{"cmd": "", "expect": "0"}],
+        },
+    ),
+    "task": ("tasks", {"valid": ["T12"], "invalid": ["T12", "T12"]}),
+    "report": ("report_path", {"valid": "report.md", "invalid": ""}),
+    "pr": ("pr", {"optional": "optional", "required": "required", "invalid": "maybe"}),
+}
+
+
+def test_precedence_table(tmp_path):
+    table = _precedence_table()
+    assert list(table) == [
+        "commits",
+        "verify (valid)",
+        "verify (invalid)",
+        "task (valid)",
+        "task (invalid)",
+        "report (valid)",
+        "report (invalid)",
+        "pr",
+    ], "the precedence table has rows this test does not know"
+    # The columns, as the branch tip and the count of commits past base.
+    columns = [
+        ("branch failed", None, 1),
+        ("commits failed", HEAD, 0),
+        ("neither failed", HEAD, 1),
+    ]
+
+    wrong = []
+    for label, cells in table.items():
+        kind = label.split()[0]
+        part, values = _VARIANTS[kind]
+        previous = None
+        for (column, tip, count), cell in zip(columns, cells, strict=True):
+            cell = previous if cell == "same" else cell
+            previous = cell
+            evaluated = ("pass", None)
+            if kind == "commits" and count == 0:
+                evaluated = ("fail", "too_few_commits")
+            for variant, expected in _table_expectations(label, cell, evaluated):
+                log = tmp_path / f"{label}-{column}-{variant}.jsonl"
+                fake = FakeVerifier(log)
+                fake.answer("head", ("repo", BRANCH), tip)
+                fake.answer("is_ancestor", ("repo", BASE, HEAD), True)
+                fake.answer("count_commits", ("repo", BASE, HEAD), count)
+                fake.answer("run_commands", ("ord_1",), [CommandResult("ran", 0, 5)])
+                _put_file(fake, "tasks.md", _CHECKED)
+                _put_file(fake, "report.md", "done\n")
+                _put_file(fake, "", "done\n")
+                predicate = _file_predicate(
+                    verify=[{"cmd": "pytest -q", "expect": "0"}], tasks=["T12"]
+                )
+                predicate[part] = values[variant]
+
+                rows = _evaluate(predicate, BRANCH, fake)["checks"]
+
+                observed = [
+                    (row["outcome"], row["reason"])
+                    for row in rows
+                    if row["kind"] == kind
+                ]
+                if not observed or set(observed) != {expected}:
+                    wrong.append(
+                        f"{label} [{variant}] / {column}: "
+                        f"expected {expected}, got {observed}"
+                    )
+
+    assert not wrong, (
+        "FR-003/FR-004: rows that differ from the precedence table of data-model.md:\n"
+        + "\n".join(wrong)
     )
