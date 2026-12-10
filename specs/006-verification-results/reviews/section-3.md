@@ -1,20 +1,21 @@
 # Review record — 006-verification-results, section 3
 
-Mode: unattended (runs R-20261210T190915Z-8ba1): 4 agent rulings
+Mode: unknown — no run record
 
-Tasks: T061-T085
+Tasks: T061-T084, T127-T128, T085
 
 ## Reconciliation
-- none
+- report: PR 3/real-repository-sweep producer dispatch at 2026-12-10T23:36:26Z has no report
 
 ## Rulings
 - U-20261210T190915Z-8ba1-001 (class reviewer-override, PR 3/process-identity, by controller) RED review marked T061 not clean on traceability only: the /proc and ps details and the removal of core._pid_start are not covered by FR-009 text. They come from the T061 task text and research.md R3, both approved documents, and no assertion needs to change, so the loop proceeds. Follow-up for the…
 - U-20261210T190915Z-8ba1-002 (class reviewer-override, PR 3/git-facts-on-real-repositories, by controller) RED review marked T065 and T067 not clean on traceability only: the NUL and 1 MiB rules and the hooks, environment and timeout rules are not in the cited FR text. They come from contracts/verifier-port.md, research.md R5 and the task texts, all approved documents, and no assertion needs to change, …
 - U-20261210T190915Z-8ba1-003 (class reviewer-override, PR 3/throwaway-checkout-and-commands, by controller) RED review marked T069, T071, T075 and T077 not clean on traceability only: the shared clone and checkout layout, the swallowed removal failure, the kill of children after a clean exit, on_group and the unchanged source config are not in the cited FR text. They come from the task texts, research.md…
 - U-20261210T190915Z-8ba1-004 (class reviewer-override, PR 3/liveness-stop-and-cleanup, by controller) RED review marked T081 not clean on traceability only: refusing a root that is a symlink or not mode 0700 is not in the FR-005 or FR-007 text. It comes from research.md R5, plan.md and the T081 task text, all approved documents, and no assertion needs to change, so the loop proceeds. Follow-ups for…
+- U-20261210T233615Z-379d-001 (class reviewer-override, PR 3/no-push-remote-in-the-checkout, by controller) RED review marked T127 not clean on traceability only: that the checkout lists no remote is in the T127 and T128 task text, which the owner approved on 2026-12-10 with the removal of origin, and not in the FR-002 text. No assertion needs to change, so the loop proceeds. Known limit, already told to…
 
 ## Parked
-- PR 3/real-repository-sweep: producer-blocked (dependents T085, T125-T126, T086-T124)
+- none
 
 ## Stuck
 - none
@@ -173,4 +174,35 @@ Tasks: T061-T085
 ```
 - PR 3/real-repository-sweep: slice started (mode simple, tasks T083/T084)
 - PR 3/real-repository-sweep: slice parked (round 1, reason producer-blocked)
+- PR 3/real-repository-sweep: unparked (by human)
+- PR 3/real-repository-sweep: slice started (mode simple, round 2, tasks T083)
+- PR 3/real-repository-sweep: slice closed (round 2)
+```
+
+### T083
+```
+- T083: complete (commit ce986a260623f892d9c6340a9eda87df20453475, skip-tdd in slice PR 3/real-repository-sweep)
+```
+
+### PR 3/no-push-remote-in-the-checkout
+```
+- PR 3/no-push-remote-in-the-checkout: slice started (mode simple, tasks T127/T128)
+- PR 3/no-push-remote-in-the-checkout: ruling U-20261210T233615Z-379d-001 (class reviewer-override, by controller, key PR3-no-push-remote-in-the-checkout-red-override) RED review marked T127 not clean on traceability only: that the checkout lists no remote is in the T127 and T128 task text, which t…
+- PR 3/no-push-remote-in-the-checkout: calibration — reviewer parked / agent ruled (U-20261210T233615Z-379d-001)
+- PR 3/no-push-remote-in-the-checkout: slice closed (round 1)
+```
+
+### T127
+```
+- T127: red approved (test tests/integration/test_local_git_verifier.py committed 12d9905ce4ac3d87f8807e99a929d2abf9cddcec)
+```
+
+### T127/T128
+```
+- T127/T128: complete (commits 12d9905ce4ac3d87f8807e99a929d2abf9cddcec..37f7c02f04be5fb42126ef656584ac13acd7fc71, slice PR 3/no-push-remote-in-the-checkout)
+```
+
+### T085
+```
+- T085: verified (check exit 0, tree 01b03875103de66c2bd14f2a3d52da508b6cb6eb, log sha256 3c44a00b3fe72934ed154da0b0e6b62a02003572c20c94f4a417b2728c59c5be)
 ```
