@@ -15,7 +15,7 @@ import pytest
 from software_factory.errors import FactoryError
 from software_factory.sqlite_store import SqliteStore
 from tests.support import raw_db
-from tests.support.audit import assert_clean, audit_book
+from tests.support.audit import CHECKS, assert_clean, audit_book
 from tests.support.journey import Journey
 
 FIELDS = {
@@ -517,4 +517,31 @@ def test_run_events_do_not_move_status(tmp_path):
     assert results == expected, (
         "FR-015: each of run_finished, released, stop_unconfirmed and teardown_incomplete that changes "
         "the status must be flagged replay, even along a legal lifecycle row"
+    )
+
+
+def test_audit_flags_delivered_without_verification(tmp_path):
+    book = make_book(tmp_path)
+    root = book.j.root
+    # run_a: delivered with a history that agrees, so only the missing verification is wrong.
+    raw_db.plant_event(root, book.run_a, type="verified", from_status="running", to_status="delivered")
+    _tamper_status(root, book.run_a, "delivered")
+    # run_b: a verification recorded against a hash other than the sealed request's.
+    with raw_db.raw(root) as conn:
+        conn.execute(
+            "INSERT INTO verifications (order_id, request_hash, outcome, started_at, finished_at)"
+            " VALUES (?, ?, 'partial', ?, ?)",
+            (book.run_b, "f" * 64, "2026-01-01T12:00:00+00:00", "2026-01-01T12:00:01+00:00"),
+        )
+
+    assert _audit(book) == _expect(
+        (book.run_a, "delivered_without_clean_verification"),
+        (book.run_b, "verification_hash_mismatches"),
+    ), (
+        "SC-009: the audit must report a delivered order with no verification as "
+        "delivered_without_clean_verification, and a verification carrying a hash other than the "
+        "sealed request's as verification_hash_mismatches, and nothing else"
+    )
+    assert {"delivered_without_clean_verification", "verification_hash_mismatches"} <= set(CHECKS), (
+        "SC-009: both new audit questions must be listed in CHECKS"
     )
