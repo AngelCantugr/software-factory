@@ -164,8 +164,9 @@ one signature (the collected `Outputs.branch` is an input; there is no separate 
 pure over the `Verifier` port, so the default suite runs it on `FakeVerifier`. Rows come in the order
 `branch`, `commits`, each `verify`, each `task`, `report`, `pr`, `seq` from 1. Reason codes are the closed
 set in `data-model.md`, which the tests iterate, and the precedence table there is the single rule for
-what an earlier failure does to a later row. If `verifier.run_commands` raises, the `verify` rows are
-`fail` `check_error` with no exit code (a git read that raises is `check_error` on its own row).
+what an earlier failure does to a later row. `verifier.run_commands` raises only when the throwaway checkout cannot be made; that is
+`OUTPUTS_UNAVAILABLE` with nothing stored (R5), never a verdict. A command that cannot start is a
+returned `not_started` result. A git read that raises is `check_error` on its own row.
 
 **Rationale**: one table drives code and tests (constitution VII); purity makes the seeded sweep and the
 S3 replay cheap. The sweep generates fake repository facts (head present or absent, ancestry, counts,

@@ -58,8 +58,9 @@ A row is **valid** when its predicate part is well formed. Cells give the stored
 | `report` (invalid) | `not_evaluated` `branch_failed` | `fail` `invalid_predicate` | `fail` `invalid_predicate` |
 | `pr` | by the predicate (`pr_optional` or `no_git_host`); an invalid `pr` is `fail` `invalid_predicate` | same | same |
 
-A non-list `verify` or `tasks` stores one row of that kind, `ref` NULL, treated as invalid. If
-`run_commands` raises, every `verify` row of a valid command is `fail` `check_error`.
+A non-list `verify` or `tasks` stores one row of that kind, `ref` NULL, treated as invalid. A
+`run_commands` that raises (the checkout could not be made) stores nothing and refuses
+`OUTPUTS_UNAVAILABLE`; only a read that raises on its own row is `check_error`.
 
 ## Events
 
