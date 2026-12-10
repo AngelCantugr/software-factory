@@ -96,12 +96,12 @@
 
 ### Verify commands
 
-- [ ] T041 [RED] Write failing test (parametrized): a command's exit code equal to `expect` passes, a different one is `fail` `wrong_exit_code` with the code stored, a returned `timed_out` and `not_started` give those reasons, and `duration_ms` is stored for each — `tests/unit/test_verification_checks.py::test_verify_command_outcomes` (FR-004)
-- [ ] T042 [GREEN] Implement the `verify` rows from `run_commands` results — `src/software_factory/verification_checks.py` (FR-004) (pairs: T041)
-- [ ] T043 [RED] Write failing test: when `branch` or `commits` fails no command is run (0 `run_commands` calls on the fake) and every valid `verify` row is `not_evaluated` with `branch_failed` or `commits_failed` — `tests/unit/test_verification_checks.py::test_no_command_runs_after_branch_or_commits_failure` (FR-004, FR-005)
-- [ ] T044 [GREEN] Skip the command run and mark the rows — `src/software_factory/verification_checks.py` (FR-005) (pairs: T043)
-- [ ] T045 [RED] Write failing test: when `run_commands` raises, `evaluate` lets the exception propagate and builds no rows, so the core can refuse `OUTPUTS_UNAVAILABLE`; a command that cannot start is a returned `not_started`, not a raise — `tests/unit/test_verification_checks.py::test_checkout_failure_propagates` (FR-004, FR-005)
-- [ ] T046 [GREEN] Do not catch setup failures from `run_commands` — `src/software_factory/verification_checks.py` (FR-005) (pairs: T045)
+- [x] T041 [RED] Write failing test (parametrized): a command's exit code equal to `expect` passes, a different one is `fail` `wrong_exit_code` with the code stored, a returned `timed_out` and `not_started` give those reasons, and `duration_ms` is stored for each — `tests/unit/test_verification_checks.py::test_verify_command_outcomes` (FR-004)
+- [x] T042 [GREEN] Implement the `verify` rows from `run_commands` results — `src/software_factory/verification_checks.py` (FR-004) (pairs: T041)
+- [x] T043 [RED] Write failing test: when `branch` or `commits` fails no command is run (0 `run_commands` calls on the fake) and every valid `verify` row is `not_evaluated` with `branch_failed` or `commits_failed` — `tests/unit/test_verification_checks.py::test_no_command_runs_after_branch_or_commits_failure` (FR-004, FR-005)
+- [x] T044 [GREEN] Skip the command run and mark the rows — `src/software_factory/verification_checks.py` (FR-005) (pairs: T043)
+- [x] T045 [RED] Write failing test: when `run_commands` raises, `evaluate` lets the exception propagate and builds no rows, so the core can refuse `OUTPUTS_UNAVAILABLE`; a command that cannot start is a returned `not_started`, not a raise — `tests/unit/test_verification_checks.py::test_checkout_failure_propagates` (FR-004, FR-005)
+- [x] T046 [GREEN] Do not catch setup failures from `run_commands` — `src/software_factory/verification_checks.py` (FR-005) (pairs: T045)
 
 ### Tasks, report and PR
 

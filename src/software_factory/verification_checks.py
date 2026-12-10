@@ -1,11 +1,15 @@
 """Pure decision: a predicate and facts become check rows and an outcome (006)."""
 
+import re
+import shlex
 from typing import Any
 
-from software_factory.verifier import Verifier
+from software_factory.verifier import CommandResult, Verifier
 
 # A skipped check does not block delivery; one the core could not evaluate does.
 _BLOCKING_OUTCOMES = frozenset({"fail", "not_evaluated"})
+# Stricter than `int()`, which would also take "1_000", " 1 " and "+1".
+_INTEGER = re.compile(r"-?[0-9]+")
 
 
 def evaluate(
@@ -24,14 +28,31 @@ def evaluate(
     head_sha, branch_verdict = _check_branch(predicate, branch, repo, verifier)
     branch_failed = branch_verdict["outcome"] == "fail"
 
+    commits_verdict = (
+        _verdict("not_evaluated", "branch_failed")
+        if branch_failed
+        else _check_commits(predicate, repo, base_sha, head_sha, verifier)
+    )
+    # A run with no work must not be able to pass a command that proves nothing.
+    verify_blocker = None
+    if branch_failed:
+        verify_blocker = "branch_failed"
+    elif commits_verdict["outcome"] != "pass":
+        verify_blocker = "commits_failed"
+    verify_verdicts = iter(
+        _check_verify(predicate, repo, head_sha, verifier, budget, verify_blocker)
+    )
+
     checks = []
     for seq, (kind, ref) in enumerate(_kinds_and_refs(predicate), start=1):
         if kind == "branch":
             verdict = branch_verdict
+        elif kind == "commits":
+            verdict = commits_verdict
+        elif kind == "verify":
+            verdict = next(verify_verdicts)
         elif branch_failed and kind != "pr":
             verdict = _verdict("not_evaluated", "branch_failed")
-        elif kind == "commits":
-            verdict = _check_commits(predicate, repo, base_sha, head_sha, verifier)
         else:
             # Conservative stub: until a kind has its own check it fails, so nothing is
             # delivered on evidence nobody looked at.
@@ -102,6 +123,76 @@ def _check_commits(
         return _verdict("pass")
     except Exception:  # an error inside a check is that check's failure, never a raise
         return _verdict("fail", "check_error")
+
+
+def _check_verify(
+    predicate: dict[str, Any],
+    repo: str,
+    head_sha: str | None,
+    verifier: Verifier,
+    budget: Any,
+    blocker: str | None,
+) -> list[dict[str, Any]]:
+    """The verdicts of the `verify` rows, in row order; runs commands only with no `blocker`.
+
+    A raise from `run_commands` is deliberately not caught: it means the checkout could not be
+    made, and the caller must store nothing.
+    """
+    entries = predicate.get("verify")
+    if not isinstance(entries, list):
+        entries = [None]  # the single row of a part that is not a list
+    if blocker:
+        return [_verdict("not_evaluated", blocker) for _ in entries]
+
+    commands = [_parse_command(entry) for entry in entries]
+    argvs = [command[0] for command in commands if command]
+    results = []
+    if argvs:
+        results = verifier.run_commands(
+            repo,
+            head_sha,
+            budget.order_id,
+            budget.token,
+            argvs,
+            budget.limits,
+            budget.seconds_left,
+            budget.on_group,
+        )
+    remaining = iter(results)
+    return [
+        _judge_command(command[1], next(remaining))
+        if command
+        else _verdict("fail", "invalid_predicate")
+        for command in commands
+    ]
+
+
+def _parse_command(entry: Any) -> tuple[list[str], int] | None:
+    """The argv and expected exit code of a `verify` entry, None if it is malformed."""
+    if not isinstance(entry, dict):
+        return None
+    cmd, expect = entry.get("cmd"), entry.get("expect")
+    if not isinstance(cmd, str) or not isinstance(expect, str):
+        return None
+    if not _INTEGER.fullmatch(expect):
+        return None
+    try:
+        argv = shlex.split(cmd)  # no shell ever sees the string
+        expected_code = int(expect)  # raises on more digits than Python will convert
+    except ValueError:
+        return None
+    return (argv, expected_code) if argv else None
+
+
+def _judge_command(expected_code: int, result: CommandResult) -> dict[str, Any]:
+    if result.state != "ran":
+        # `timed_out` and `not_started` are also the stored reasons.
+        verdict = _verdict("fail", result.state)
+    elif result.exit_code != expected_code:
+        verdict = _verdict("fail", "wrong_exit_code")
+    else:
+        verdict = _verdict("pass")
+    return {**verdict, "exit_code": result.exit_code, "duration_ms": result.duration_ms}
 
 
 def _verdict(
