@@ -5,11 +5,14 @@ configuration is written to the file directly; nothing here runs `git config`.
 """
 
 import json
+import logging
 import os
 import shutil
 import subprocess
 import sys
 import time
+import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -311,3 +314,581 @@ def test_hooks_off_and_timeouts(tmp_path, monkeypatch):
         stalled.head(path, "main")
         pytest.fail("a git call exceeding read_timeout=0.5 must raise")
     assert time.monotonic() - started < 10, "the call must stop at the injected timeout"
+
+
+# Commands for run_commands. Every long wait ends on a release file or after 30 s, so a test
+# never has to signal a process and nothing it starts outlives it for long.
+_WAIT_FOR = """
+import os, sys, time
+end = time.monotonic() + 30
+while not os.path.exists(sys.argv[1]) and time.monotonic() < end:
+    time.sleep(0.05)
+"""
+
+# argv: release file, pid file. Starts a background child, then waits like the child does.
+_PARENT_AND_CHILD = f"""
+import json, os, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", {_WAIT_FOR!r}, sys.argv[1]])
+with open(sys.argv[2], "w") as handle:
+    json.dump([os.getpid(), child.pid], handle)
+{_WAIT_FOR}
+"""
+
+# argv: release file, pid file. Starts a background child and exits 0 at once.
+_LEAVE_CHILD = f"""
+import json, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", {_WAIT_FOR!r}, sys.argv[1]])
+with open(sys.argv[2], "w") as handle:
+    json.dump([child.pid], handle)
+"""
+
+
+def _py(code: str, *args) -> list[str]:
+    return [sys.executable, "-c", code, *map(str, args)]
+
+
+def _runner(tmp_path: Path, behavior: str, **kwargs):
+    """An adapter that has run_commands, over an existing private root."""
+    (tmp_path / "verify-root").mkdir(mode=0o700, exist_ok=True)
+    verifier = _adapter(tmp_path, behavior, **kwargs)
+    assert callable(getattr(verifier, "run_commands", None)), (
+        f"LocalGitVerifier must define run_commands(): {behavior}"
+    )
+    return verifier
+
+
+def _run_commands(
+    verifier,
+    repo: Path,
+    head: str,
+    argvs: list[list[str]],
+    *,
+    token: str = "token-1",
+    command_seconds: float = 20,
+    seconds_left: float = 60,
+    on_group=lambda pgid, started_at: None,
+):
+    from software_factory.verifier import VerifyLimits
+
+    return verifier.run_commands(
+        str(repo),
+        head,
+        "order-1",
+        token,
+        argvs,
+        VerifyLimits(command_seconds=command_seconds),
+        seconds_left,
+        on_group,
+    )
+
+
+def _outcomes(results) -> list[tuple[str, int | None]]:
+    return [(result.state, result.exit_code) for result in results]
+
+
+def _private_home(tmp_path: Path, monkeypatch) -> Path:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    return home
+
+
+def _repo_with_work(tmp_path: Path) -> tuple[Path, str]:
+    repo = _new_repo(tmp_path)
+    (repo / "report.txt").write_text("at head\n")
+    return repo, _commit(repo, "work")
+
+
+def _still_alive(pids: list[int]) -> list[int]:
+    """The pids that are still there after a short grace for the kernel to reap them."""
+    deadline = time.monotonic() + 3
+    while True:
+        alive = []
+        for pid in pids:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            alive.append(pid)
+        if not alive or time.monotonic() >= deadline:
+            return alive
+        time.sleep(0.05)
+
+
+def test_checkout_is_exact_and_always_removed(tmp_path, monkeypatch):
+    repo = _new_repo(tmp_path)
+    (repo / "report.txt").write_text("at head\n")
+    head = _commit(repo, "work")
+    # The branch moves on: a checkout of the tip would not be a checkout of `head`.
+    (repo / "report.txt").write_text("after head\n")
+    _commit(repo, "later")
+
+    # The environment keeps HOME, so the user's own configuration reaches the clone and checkout.
+    home = _private_home(tmp_path, monkeypatch)
+    hooks = tmp_path / "user-hooks"
+    hooks.mkdir()
+    markers = {name: tmp_path / f"ran-{name}" for name in ("hooks-path", "configured")}
+    (hooks / "post-checkout").write_text(
+        f"#!/bin/sh\necho ran >> '{markers['hooks-path']}'\n"
+    )
+    (hooks / "post-checkout").chmod(0o755)
+    (home / ".gitconfig").write_text(
+        f"[core]\n\thooksPath = {hooks}\n"
+        f'[hook "sentinel"]\n\tevent = post-checkout\n'
+        f"\tcommand = \"echo ran >> '{markers['configured']}'; true\"\n"
+    )
+    control = tmp_path / "control-clone"
+    env = {"PATH": os.environ["PATH"], "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    for argv, cwd in (
+        (["clone", "-q", "--shared", "--no-checkout", str(repo), str(control)], repo),
+        (["checkout", "-q", "--detach", head], control),
+    ):
+        subprocess.run(["git", *argv], cwd=cwd, env=env, check=True)
+    assert all(marker.exists() for marker in markers.values()), (
+        "setup: an unprotected clone and checkout must run both hooks"
+    )
+    for marker in markers.values():
+        marker.unlink()
+
+    verifier = _runner(
+        tmp_path,
+        "it runs every argv in a shared clone at <root>/<order_id>/<token>, detached at "
+        "head, and removes it on success, timeout and exception",
+    )
+    order_dir = tmp_path / "verify-root" / "order-1"
+    checkout = order_dir / "token-1"
+    seen = tmp_path / "seen.jsonl"
+    observe = """
+import json, os, sys
+alternates = ".git/objects/info/alternates"
+with open(sys.argv[1], "a") as handle:
+    handle.write(json.dumps({
+        "cwd": os.path.realpath(os.getcwd()),
+        "HEAD": open(".git/HEAD").read().strip(),
+        "report": open("report.txt").read(),
+        "alternates": open(alternates).read().split() if os.path.exists(alternates) else [],
+    }) + "\\n")
+"""
+
+    results = _run_commands(verifier, repo, head, [_py(observe, seen)] * 2)
+
+    assert _outcomes(results) == [("ran", 0), ("ran", 0)], "one result per argv"
+    records = [json.loads(line) for line in seen.read_text().splitlines()]
+    assert len(records) == 2, "every argv must run"
+    for record in records:
+        assert record["cwd"] == os.path.realpath(checkout), (
+            "a command's working directory must be <root>/<order_id>/<token>"
+        )
+        assert record["HEAD"] == head, "the checkout must be detached at exactly head"
+        assert record["report"] == "at head\n", "the working tree must be head's"
+        assert [os.path.realpath(p) for p in record["alternates"]] == [
+            os.path.realpath(repo / ".git" / "objects")
+        ], "the checkout must be a shared clone borrowing the source's objects"
+    ran = sorted(name for name, marker in markers.items() if marker.exists())
+    assert ran == [], f"clone and checkout must run no hook, but these ran: {ran}"
+    assert not checkout.exists(), "the checkout must be removed after success"
+    assert not order_dir.exists(), "an empty <order_id> parent must be removed"
+
+    # A directory that is not this run's keeps the parent from being empty.
+    other = order_dir / "other-token"
+    other.mkdir(parents=True)
+    _run_commands(verifier, repo, head, [_py("pass")])
+    assert not checkout.exists(), "the run's own checkout must be removed"
+    assert other.is_dir(), "only an empty <order_id> parent may be removed"
+    other.rmdir()
+    order_dir.rmdir()
+
+    release = tmp_path / "release"
+    try:
+        timed = _run_commands(
+            verifier, repo, head, [_py(_WAIT_FOR, release)], command_seconds=0.5
+        )
+    finally:
+        release.touch()
+    assert [result.state for result in timed] == ["timed_out"], (
+        "a command past command_seconds must be reported timed_out"
+    )
+    assert not checkout.exists(), "the checkout must be removed after a timeout"
+    assert not order_dir.exists(), "the empty parent must be removed after a timeout"
+
+    failing = _py("pass", "fail-to-start")
+    existed = []
+    real_popen = subprocess.Popen
+
+    class FailingPopen(real_popen):
+        def __init__(self, args, *rest, **kwargs):
+            if args == failing:
+                existed.append(checkout.is_dir())
+                raise RuntimeError("injected failure")
+            super().__init__(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", FailingPopen)
+    with pytest.raises(Exception):  # noqa: B017 - the port allows any exception
+        _run_commands(verifier, repo, head, [failing])
+    assert existed == [True], "setup: the failure must happen while the checkout exists"
+    assert not checkout.exists(), "the checkout must be removed after an exception"
+    assert not order_dir.exists(), "the empty parent must be removed after an exception"
+
+
+def test_setup_failure_raises_and_cleanup_failure_is_swallowed(tmp_path, monkeypatch):
+    _private_home(tmp_path, monkeypatch)
+    repo, head = _repo_with_work(tmp_path)
+    verifier = _runner(
+        tmp_path,
+        "it raises when the checkout cannot be made and returns its results when only "
+        "the removal fails",
+    )
+    root = tmp_path / "verify-root"
+    ran = tmp_path / "command-ran"
+    command = _py("import sys; open(sys.argv[1], 'w').close()", ran)
+    assert _outcomes(_run_commands(verifier, repo, head, [command])) == [("ran", 0)], (
+        "setup: the same call succeeds when the checkout can be made"
+    )
+    ran.unlink()
+
+    def assert_setup_fails(source: Path, commit: str, why: str) -> None:
+        with pytest.raises(Exception):  # noqa: B017 - the port allows any exception
+            _run_commands(verifier, source, commit, [command])
+            pytest.fail(f"run_commands() must raise: {why}")
+        assert list(root.iterdir()) == [], f"no directory may be left: {why}"
+        assert not ran.exists(), f"no command may run: {why}"
+
+    assert_setup_fails(tmp_path / "no-such-repo", head, "the repository is missing")
+    # The clone works here and the checkout does not, so there is something to clear away.
+    assert_setup_fails(repo, "0" * 40, "head is not a commit of the repository")
+    root.chmod(0o500)
+    try:
+        assert_setup_fails(repo, head, "the root is not writable")
+    finally:
+        root.chmod(0o700)
+
+    # The command takes write permission off its parent, so the checkout cannot be removed.
+    order_dir = root / "order-1"
+    lock_parent = "import os; os.chmod('..', 0o500); raise SystemExit(3)"
+    try:
+        results = _run_commands(verifier, repo, head, [_py(lock_parent)])
+        left = (order_dir / "token-1").exists()
+    finally:
+        if order_dir.exists():
+            order_dir.chmod(0o700)
+    assert left, "setup: the removal must really have failed"
+    assert _outcomes(results) == [("ran", 3)], (
+        "a removal failure must be swallowed and the results returned"
+    )
+
+
+def test_environment_output_and_exit_codes(tmp_path, monkeypatch, capfd, caplog):
+    caplog.set_level(logging.DEBUG)
+    repo, head = _repo_with_work(tmp_path)
+    home = _private_home(tmp_path, monkeypatch)
+    path_value = os.pathsep.join(
+        ["", ".", "relative/bin", str(tmp_path / "abs-bin"), os.environ["PATH"]]
+    )
+    monkeypatch.setenv("PATH", path_value)
+    monkeypatch.setenv("USER", "verify-user")
+    monkeypatch.setenv("SF_SECRET", "must-not-be-inherited")
+    perl = shutil.which("perl")
+    assert perl, "setup: perl reports its environment without adding to it"
+
+    verifier = _runner(
+        tmp_path,
+        "a command sees only PATH, HOME and USER and no stdin, its output is discarded, "
+        "and only state, exit code and duration come back",
+    )
+    root = tmp_path / "verify-root"
+
+    # Not in any argv, so it can only turn up somewhere if the output was kept.
+    marker = f"SF-MARKER-{uuid.uuid4().hex}"
+    marker_file = tmp_path / "marker"
+    marker_file.write_text(marker)
+    env_out = tmp_path / "env.out"
+    stdin_out = tmp_path / "stdin.out"
+    found_out = tmp_path / "found.out"
+    shout = """
+import sys
+text = open(sys.argv[1]).read()
+print(text, flush=True)
+print(text, file=sys.stderr, flush=True)
+"""
+    scan = """
+import json, os, sys
+needle = open(sys.argv[1], "rb").read()
+found = []
+for folder, _, names in os.walk(sys.argv[2]):
+    for name in names:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path) and needle in open(path, "rb").read():
+            found.append(path)
+with open(sys.argv[3], "w") as handle:
+    json.dump(found, handle)
+"""
+    argvs = [
+        [
+            perl,
+            "-e",
+            'open F, ">", $ARGV[0] or die; print F "$_=$ENV{$_}\\0" for keys %ENV',
+            str(env_out),
+        ],
+        _py(
+            "import sys; open(sys.argv[1], 'wb').write(sys.stdin.buffer.read())",
+            stdin_out,
+        ),
+        _py(shout, marker_file),
+        _py(scan, marker_file, root, found_out),
+        _py("raise SystemExit(3)"),
+        _py("import os, signal; os.kill(os.getpid(), signal.SIGTERM)"),
+        ["sf-no-such-program"],
+        _py("import time; time.sleep(0.3)"),
+    ]
+
+    # pytest points fd 0 at /dev/null; give the caller a stdin with data so inheriting it shows.
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"caller input\n")
+    os.close(write_end)
+    saved_stdin = os.dup(0)
+    os.dup2(read_end, 0)
+    try:
+        results = _run_commands(verifier, repo, head, argvs)
+    finally:
+        os.dup2(saved_stdin, 0)
+        os.close(saved_stdin)
+        os.close(read_end)
+
+    assert _outcomes(results) == [
+        ("ran", 0),
+        ("ran", 0),
+        ("ran", 0),
+        ("ran", 0),
+        ("ran", 3),
+        ("ran", -15),
+        ("not_started", None),
+        ("ran", 0),
+    ], "exit codes, a signal as negative and a missing program as not_started, in order"
+    assert 250 <= results[-1].duration_ms < 20_000, (
+        "duration_ms must be the command's run time in milliseconds"
+    )
+    pairs = env_out.read_bytes().decode().split("\0")[:-1]
+    assert dict(pair.split("=", 1) for pair in pairs) == {
+        "PATH": os.pathsep.join(
+            entry for entry in path_value.split(os.pathsep) if os.path.isabs(entry)
+        ),
+        "HOME": str(home),
+        "USER": "verify-user",
+    }, "a command must see exactly PATH (absolute entries only), HOME and USER"
+    assert stdin_out.read_bytes() == b"", "a command must get no stdin"
+
+    assert json.loads(found_out.read_text()) == [], (
+        "command output must not be written under the verification root"
+    )
+    left = [
+        p for p in root.rglob("*") if p.is_file() and marker.encode() in p.read_bytes()
+    ]
+    assert left == [], "command output must not be left under the verification root"
+    assert marker not in repr(results), "command output must not be returned"
+    assert marker not in caplog.text, "command output must not be logged"
+    out, err = capfd.readouterr()
+    assert marker not in out and marker not in err, (
+        "command output must not reach the factory's stdout or stderr"
+    )
+
+
+def test_time_bounds_and_group_kill(tmp_path, monkeypatch):
+    _private_home(tmp_path, monkeypatch)
+    repo, head = _repo_with_work(tmp_path)
+    behavior = (
+        "it stops a command's whole process group at command_seconds, at the end of "
+        "seconds_left on the injected clock, and after a normal exit"
+    )
+    verifier = _runner(tmp_path, behavior)
+    release = tmp_path / "release"
+    try:
+        # The per-command limit.
+        pid_file = tmp_path / "hung.json"
+        started = time.monotonic()
+        results = _run_commands(
+            verifier,
+            repo,
+            head,
+            [_py(_PARENT_AND_CHILD, release, pid_file), _py("pass")],
+            command_seconds=1.5,
+        )
+        elapsed = time.monotonic() - started
+        assert _outcomes(results) == [("timed_out", None), ("ran", 0)], (
+            "a hung command is timed_out at command_seconds and the next still runs"
+        )
+        assert 1400 <= results[0].duration_ms < 15_000, (
+            "the command must be stopped at the injected per-command limit"
+        )
+        assert elapsed < 20, "run_commands must not wait for the hung command"
+        assert _still_alive(json.loads(pid_file.read_text())) == [], (
+            "a timed-out command and its child must both be killed"
+        )
+
+        # A normal exit that leaves a child: it must be gone before the next command.
+        pid_file = tmp_path / "left.json"
+        check = tmp_path / "child-alive"
+        probe = """
+import json, os, sys, time
+pid = json.load(open(sys.argv[1]))[0]
+end = time.monotonic() + 3
+alive = True
+while alive and time.monotonic() < end:
+    try:
+        os.kill(pid, 0)
+        time.sleep(0.05)
+    except ProcessLookupError:
+        alive = False
+open(sys.argv[2], "w").write(str(alive))
+"""
+        results = _run_commands(
+            verifier,
+            repo,
+            head,
+            [_py(_LEAVE_CHILD, release, pid_file), _py(probe, pid_file, check)],
+        )
+        assert _outcomes(results) == [("ran", 0), ("ran", 0)], "both commands exit 0"
+        assert check.read_text() == "False", (
+            "a child left by a command that exited 0 must be killed after that command"
+        )
+
+        # The total bound: the wall clock jumps an hour while the first command runs.
+        pid_file = tmp_path / "total.json"
+
+        def clock() -> datetime:
+            jump = timedelta(hours=1) if pid_file.exists() else timedelta()
+            return datetime.now(UTC) + jump
+
+        jumping = _runner(tmp_path, behavior, clock=clock)
+        never = tmp_path / "started-without-time"
+        touch = _py("import sys; open(sys.argv[1], 'a').close()", never)
+        started = time.monotonic()
+        results = _run_commands(
+            jumping,
+            repo,
+            head,
+            [_py(_PARENT_AND_CHILD, release, pid_file), touch, touch],
+            command_seconds=600,
+            seconds_left=600,
+        )
+        elapsed = time.monotonic() - started
+        assert elapsed < 20, (
+            "a clock jump past seconds_left must stop the running command"
+        )
+        assert _outcomes(results) == [("timed_out", None)] * 3, (
+            "the running command and those left are timed_out"
+        )
+        assert [result.duration_ms for result in results[1:]] == [0, 0], (
+            "a command not started because time ran out has duration 0"
+        )
+        assert not never.exists(), "no command may start once time has run out"
+        assert _still_alive(json.loads(pid_file.read_text())) == [], (
+            "the command stopped by the total bound and its child must both be killed"
+        )
+    finally:
+        release.touch()
+
+
+def _start_identity(pid: int) -> int | str | None:
+    """The start time as the port defines it: /proc ticks, else `ps` text in C locale and UTC."""
+    stat = Path(f"/proc/{pid}/stat")
+    if Path("/proc/self/stat").exists():
+        return int(stat.read_text().rsplit(")", 1)[1].split()[19])
+    listed = subprocess.run(
+        ["ps", "-o", "lstart=", "-p", str(pid)],
+        env={"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    return listed.stdout.strip() or None
+
+
+def test_group_callback_and_source_repo_untouched(tmp_path, monkeypatch):
+    _private_home(tmp_path, monkeypatch)
+    repo, _ = _repo_with_work(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "factory/order-1")
+    head = _commit(repo, "order work")
+    _git(repo, "checkout", "-q", "main")
+
+    verifier = _runner(
+        tmp_path,
+        "it calls on_group(pgid, started_at) for the running command before waiting on it, "
+        "and nothing a command does in the checkout reaches the source repository",
+    )
+
+    # Each command ends only once on_group has been called for it.
+    gates = [tmp_path / "go-0", tmp_path / "go-1"]
+    groups = [tmp_path / "pgrp-0", tmp_path / "pgrp-1"]
+    gated = (
+        "import os, sys\nopen(sys.argv[2], 'w').write(str(os.getpgrp()))\n" + _WAIT_FOR
+    )
+    calls: list[tuple] = []
+
+    def on_group(pgid, started_at):
+        calls.append((pgid, started_at, _start_identity(pgid)))
+        if len(calls) <= len(gates):
+            gates[len(calls) - 1].touch()
+
+    try:
+        results = _run_commands(
+            verifier,
+            repo,
+            head,
+            [_py(gated, gate, group) for gate, group in zip(gates, groups)],
+            command_seconds=5,
+            on_group=on_group,
+        )
+    finally:
+        for gate in gates:
+            gate.touch()
+
+    assert len(calls) == 2, "on_group must be called once for each command started"
+    assert _outcomes(results) == [("ran", 0), ("ran", 0)], (
+        "on_group must be called before the wait: each command only ends after its call"
+    )
+    assert [pgid for pgid, _, _ in calls] == [int(g.read_text()) for g in groups], (
+        "on_group must get the process group of the command that is running"
+    )
+    assert os.getpgrp() not in [pgid for pgid, _, _ in calls], (
+        "a command must have its own process group"
+    )
+    for _, started_at, actual in calls:
+        assert actual is not None and started_at == actual, (
+            "started_at must be the start time of the group's leader"
+        )
+
+    def source_state() -> tuple:
+        return (
+            _git(repo, "for-each-ref", "--format=%(refname) %(objectname)"),
+            _git(repo, "symbolic-ref", "HEAD"),
+            (repo / ".git" / "config").read_bytes(),
+            _git(repo, "rev-list", "--count", "factory/order-1"),
+        )
+
+    before = source_state()
+    # The config file is appended to where git says it is: shared with the source, it would show.
+    meddle = """
+import subprocess
+
+def git(*argv):
+    return subprocess.run(["git", *argv], check=True, capture_output=True, text=True).stdout
+
+git("branch", "x")
+git("tag", "y")
+with open(git("rev-parse", "--git-path", "config").strip(), "a") as handle:
+    handle.write("[sf]\\n\\tprobe = changed\\n")
+git("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+    "commit", "-q", "--allow-empty", "-m", "from a command")
+git("update-ref", "refs/heads/factory/order-1", "HEAD")
+"""
+    for token in ("token-1", "token-2"):
+        results = _run_commands(verifier, repo, head, [_py(meddle)], token=token)
+        assert _outcomes(results) == [("ran", 0)], (
+            "setup: every git command inside the checkout must succeed"
+        )
+
+    refs, branch, config, count = source_state()
+    assert refs == before[0], "the source's branches and tags must be unchanged"
+    assert branch == before[1], "the source's checked-out branch must be unchanged"
+    assert config == before[2], "the source's configuration must be unchanged"
+    assert count == before[3], "two runs must add no commit to the order's branch"
