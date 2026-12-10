@@ -28,7 +28,7 @@ from software_factory.safe_paths import open_root
 DB_NAME = "factory.db"
 SIDE_FILES = ("-journal", "-wal", "-shm")
 APPLICATION_ID = 0x53464F52  # "SFOR": marks the file as the factory's store
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MIN_SQLITE = (3, 38, 0)
 DEFAULT_WAIT_SECONDS = 5
 
@@ -37,6 +37,10 @@ _MAGIC = b"SQLite format 3\x00"
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _STATES = ", ".join(f"'{state}'" for state in TRANSITIONS)
 _ID_GLOB = "ord_" + "[0-9a-f]" * 16
+# The closed sets of verification results (specs/006-verification-results/data-model.md).
+_VERDICTS = "'delivered', 'partial'"
+_CHECK_KINDS = "'branch', 'commits', 'verify', 'task', 'report', 'pr'"
+_CHECK_OUTCOMES = "'pass', 'fail', 'skipped', 'not_evaluated'"
 
 # Tokens a trigger or an insert guard puts in its error message, mapped to the reason codes.
 _TOKENS = {
@@ -178,9 +182,84 @@ def _v1_statements() -> list[str]:
     return statements
 
 
+def _v2_statements() -> list[str]:
+    """The statements schema version 2 adds: verification results and the verify claim."""
+    immutable = _abort("STORE_IMMUTABLE")
+    statements = [
+        f"""CREATE TABLE verifications (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            request_hash TEXT NOT NULL,
+            head_sha TEXT,
+            outcome TEXT NOT NULL CHECK (outcome IN ({_VERDICTS})),
+            started_at TEXT NOT NULL,
+            finished_at TEXT NOT NULL
+        )""",
+        f"""CREATE TABLE verification_checks (
+            order_id TEXT NOT NULL REFERENCES verifications (order_id),
+            seq INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ({_CHECK_KINDS})),
+            ref TEXT,
+            outcome TEXT NOT NULL CHECK (outcome IN ({_CHECK_OUTCOMES})),
+            reason TEXT,
+            exit_code INTEGER,
+            duration_ms INTEGER,
+            found INTEGER,
+            needed INTEGER,
+            PRIMARY KEY (order_id, seq),
+            CHECK ((reason IS NULL) = (outcome = 'pass'))
+        )""",
+        # The only mutable table. The start times are untyped: ticks or text, as the host gives.
+        """CREATE TABLE verify_claims (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            token TEXT NOT NULL,
+            holder_pid INTEGER NOT NULL,
+            holder_started_at,
+            claimed_at TEXT NOT NULL,
+            command_pgid INTEGER,
+            command_started_at
+        )""",
+        "CREATE INDEX verifications_outcome ON verifications (outcome)",
+        "CREATE INDEX verification_checks_kind_reason ON verification_checks (kind, reason)",
+    ]
+    triggers = [
+        # Results are write-once: no change, no removal, and no REPLACE over one.
+        ("verifications_no_update", "BEFORE UPDATE ON verifications", None),
+        ("verifications_no_delete", "BEFORE DELETE ON verifications", None),
+        (
+            "verifications_no_replace",
+            "BEFORE INSERT ON verifications",
+            "EXISTS (SELECT 1 FROM verifications WHERE order_id = NEW.order_id)",
+        ),
+        ("verification_checks_no_update", "BEFORE UPDATE ON verification_checks", None),
+        ("verification_checks_no_delete", "BEFORE DELETE ON verification_checks", None),
+        (
+            "verification_checks_no_replace",
+            "BEFORE INSERT ON verification_checks",
+            "EXISTS (SELECT 1 FROM verification_checks"
+            " WHERE order_id = NEW.order_id AND seq = NEW.seq)",
+        ),
+        (
+            "checks_only_while_running",
+            "BEFORE INSERT ON verification_checks",
+            "(SELECT status FROM orders WHERE order_id = NEW.order_id) IS NOT 'running'",
+        ),
+        # An order reaches a verdict only on the strength of a stored verification that says so.
+        (
+            "orders_verdict_needs_verification",
+            "BEFORE UPDATE ON orders",
+            f"NEW.status IN ({_VERDICTS}) AND NOT EXISTS (SELECT 1 FROM verifications"
+            " WHERE order_id = NEW.order_id AND outcome = NEW.status)",
+        ),
+    ]
+    for name, event, when in triggers:
+        clause = f"WHEN {when} " if when else ""
+        statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {immutable} END")
+    return statements
+
+
 # Version 1 is frozen: later schema changes go in a new list, never into this one.
 _SCHEMA_V1 = tuple(_v1_statements())
-_SCHEMA_V2: tuple[str, ...] = ()
+_SCHEMA_V2 = tuple(_v2_statements())
 
 
 def _dumps_handle(handle):

@@ -87,7 +87,9 @@ def _status(root, order_id):
 
 def _tamper_status(root, order_id, status):
     with raw_db.raw(root) as conn:
+        sql = raw_db.drop_trigger(conn, "orders_verdict_needs_verification")
         conn.execute("UPDATE orders SET status=?, version=version+1 WHERE order_id=?", (status, order_id))
+        conn.execute(sql)
 
 
 def _append_log(log, **record):
