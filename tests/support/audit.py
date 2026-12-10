@@ -26,6 +26,8 @@ CHECKS = (
     "count_by_status",
     "unapproved_dispatches",
     "repeated_dispatches",
+    "delivered_without_clean_verification",
+    "verification_hash_mismatches",
     "export_equal",
     "runner_log",
 )
@@ -143,6 +145,10 @@ def _store_checks(store):
         yield order_id, "unapproved_dispatches"
     for order_id in store.repeated_dispatches():
         yield order_id, "repeated_dispatches"
+    for order_id in store.delivered_without_clean_verification():
+        yield order_id, "delivered_without_clean_verification"
+    for order_id in store.verification_hash_mismatches():
+        yield order_id, "verification_hash_mismatches"
 
 
 def _export_equal(store):
