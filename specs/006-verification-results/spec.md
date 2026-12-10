@@ -22,7 +22,7 @@ outputs), constitution principle III.
 - Q: What is left of the exploration's "Runs / handles / poll state" domain? → A: Nothing to store. 002 holds the handle and launch time (`responses`) and the launch attempt (`attempts`); 005 chose a stateless poll and derives "run finished", "released" and "owes teardown" from events, so there is no cursor or poll row to keep. The domain is closed by this finding. The remaining gap is Verification, which was the "later feature" every earlier spec points to.
 - Q: Is this a storage feature or a verification feature? → A (proposed, accepted by Angel's go-ahead on 2026-12-10): both, in one slice. Result rows without something that evaluates the predicate would have no writer, and an evaluator without stored results would leave the "truthful status" measure unanswerable.
 - Q: What does a `pr: required` predicate do before any delivery feature exists? → A (proposed): the `pr` check is recorded `not_evaluated` and, for `required`, the order ends `partial` naming it. No order is ever `delivered` on a check the factory could not make. An `optional` PR is recorded `skipped` and does not count against delivery. Angel may reverse this at the plan stage; it changes one row of FR-004.
-- Q: Where do verify commands run, and what do they inherit? → A (proposed): in the order's kept checkout, with the runner's environment allowlist (004 FR-016), a time bound per command and no shell. The sealed `verify[].cmd` was approved with the request, so it is the only thing that runs.
+- Q: Where do verify commands run, and what do they inherit? → A (proposed): in the order's kept checkout, with an environment limited to `PATH`, `HOME` and `USER`, a time bound per command and no shell, in a throwaway checkout of the judged commit. The sealed `verify[].cmd` was approved with the request, so it is the only thing that runs.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -52,18 +52,20 @@ Check each order's status, its stored checks and its events.
 
 1. **Given** a `running` order with `run_finished` whose branch holds 2 commits past `base_sha`
    (minimum 1), a verify command exiting 0 (expected `"0"`), every listed task id checked in
-   `tasks.md` at the branch head, an existing report file and `pr: optional`, **When** it is
-   verified, **Then** it is `delivered`, one verification and 5 check rows are stored (`pr` as
-   `skipped`), and one `delivered` event exists.
+   `tasks.md` at the branch head, an existing report file and `pr: optional` (predicate: 1 verify
+   entry, task ids `T1` and `T2`), **When** it is verified, **Then** it is `delivered`, one
+   verification and 7 check rows are stored (`branch`, `commits`, `verify` 0, `task` T1, `task` T2,
+   `report`, and `pr` as `skipped` with reason `pr_optional`), and one `delivered` event exists.
 2. **Given** the same order whose verify command exits 1, **When** verified, **Then** it is
    `partial`, the verify check is `fail` with exit code 1, every other check is still evaluated and
-   stored, and the order's result names the failed check.
+   stored, and both the verify return value and the FR-012 read list the `verify` check as `fail`
+   `wrong_exit_code` with exit code 1.
 3. **Given** a branch with 0 commits past base and minimum 1, **When** verified, **Then** the
    commits check is `fail` (found 0, needed 1), no verify command is run, and the order is
    `partial`.
-4. **Given** a failing-test-only commit and then a failing-test-plus-fix commit (spike S3), **When**
-   each is verified against the same predicate, **Then** the first is `partial` and the second
-   `delivered`.
+4. **Given** two orders with identical predicates except `branch`, one whose branch holds a
+   failing-test-only commit and one a failing-test-plus-fix commit (spike S3), **When** each is
+   verified, **Then** the first is `partial` and the second `delivered`.
 
 ---
 
@@ -113,7 +115,11 @@ or the runner's `collect` failing.
    verification, one set of checks and one status event exist, and both callers get that result.
 3. **Given** outputs that cannot be collected or a checkout that is absent, **When** verify is
    called, **Then** it fails with `OUTPUTS_UNAVAILABLE`, nothing is stored, the order stays
-   `running`, and a later call retries.
+   `running`, and a later call retries. A teardown of this order before it is verified is refused
+   (FR-014), so an unverified finished order cannot lose its checkout and stay `running` forever.
+5. **Given** a verification already running for the order, **When** a second caller verifies it,
+   **Then** the second fails with `VERIFY_IN_PROGRESS`, runs no command, and the first completes
+   normally. A claim whose holder is gone is taken over (FR-009).
 4. **Given** a sealed request whose stored body no longer matches `request_hash`, **When** verify is
    called, **Then** it fails with `HASH_MISMATCH`, nothing is stored and no command runs.
 
@@ -145,8 +151,8 @@ parts. It is on demand because it spends money.
 - A command that cannot start (missing executable): the check is `fail` with `not_started`; this is
   not `OUTPUTS_UNAVAILABLE`.
 - A predicate with an empty `verify` list or an empty `tasks` list: those checks do not exist, so
-  nothing is stored for them and they cannot fail; the order is judged on the rest. A predicate whose
-  every part is empty or skipped is delivered on `branch` alone, which 001 already requires.
+  nothing is stored for them and they cannot fail; the order is judged on the rest. `branch`, `commits`, `report` and `pr` always
+  exist, so an order is never delivered on nothing.
 - `expect` is compared to the command's exit code as the string form of the integer (`"0"` in 001's
   fixtures). An `expect` that is not an integer string was already refused at seal as `INVALID_FIELD`
   where 001 checked it; if one reaches verification, that check is `fail` with `invalid_expectation`.
@@ -162,6 +168,13 @@ parts. It is on demand because it spends money.
   check is `fail` (`base_not_ancestor`), never a negative or inflated count.
 - Verification runs in a kept checkout and does not remove it; teardown stays a separate call
   (FR-014).
+- `min_commits_past_base` is 0: allowed; the `commits` check passes with any count, and the
+  `verify` commands then run. The sealed value is the author's choice (spike S3 uses 1).
+- `tasks.md` (or a task file named by an id) that is a symlink or a directory at the head commit is
+  `fail` `unsafe_path`, never followed.
+- A hang, flaky command or a machine asleep past the total bound makes a good order `partial`
+  permanently, since re-verification is out of scope. The recovery in this iteration is to deliver
+  by hand from the kept branch, or to place a new order.
 - Single operator, single machine, macOS or Linux, local repository, as in 004 and 005.
 
 ## Requirements *(mandatory)*
@@ -171,36 +184,55 @@ parts. It is on demand because it spends money.
 - **FR-001**: The core MUST provide a verify operation (actor `core` or `operator`; `model` gets
   `INVALID_ACTOR`) for one order. Refusals, in this order: `INVALID_ACTOR`, `ORDER_NOT_FOUND`,
   then `INVALID_TRANSITION` for an order that is not `running` with `run_finished` recorded and no
-  verification stored, then `HASH_MISMATCH` when the stored request no longer matches its hash. An
+  verification stored, then `HASH_MISMATCH` when the stored request no longer matches its hash (`collect` is not called
+  and no commit is made), then `OUTPUTS_UNAVAILABLE` when the outputs cannot be had, then
+  `VERIFY_IN_PROGRESS` (FR-009). An
   order that already has a verification returns it unchanged (Story 3, scenario 1) and is checked
   for actor and existence only.
 - **FR-002**: Verify MUST evaluate the predicate sealed in the request (never a value from the
   runner or the caller) against the outputs from `collect` (005 FR-011), at the commit the branch
-  points to when verification starts, and MUST record that commit as `head_sha`. It MUST NOT merge,
+  points to immediately after `collect` returns, and MUST record that commit as `head_sha`. It MUST NOT merge,
   push, tag, or change the branch.
 - **FR-003**: Every check MUST end as exactly one of `pass`, `fail`, `skipped` or `not_evaluated`,
-  with a fixed reason code for each non-pass (no free text, no runner or command output). A
+  with a fixed reason code for each outcome except `pass`, whose reason is null (no free text, no runner or command output). A
   failing check MUST NOT stop later checks, except where FR-004 says a check is skipped for a
   stated cause. An error inside one check is that check's `fail`, never an exception out of verify.
 - **FR-004**: The checks, one row each, in this order:
 
   | Check (`kind`) | One row per | `pass` when | Otherwise |
   |---|---|---|---|
-  | `branch` | predicate | the collected branch equals the predicate's `branch` and it resolves to a commit | `fail` `branch_mismatch` or `branch_missing`; every later check except `pr` is `not_evaluated` |
+  | `branch` | predicate | the collected branch equals the predicate's `branch` and it resolves to a commit | `fail` `branch_mismatch` or `branch_missing`; every later check except `pr` is `not_evaluated` `branch_failed` |
   | `commits` | predicate | the count of commits reachable from the head and not from `base_sha` is at least `min_commits_past_base` | `fail` `too_few_commits` (found and needed counts stored) or `base_not_ancestor` |
-  | `verify` | `verify[]` entry, in list order | the command's exit code equals `expect` | `fail` `wrong_exit_code` (the code stored), `timed_out`, `not_started`, `invalid_expectation`; `not_evaluated` when `commits` failed |
+  | `verify` | `verify[]` entry, in list order | the command's exit code equals `expect` | `fail` `wrong_exit_code` (the code stored), `timed_out`, `not_started`, `invalid_expectation`; `not_evaluated` `commits_failed` when `commits` failed |
   | `task` | id in `tasks` | the id appears checked (`[x]` or `[X]`) in `tasks.md` at the head commit | `fail` `task_absent`, `task_unchecked`, `task_file_absent` |
   | `report` | predicate | `report_path` names a regular, non-empty file at the head commit | `fail` `report_missing`, `report_empty`, `unsafe_path` |
-  | `pr` | predicate | never `pass` in this feature | `optional`: `skipped`; `required`: `not_evaluated` (`no_git_host`) |
+  | `pr` | predicate | never `pass` in this feature | `optional`: `skipped` `pr_optional`; `required`: `not_evaluated` `no_git_host` |
+
+  Any predicate part that is missing or malformed (a missing `branch`; `min_commits_past_base`
+  missing, negative or not an integer; `pr` outside `required` and `optional`; an empty or
+  missing `report_path`; an empty `cmd` or an `expect` that is not an integer string; an empty or
+  duplicate task id; a non-list `verify` or `tasks`) makes its own check `fail` `invalid_predicate`
+  and never an exception; the order ends `partial`. Each such case is a test.
+
+  Task ids are `T012` (the file `tasks.md` at the checkout root) or `<relative path>:T012` (that file
+  at the head commit; an absolute path or one with `..` is `unsafe_path`). A task is checked when a
+  line of that file matches `^\s*- \[[xX]\] ` followed by the id as a whole token (the id not
+  adjoined by a letter, digit, `-` or `_`); an id on several lines is checked only if every line
+  is checked.
 
   The order is `delivered` when no check is `fail` or `not_evaluated`, else `partial`. `skipped`
   does not count against delivery; `not_evaluated` does.
 - **FR-005**: The `verify` checks MUST run only after the `branch` and `commits` checks pass: a run
-  with no work is not given the chance to pass a command that proves nothing (spike S3). Each
-  command MUST run with the working directory at the checkout root, the sealed `cmd` as the only
-  command, no shell, and the runner's environment allowlist (004 FR-016), and MUST run on the
-  checkout at `head_sha`, with nothing in the checkout changed afterwards that could alter the
-  result. [see the Assumptions: tests may write to the checkout; the result is for `head_sha`.]
+  with no work is not given the chance to pass a command that proves nothing (spike S3). Commands
+  MUST run in a throwaway, factory-owned detached checkout of exactly `head_sha`, created for this
+  verification and removed afterwards, never in the order's kept checkout and never beside another
+  verification of the same order. Each command runs with the working directory at that checkout's
+  root, the sealed `cmd` as the only command, no shell, and an environment limited to `PATH`,
+  `HOME` and `USER` (verification's own allowlist, not a runner's). A retry therefore adds no commit
+  to the order's branch (a test asserts it).
+- **FR-005a** (boundary): The core orchestrates and decides; git reads and command execution sit
+  behind a port at the external boundary (constitution IV), faked in the default suite for the
+  decision logic and exercised on real temporary repositories in the adapter tests.
 - **FR-006**: Each verify command MUST be bounded to 600 seconds, and verification as a whole to
   3600 seconds. On a timeout the command, with every process it started, is stopped, its check is
   `fail` `timed_out`, and the remaining commands still run until the whole bound; commands left
@@ -209,27 +241,32 @@ parts. It is on demand because it spends money.
   returned, logged or raised. Only an exit code, a duration in milliseconds, and the fixed reason
   codes are kept (constitution V). The result handed to a caller is built from fixed fields and ids.
 - **FR-008**: The verification and all its check rows, the order's status change and one event
-  (`delivered` or `partial`, actor `core` or `operator` as called, `reason` null, carrying the
-  verification id) MUST be written in one atomic commit with the order's version check. An order that
-  moved since verify read it (cancelled, closed) writes nothing; that call returns the order's
+  (`delivered` or `partial`, actor `core` or `operator` as called, `reason` null, identified by the
+  order id, since there is one verification per order) MUST be written in one atomic commit with the order's version check. An order that
+  moved since verify read it (cancelled) writes nothing; that call returns the order's
   current status and no result, and no second verification can later be stored for an order that is
   no longer `running`.
 - **FR-009**: Verify MUST hold no store lock or transaction across a command or a runner call, and
-  MUST give way to whatever committed first, as 005 does. Concurrent callers MUST end with one
+  MUST give way to whatever committed first, as 005 does. At most one verification per order is in
+  flight: a caller records a claim (holder and time) before running any command; a second caller
+  while a claim is live fails with `VERIFY_IN_PROGRESS` and runs nothing. A claim is dead, and may
+  be taken over, once its holder process is gone or 4000 seconds have passed. Callers end with one
   verification (a unique key on the order id), one set of checks and one status event.
 - **FR-010**: The store MUST gain two tables and schema version 2 (002's version header):
   `verifications` (`order_id` unique, `request_hash`, `head_sha`, `outcome` in `delivered`,
   `partial`, `started_at`, `finished_at`) and `verification_checks` (`order_id`, `seq`, `kind`,
   `ref` (the verify index, task id or null), `outcome`, `reason`, `exit_code` or null,
-  `duration_ms` or null, `found` and `needed` integers or null). A verification and its checks MUST
+  `duration_ms` or null, `found` and `needed` integers or null). The claim of FR-009 is a row removed with the verification commit (or on take-over), and is the
+  only mutable row. A verification and its checks MUST
   never be updated or deleted (`STORE_IMMUTABLE`), and a check MUST NOT exist without its
   verification.
 - **FR-011**: Opening a version 1 store MUST migrate it to version 2 in one transaction, changing no
   existing row, and MUST refuse with `STORE_SCHEMA_UNSUPPORTED` a store above version 2. A
   migration that cannot complete MUST leave the store at version 1 and unchanged.
-- **FR-012**: A read operation (any actor) MUST return an order's verification: outcome, `head_sha`,
-  and its checks in order, with the fixed fields of FR-004 only; none for an order with no
-  verification (`INVALID_TRANSITION` is not used for a read; the result is empty). Order status and
+- **FR-012**: A read operation (any actor; `INVALID_ACTOR` for others, `ORDER_NOT_FOUND` for an
+  unknown id) MUST return an order's verification: outcome, `head_sha`,
+  and its checks in order, with the fixed fields of FR-004 only; an order with no
+  verification returns an empty result, not a refusal. Order status and
   list results stay as they are.
 - **FR-013**: The store's question set (002 FR-012) MUST gain, each answered from the tables with no
   file read: orders per verification outcome; failed or not-evaluated checks counted by `kind` and
@@ -237,22 +274,28 @@ parts. It is on demand because it spends money.
   `not_evaluated` check (expected to be empty); verifications whose stored `request_hash` differs
   from the order's request hash (expected to be empty).
 - **FR-014**: The teardown operation (005 FR-014) MUST also accept a `delivered` or `partial` order
-  that still has its handle and no `released` event, so a verified order's checkout can be removed;
-  verify itself never releases (amends 005 FR-014).
+  that still has its handle and no `released` event, so a verified order's checkout can be removed,
+  and MUST refuse with `INVALID_TRANSITION` a `running` order with no verification stored, which
+  005 FR-014 allowed once the run was recorded finished (amends 005 FR-014). Verify itself never
+  releases.
 - **FR-015**: `delivered` and `partial` are reachable only through verify. No other operation, and no
-  runner value, may produce either status (constitution III). The lifecycle table (001 FR-011) is
-  unchanged; its `running -> delivered` and `running -> partial` rows gain their first caller.
-- **FR-016**: Reason codes added: `VERIFY_TIMED_OUT` is not added; verification refusals reuse
-  `INVALID_ACTOR`, `ORDER_NOT_FOUND`, `INVALID_TRANSITION`, `HASH_MISMATCH` and
-  `OUTPUTS_UNAVAILABLE`. Check reasons (FR-004) are values of the `reason` column, not refusal codes.
+  runner value, may produce either status (constitution III). The lifecycle transitions (001 FR-011) are
+  unchanged; the two rows gain their first caller, and `docs/lifecycle.md` and the table's
+  "exercised" annotation are updated from the one source.
+- **FR-016**: One refusal code is added, `VERIFY_IN_PROGRESS`. Verification otherwise refuses with `INVALID_ACTOR`,
+  `ORDER_NOT_FOUND`, `INVALID_TRANSITION`, `HASH_MISMATCH` and `OUTPUTS_UNAVAILABLE`. The check
+  reasons of FR-004 are values of the `reason` column, never refusal codes.
 - **FR-017**: The default test suite (`uv run pytest -q`) MUST cover FR-001 to FR-016 with the
-  stand-in runner, temporary git repositories and an injected clock, starting no real session. Each
+  stand-in runner, a faked verification port, real temporary git repositories for the adapter, an
+  injected clock and injectable command limits (production values stay 600 and 3600 seconds),
+  starting no real session. Each
   Story 1 scenario, the S3 replay, a crash between checks and commit, the concurrency case and the
   version 1 migration are tests.
 - **FR-018**: An acceptance task following 004's FR-013 and FR-014 (explicit opt-in, interactive
   confirmation naming the model and saying the run is paid, excluded from default collection, fails
   when the CLI is missing or logged out, its own cleanup) MUST run Story 4 and append the result to
-  `specs/006-verification-results/acceptance-runs.md`.
+  `specs/006-verification-results/acceptance-runs.md`. As in 004 and 005, it dispatches without a
+  prompt per order, and the plan justifies that against constitution II.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -268,7 +311,7 @@ parts. It is on demand because it spends money.
 ### Measurable Outcomes
 
 - **SC-001**: In the default suite, 0 orders reach `delivered` with any check `fail` or
-  `not_evaluated`, across the Story 1 scenarios, the S3 replay and a randomized sweep of at least
+  `not_evaluated`, across the Story 1 scenarios, the S3 replay and a seeded randomized sweep of at least
   200 generated predicate and repository combinations.
 - **SC-002**: For every verified order in the suite, the stored checks equal the predicate's parts:
   the count of rows equals 1 (branch) + 1 (commits) + the verify entries + the task ids + 1 (report)
@@ -277,30 +320,37 @@ parts. It is on demand because it spends money.
   stores hold either no verification and a `running` order, or a verification, all its checks and a
   `delivered` or `partial` order.
 - **SC-004**: Two concurrent verify calls, repeated 50 times, never produce more than 1 verification
-  or more than 1 status event for the order.
-- **SC-005**: A verify command that never exits is stopped, and verify returns, within 600 seconds
-  plus 30 seconds of the limit; no command output text appears in any stored row, result, event or
+  or more than 1 status event for the order, and the loser gets the stored result or
+  `VERIFY_IN_PROGRESS`, never a second set of commands.
+- **SC-005**: A verify command that never exits is stopped, and verify returns, within its limit
+  plus 30 seconds (the suite injects a 2-second limit); no command output text appears in any stored row, result, event or
   log across the suite (asserted by writing a unique marker string in command output).
 - **SC-006**: A version 1 store with 1,000 orders migrates in under 5 seconds with every existing
   row byte-equal after migration.
-- **SC-007**: Each new store question returns its answer from the tables alone, and the
+- **SC-007**: One acceptance run ends with 1 `delivered` and 1 `partial` order whose stored checks
+  match `git` on the checkout, and appends 1 line to the runs file.
+- **SC-008**: The suite has 0 skipped or xfail tests, and its run time grows by under 60 seconds on
+  the reference machine.
+- **SC-009**: Each new store question returns its answer from the tables alone, and the
   "delivered without passing verification" question is empty after every suite scenario.
 
 ## Assumptions
 
 - Spec 005's `run_finished` event is the only trigger: verify never polls and never decides that a
   run ended. A run that failed or timed out is already `failed` and is not verified.
+- Verification executes code the runner wrote (test files, build scripts) as Angel's user, which a
+  `claude@local` session in `acceptEdits` could not itself run. This is an accepted risk for local
+  orders (constitution V); the mitigations are the throwaway checkout, the three-variable
+  environment and the time bounds, and sandboxed verification waits for the placements feature. The
+  plan justifies it against principle V.
 - Verify commands are the sealed, seal-time-scanned `verify[].cmd` strings approved with the order
   (constitution I and II); running them is part of the approved order, not a new dispatch. A command
   is split into arguments as a list with no shell, so shell syntax in `cmd` is not interpreted; a
   predicate that needs a shell sets `cmd` to an explicit shell invocation, which the author owns.
-- Commands may write files in the checkout (a test run does). The stored result is for `head_sha`;
-  uncommitted changes a command makes are not committed and are removed with the checkout.
+- Commands may write files; they do so in the throwaway checkout, which is removed. The stored
+  result is for `head_sha`.
 - A PR cannot be checked until a git host port exists (a later delivery feature), so a `required` PR
   makes the order `partial` for now, as clarified above. This is conservative, not final.
-- `tasks.md` at the head commit lives at the root of the checkout unless the sealed task ids name a
-  path; task id syntax is whatever the sealed ids and the file hold, matched as whole tokens on a
-  checkbox line.
 - Per-command and total limits (600 s and 3600 s) are fixed in this feature; sealing them per order
   is a later change if a real order needs it.
 - Command output is not kept. To see why a check failed, Angel reruns the command in the kept
