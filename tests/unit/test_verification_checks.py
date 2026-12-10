@@ -1002,3 +1002,150 @@ def test_precedence_table(tmp_path):
         "FR-003/FR-004: rows that differ from the precedence table of data-model.md:\n"
         + "\n".join(wrong)
     )
+
+
+class _GitReadFailed(Exception):
+    """Stands for whatever the adapter raises when a git read goes wrong."""
+
+
+_OVERSIZE = ValueError("file is larger than 1 MiB")
+_ERROR = ("fail", "check_error")
+_PASS = ("pass", None)
+
+
+@pytest.mark.parametrize(
+    "method, key, failure, expected",
+    [
+        pytest.param(
+            "head",
+            ("repo", BRANCH),
+            _GitReadFailed(),
+            [_ERROR]
+            + [("not_evaluated", "branch_failed")] * 5
+            + [("skipped", "pr_optional")],
+            id="branch-head",
+        ),
+        *(
+            pytest.param(
+                method,
+                ("repo", BASE, HEAD),
+                _GitReadFailed(),
+                [_PASS, _ERROR, ("not_evaluated", "commits_failed")]
+                + [_PASS] * 3
+                + [("skipped", "pr_optional")],
+                id=f"commits-{method}",
+            )
+            for method in ("is_ancestor", "count_commits")
+        ),
+        *(
+            pytest.param(
+                method,
+                ("repo", HEAD, "a.md"),
+                failure,
+                [_PASS] * 3 + [_ERROR, _PASS, _PASS, ("skipped", "pr_optional")],
+                id=case_id,
+            )
+            for method, failure, case_id in (
+                ("file_kind", _GitReadFailed(), "task-file_kind"),
+                ("read_file", _GitReadFailed(), "task-read_file"),
+                ("read_file", _OVERSIZE, "task-file-over-1-mib"),
+            )
+        ),
+        *(
+            pytest.param(
+                method,
+                ("repo", HEAD, "report.md"),
+                _GitReadFailed(),
+                [_PASS] * 5 + [_ERROR, ("skipped", "pr_optional")],
+                id=f"report-{method}",
+            )
+            for method in ("file_kind", "file_size")
+        ),
+    ],
+)
+def test_read_errors_are_check_error(tmp_path, method, key, failure, expected):
+    fake = _passing_repository(tmp_path)
+    fake.answer("run_commands", ("ord_1",), [CommandResult("ran", 0, 5)])
+    _put_file(fake, "a.md", _CHECKED)
+    _put_file(fake, "tasks.md", _CHECKED)
+    _put_file(fake, "report.md", "done\n")
+    fake.answer(method, key, failure)
+    predicate = _file_predicate(
+        verify=[{"cmd": "pytest -q", "expect": "0"}], tasks=["a.md:T12", "T12"]
+    )
+
+    result = _evaluate(predicate, BRANCH, fake)
+
+    observed = [(row["outcome"], row["reason"]) for row in result["checks"]]
+    assert observed == expected, (
+        f"FR-003/FR-004: {method}{key} raising must be that row's check_error, with later "
+        "rows still judged"
+    )
+    assert result["outcome"] == "partial", "FR-004: a check_error blocks delivery"
+
+
+def _documented_reasons():
+    """The closed `reason` set as data-model.md lists it."""
+    section = DATA_MODEL.read_text(encoding="utf-8").split("\n## Closed sets", 1)[1]
+    [row] = [line for line in section.splitlines() if line.startswith("| `reason` |")]
+    return set(re.findall(r"`(\w+)`", row.split("|")[2]))
+
+
+def _case(reason, *answers, collected=BRANCH, **parts):
+    """A case: the satisfied order with these port answers and predicate parts replaced."""
+    return reason, collected, answers, parts
+
+
+def _command(state, exit_code):
+    return "run_commands", ("ord_1",), [CommandResult(state, exit_code, 5)]
+
+
+_TASKS_MD = ("repo", HEAD, "tasks.md")
+_REPORT_MD = ("repo", HEAD, "report.md")
+
+_REASON_CASES = [
+    _case("branch_mismatch", ("head", ("repo", "other"), HEAD), collected="other"),
+    _case("branch_missing", ("head", ("repo", BRANCH), None)),
+    _case("branch_failed", ("head", ("repo", BRANCH), None)),
+    _case("too_few_commits", ("count_commits", ("repo", BASE, HEAD), 0)),
+    _case("commits_failed", ("count_commits", ("repo", BASE, HEAD), 0)),
+    _case("base_not_ancestor", ("is_ancestor", ("repo", BASE, HEAD), False)),
+    _case("wrong_exit_code", _command("ran", 1)),
+    _case("timed_out", _command("timed_out", None)),
+    _case("not_started", _command("not_started", None)),
+    _case("invalid_predicate", report_path=""),
+    _case("task_absent", ("read_file", _TASKS_MD, "- [x] T3 work\n")),
+    _case("task_unchecked", ("read_file", _TASKS_MD, _UNCHECKED)),
+    _case("task_file_absent", ("file_kind", _TASKS_MD, "absent")),
+    _case("report_missing", ("file_kind", _REPORT_MD, "absent")),
+    _case("report_empty", ("file_size", _REPORT_MD, 0)),
+    _case("unsafe_path", report_path="../report.md"),
+    _case("check_error", ("file_size", _REPORT_MD, _GitReadFailed())),
+    _case("no_git_host", pr="required"),
+    _case("pr_optional"),
+]
+
+
+def test_every_reason_code_is_reachable(tmp_path):
+    stored = set()
+    for number, (reason, collected, answers, parts) in enumerate(_REASON_CASES):
+        directory = tmp_path / str(number)
+        directory.mkdir()
+        fake = _passing_repository(directory)
+        fake.answer(*_command("ran", 0))
+        _put_file(fake, "tasks.md", _CHECKED)
+        _put_file(fake, "report.md", "done\n")
+        for answer in answers:
+            fake.answer(*answer)
+        verify = [{"cmd": "pytest -q", "expect": "0"}]
+        predicate = _file_predicate(**{"verify": verify, "tasks": ["T12"], **parts})
+
+        rows = _evaluate(predicate, collected, fake)["checks"]
+
+        reasons = {row["reason"] for row in rows} - {None}
+        assert reason in reasons, f"SC-002: the {reason} case stored only {reasons}"
+        stored |= reasons
+
+    assert stored == _documented_reasons(), (
+        "FR-004/SC-002: the stored reasons must be exactly the closed set of data-model.md"
+    )
