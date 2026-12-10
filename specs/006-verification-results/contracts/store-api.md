@@ -16,6 +16,10 @@ transaction through the existing `_write`, with fault points named `<operation>:
 | `delivered_without_clean_verification()` | sorted order ids | |
 | `verification_hash_mismatches()` | sorted order ids | |
 
+`verification` is a dict with `token` (the claim token), `request_hash`, `head_sha`, `outcome`,
+`started_at`, `finished_at` and `checks`, a list of dicts with `seq`, `kind`, `ref`, `outcome`,
+`reason`, `exit_code`, `duration_ms`, `found`, `needed`.
+
 `holder` is `{"token": str, "pid": int, "started_at": int | str | None}`; `now` is an aware UTC datetime
 from the core's injectable clock; `dead` is a plain boolean and `dead_token` the token of the claim row
 the core read (the `holder` token is the new claimant's), never a callable, so nothing blocks or spawns
