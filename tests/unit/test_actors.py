@@ -19,6 +19,9 @@ ALLOWED = {
     "get_order": {"model", "operator", "core"},
     "get_events": {"model", "operator", "core"},
     "list_orders": {"model", "operator", "core"},
+    # 006 contracts/core-operations.md (006 FR-001, FR-012).
+    "verify_order": {"core", "operator"},
+    "get_verification": {"core", "operator", "model"},
 }
 ACTORS = {"model", "operator", "core"}
 
