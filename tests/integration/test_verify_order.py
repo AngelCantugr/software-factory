@@ -5,6 +5,8 @@ operations; ``closed`` has no operation yet, so its event is committed through t
 """
 
 import copy
+import os
+import subprocess
 import threading
 import time
 import traceback
@@ -16,7 +18,8 @@ from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.runner import Outputs, Poll
 from software_factory.sqlite_store import SqliteStore
-from software_factory.verifier import CommandResult
+from software_factory.verifier import CommandResult, VerifyLimits
+from software_factory.verifiers.local_git import LocalGitVerifier
 from tests.fakes.runner import FakeRunner
 from tests.fakes.verifier import FakeVerifier
 from tests.support import raw_db
@@ -659,3 +662,184 @@ def test_get_verification_fixed_fields(tmp_path, fixed_clock, fixed_ids) -> None
     refused("core", UNKNOWN_ID, ReasonCode.ORDER_NOT_FOUND)
     for actor in ("admin", None):
         refused(actor, world.order_id, ReasonCode.INVALID_ACTOR)
+
+
+# The time limits (006 FR-006, SC-005). Every number of seconds is written out here.
+
+
+class _BudgetVerifier(FakeVerifier):
+    """A ``FakeVerifier`` that keeps the budget it is given and obeys it, as the port requires.
+
+    With ``hang`` its command never exits, so only ``seconds_left`` and ``command_seconds`` end it.
+    """
+
+    def __init__(self, log_path, hang=False) -> None:
+        super().__init__(log_path)
+        self.budgets: list[tuple[VerifyLimits, float]] = []
+        self.hang = hang
+        self.release = threading.Event()
+        self.on_count_commits = None
+
+    def count_commits(self, repo, base, head):
+        if self.on_count_commits is not None:
+            self.on_count_commits()
+        return super().count_commits(repo, base, head)
+
+    def run_commands(self, repo, head, order_id, token, argvs, limits, seconds_left, on_group):
+        self.budgets.append((limits, seconds_left))
+        answered = super().run_commands(
+            repo, head, order_id, token, argvs, limits, seconds_left, on_group
+        )
+        if self.hang:
+            self.release.wait(max(0, min(limits.command_seconds, seconds_left)))
+        elif seconds_left > 0:
+            return answered
+        return [CommandResult("timed_out", None, 0) for _ in argvs]
+
+
+def _limited(world, limits, hang=False):
+    """A core over ``world``'s order with injected ``limits``, and its budget-keeping verifier."""
+    verifier = _BudgetVerifier(world.store_root.parent / "budget-calls.jsonl", hang)
+    verifier._answers = dict(world.verifier._answers)
+    core = OrderCore(
+        world.store_root,
+        {"stub": world.runner},
+        clock=world.clock,
+        ids=world.ids,
+        verifier=verifier,
+        verify_limits=limits,
+    )
+    return core, verifier
+
+
+def _verify_row(result):
+    row = result["verification"]["checks"][2]
+    return row["kind"], row["outcome"], row["reason"]
+
+
+def _git_repo(root):
+    """A repository whose ``BRANCH`` is one commit past the returned base commit."""
+    repo = root / "repo"
+    repo.mkdir()
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(root),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@e",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@e",
+    }
+
+    def git(*argv):
+        done = subprocess.run(
+            ["git", *argv], cwd=repo, env=env, check=True, capture_output=True, text=True
+        )
+        return done.stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", BRANCH)
+    (repo / "report.md").write_text("done\n")
+    git("add", "report.md")
+    git("commit", "-q", "-m", "work")
+    return repo, base
+
+
+def test_limits_are_injected_and_bound_the_whole_verify(tmp_path, fixed_clock, fixed_ids) -> None:
+    def world(name):
+        return _World(tmp_path / name, fixed_clock, fixed_ids)
+
+    # Time spent before the commands (the sweep, `collect`, a repository read) comes out of the total.
+    slow = world("slow-collect")
+    limits = VerifyLimits(command_seconds=500, total_seconds=3600)
+    core, verifier = _limited(slow, limits)
+    slow.runner.on_collect = lambda: fixed_clock.advance(seconds=1000)
+    verifier.on_count_commits = lambda: fixed_clock.advance(seconds=200)
+    sweep = verifier.clean
+
+    def slow_sweep(order_id):
+        fixed_clock.advance(seconds=100)
+        sweep(order_id)
+
+    verifier.clean = slow_sweep
+    result = _verify(slow, core=core)
+    assert result["status"] == "delivered", "work inside the limits is still delivered (FR-006)"
+    assert [given for given, _ in verifier.budgets] == [limits], (
+        "the verifier gets the injected limits (FR-006)"
+    )
+    assert verifier.budgets[0][1] == 2300, (
+        "the verifier must get the seconds left of the whole bound, 3600 - (100 + 1000 + 200) = 2300, "
+        f"counted from the claim on the injected clock, got {verifier.budgets[0][1]} (FR-006)"
+    )
+
+    # The whole bound is already spent in `collect`: no time is left, and the verdict still commits.
+    spent = world("spent-in-collect")
+    core, verifier = _limited(spent, VerifyLimits(total_seconds=3600))
+    spent.runner.on_collect = lambda: fixed_clock.advance(seconds=3601)
+    result = _verify(spent, core=core)
+    assert all(left <= 0 for _, left in verifier.budgets), (
+        f"no time is left after a 3601 second collect, got {verifier.budgets} (FR-006)"
+    )
+    assert _verify_row(result) == ("verify", "fail", "timed_out"), (
+        f"a command left over at the bound is fail timed_out, got {_verify_row(result)} (FR-006)"
+    )
+    assert spent.status() == "partial", "the commit follows the reached bound (FR-006)"
+
+    # A command that never exits, with the suite's 2 second limit.
+    hung = world("hung-command")
+    core, verifier = _limited(hung, VerifyLimits(total_seconds=2), hang=True)
+    returned = {}
+    thread = threading.Thread(
+        target=lambda: returned.update(result=core.verify_order("core", hung.order_id)), daemon=True
+    )
+    thread.start()
+    try:
+        thread.join(2 + 30)
+        assert not thread.is_alive(), "verify_order must return within its limit + 30 s (SC-005)"
+    finally:
+        verifier.release.set()
+        thread.join(10)
+    assert "result" in returned, "verify_order must return a result for a hung command (SC-005)"
+    assert _verify_row(returned["result"]) == ("verify", "fail", "timed_out"), (
+        "a hung command is fail timed_out (FR-006)"
+    )
+
+    # The same through the real adapter: 10 of 12 seconds go in `collect`, so the command gets 2.
+    root = tmp_path / "real"
+    root.mkdir()
+    repo, base = _git_repo(root)
+    runner = _HookedRunner(root / "runner-calls.jsonl")
+    core = OrderCore(
+        root / "store",
+        {"stub": runner},
+        clock=fixed_clock,
+        ids=fixed_ids,
+        verifier=LocalGitVerifier(root / "verify-root"),
+        verify_limits=VerifyLimits(total_seconds=12),
+    )
+    runner.launch_returns(HANDLE)
+    predicate = {**PREDICATE, "verify": [{"cmd": "sleep 60", "expect": "0"}], "tasks": []}
+    order_id = core.create_order(
+        "operator",
+        {**FIELDS, "repo": str(repo), "base_sha": base, "deliverable_predicate": predicate},
+    )
+    _dispatch(core, order_id)
+    runner.poll_returns(Poll("finished", None))
+    runner.collect_returns(Outputs(BRANCH, str(root / "checkout")))
+    core.observe_order("core", order_id)
+    runner.on_collect = lambda: fixed_clock.advance(seconds=10)
+
+    began = time.monotonic()
+    result = core.verify_order("core", order_id)
+    elapsed = time.monotonic() - began
+
+    assert elapsed < 12 + 30, f"verify_order took {elapsed:.1f} s, over its limit + 30 s (SC-005)"
+    row = result["verification"]["checks"][2]
+    assert _verify_row(result) == ("verify", "fail", "timed_out"), (
+        f"the hung command is fail timed_out, got {_verify_row(result)} (FR-006)"
+    )
+    assert row["duration_ms"] < 8000, (
+        f"the command had 2 s left, not the whole 12 s: it ran {row['duration_ms']} ms (FR-006)"
+    )
