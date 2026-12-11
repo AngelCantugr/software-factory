@@ -213,8 +213,8 @@
 
 ### Reads
 
-- [ ] T100 [RED] Write failing test: `get_verification` returns exactly the fixed fields (outcome, `head_sha`, times, and per check `seq`, `kind`, `ref`, `outcome`, `reason`, `exit_code`, `duration_ms`, `found`, `needed`) with no hash-derived field, `{verification: None}` for an unverified order, `ORDER_NOT_FOUND` for an unknown id and `INVALID_ACTOR` for another actor; `verify_order` returns the same shape — `tests/integration/test_verify_order.py::test_get_verification_fixed_fields` (FR-012)
-- [ ] T101 [GREEN] Implement `get_verification` and the result builder — `src/software_factory/verification.py` (FR-012) (pairs: T100)
+- [x] T100 [RED] Write failing test: `get_verification` returns exactly the fixed fields (outcome, `head_sha`, times, and per check `seq`, `kind`, `ref`, `outcome`, `reason`, `exit_code`, `duration_ms`, `found`, `needed`) with no hash-derived field, `{verification: None}` for an unverified order, `ORDER_NOT_FOUND` for an unknown id and `INVALID_ACTOR` for another actor; `verify_order` returns the same shape — `tests/integration/test_verify_order.py::test_get_verification_fixed_fields` (FR-012)
+- [x] T101 [GREEN] Implement `get_verification` and the result builder — `src/software_factory/verification.py` (FR-012) (pairs: T100)
 
 ### Limits
 

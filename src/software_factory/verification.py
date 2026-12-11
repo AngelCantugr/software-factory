@@ -61,6 +61,11 @@ class Verification:
             _LIVE_CLAIMS.discard(token)
         return self._verification_result(order_id)
 
+    def get_verification(self, actor, order_id):
+        """Return the order's status and stored verification, if any; read-only (006 FR-012)."""
+        check_actor("get_verification", actor)
+        return self._verification_result(order_id)
+
     def _claim_is_dead(self, claim, now):
         """Whether ``claim`` may be taken over; may stop its recorded command group."""
         pid = claim["holder_pid"]
@@ -171,5 +176,8 @@ class Verification:
         status = self._store.read_order(order_id)["status"]
         stored = self._store.read_verification(order_id)
         if stored is not None:
+            # A verdict may have committed between the two reads; it wrote the status with it.
+            if status == "running":
+                status = self._store.read_order(order_id)["status"]
             stored = {field: stored[field] for field in _RESULT_FIELDS}
         return {"order_id": order_id, "status": status, "verification": stored}
