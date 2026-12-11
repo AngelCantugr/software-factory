@@ -2,6 +2,7 @@
 
 import os
 import secrets
+from datetime import datetime
 from types import SimpleNamespace
 
 from software_factory import process_identity
@@ -13,6 +14,9 @@ from software_factory.verifier import VerifyLimits
 
 # The request hash stays in the store: a result carries no hash-derived field.
 _RESULT_FIELDS = ("outcome", "head_sha", "started_at", "finished_at", "checks")
+
+# Tokens of the claims this process is verifying under: its own pid cannot tell its threads apart.
+_LIVE_CLAIMS: set[str] = set()
 
 
 class Verification:
@@ -46,15 +50,46 @@ class Verification:
             "started_at": process_identity.start_time(pid),
         }
         started = self._clock()
+        # Liveness and stopping are process work, so they are settled before the store transaction.
+        held = self._store.read_claim(order_id)
+        dead = held is not None and self._claim_is_dead(held, started)
+        # Registered before the claim is visible, so another thread never takes it for dead.
+        _LIVE_CLAIMS.add(token)
         try:
-            self._store.claim_verification(order_id, holder, started, dead=False)
+            self._claim_and_commit(actor, order, holder, started, dead, held and held["token"])
+        finally:
+            _LIVE_CLAIMS.discard(token)
+        return self._verification_result(order_id)
+
+    def _claim_is_dead(self, claim, now):
+        """Whether ``claim`` may be taken over; may stop its recorded command group."""
+        pid = claim["holder_pid"]
+        if pid == os.getpid():
+            if claim["token"] not in _LIVE_CLAIMS:
+                return True
+        elif not self._verifier.holder_alive(pid, claim["holder_started_at"]):
+            return True
+        age = (now - datetime.fromisoformat(claim["claimed_at"])).total_seconds()
+        limits = self._verify_limits or VerifyLimits()
+        # Age alone never frees a live holder's claim: its recorded command group must be stopped.
+        return (
+            age > limits.claim_seconds
+            and claim["command_pgid"] is not None
+            and self._verifier.stop_group(claim["command_pgid"], claim["command_started_at"])
+        )
+
+    def _claim_and_commit(self, actor, order, holder, started, dead, dead_token):
+        """Claim the order, judge it and store the verdict, unless another caller's is stored."""
+        order_id, token = order["order_id"], holder["token"]
+        try:
+            self._store.claim_verification(order_id, holder, started, dead, dead_token)
         except FactoryError as refusal:
             # Another caller may have committed its verdict since the read above.
             if (
                 refusal.code is ReasonCode.INVALID_TRANSITION
                 and self._store.read_verification(order_id) is not None
             ):
-                return self._verification_result(order_id)
+                return
             raise
         try:
             request = self._verified_request(order_id)
@@ -69,7 +104,6 @@ class Verification:
         finally:
             # A commit already spent the claim; every other way out must give it back.
             self._store.release_claim(order_id, token)
-        return self._verification_result(order_id)
 
     def _judge(self, order, request, token):
         """Collect the run's work and evaluate it, or refuse with ``OUTPUTS_UNAVAILABLE``."""
@@ -86,6 +120,8 @@ class Verification:
             ),
         )
         try:
+            # The claim is ours, so whatever an earlier verify of this order left is leftover.
+            self._verifier.clean(order_id)
             outputs = runner.collect(
                 order_id, order["response"]["handle"], request["launch_description"]
             )
@@ -104,11 +140,18 @@ class Verification:
         raise FactoryError(ReasonCode.OUTPUTS_UNAVAILABLE)
 
     def _commit_verdict(self, actor, order_id, verification):
-        """One ``_retrying`` attempt; writes nothing if the order moved on or has a verdict."""
+        """One ``_retrying`` attempt.
+
+        Writes nothing if the order moved on, has a verdict, or the claim is no longer this call's.
+        """
         order = self._store.read_order(order_id)
+        claim = self._store.read_claim(order_id)
+        # A claim lost after this read fails the store's token fence, and the retry ends here.
         if (
             order["status"] != "running"
             or self._store.read_verification(order_id) is not None
+            or claim is None
+            or claim["token"] != verification["token"]
         ):
             return
         status = transition(order["status"], verification["outcome"])
