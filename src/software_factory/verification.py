@@ -2,8 +2,9 @@
 
 import os
 import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
-from types import SimpleNamespace
 
 from software_factory import process_identity
 from software_factory.errors import FactoryError, ReasonCode
@@ -17,6 +18,23 @@ _RESULT_FIELDS = ("outcome", "head_sha", "started_at", "finished_at", "checks")
 
 # Tokens of the claims this process is verifying under: its own pid cannot tell its threads apart.
 _LIVE_CLAIMS: set[str] = set()
+
+
+@dataclass(frozen=True)
+class _Budget:
+    """What one verify may still spend, handed to the checks and on to the verifier."""
+
+    order_id: str
+    token: str
+    limits: VerifyLimits
+    started: datetime
+    clock: Callable[[], datetime]
+    on_group: Callable[[int, int | str | None], None]
+
+    @property
+    def seconds_left(self) -> float:
+        # Read when the commands start, so the sweep, `collect` and repository reads count too.
+        return self.limits.total_seconds - (self.clock() - self.started).total_seconds()
 
 
 class Verification:
@@ -98,7 +116,7 @@ class Verification:
             raise
         try:
             request = self._verified_request(order_id)
-            verdict = self._judge(order, request, token)
+            verdict = self._judge(order, request, token, started)
             verification = {
                 **verdict,
                 "token": token,
@@ -110,16 +128,16 @@ class Verification:
             # A commit already spent the claim; every other way out must give it back.
             self._store.release_claim(order_id, token)
 
-    def _judge(self, order, request, token):
+    def _judge(self, order, request, token, started):
         """Collect the run's work and evaluate it, or refuse with ``OUTPUTS_UNAVAILABLE``."""
         order_id = order["order_id"]
         runner = self._runner_for(request)
-        limits = self._verify_limits or VerifyLimits()
-        budget = SimpleNamespace(
+        budget = _Budget(
             order_id=order_id,
             token=token,
-            limits=limits,
-            seconds_left=limits.total_seconds,
+            limits=self._verify_limits or VerifyLimits(),
+            started=started,
+            clock=self._clock,
             on_group=lambda pgid, started_at: self._store.record_command_group(
                 order_id, token, pgid, started_at
             ),

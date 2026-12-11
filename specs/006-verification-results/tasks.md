@@ -218,8 +218,8 @@
 
 ### Limits
 
-- [ ] T102 [RED] Write failing test: `OrderCore(verify_limits=...)` bounds the whole verify from claim to commit on its injected clock (including `collect` and the checkout), passes the seconds left to the verifier, and `verify_order` returns within the injected limit with a gated hanging command on `FakeVerifier` and one hang through `local_git` — `tests/integration/test_verify_order.py::test_limits_are_injected_and_bound_the_whole_verify` (FR-006, SC-005)
-- [ ] T103 [GREEN] Plumb the limits and the remaining-time budget from the core to the port — `src/software_factory/verification.py` (FR-006) (pairs: T102)
+- [x] T102 [RED] Write failing test: `OrderCore(verify_limits=...)` bounds the whole verify from claim to commit on its injected clock (including `collect` and the checkout), passes the seconds left to the verifier, and `verify_order` returns within the injected limit with a gated hanging command on `FakeVerifier` and one hang through `local_git` — `tests/integration/test_verify_order.py::test_limits_are_injected_and_bound_the_whole_verify` (FR-006, SC-005)
+- [x] T103 [GREEN] Plumb the limits and the remaining-time budget from the core to the port — `src/software_factory/verification.py` (FR-006) (pairs: T102)
 
 ### End to end on a real repository
 
