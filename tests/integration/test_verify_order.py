@@ -4,6 +4,7 @@ Expected codes are written out from spec.md FR-001 and FR-016. States are reache
 operations; ``closed`` has no operation yet, so its event is committed through the store.
 """
 
+import copy
 import threading
 import time
 import traceback
@@ -566,3 +567,95 @@ def test_hash_and_outputs_refusals_release_the_claim(
     )
     result = _verify(world, core=world.new_core(healthy))
     assert result["status"] == "delivered", "a later call retries and succeeds (FR-005)"
+
+
+# The read operation (006 FR-012). Every expected field and value is written out here.
+
+NOW = "2026-01-01T12:00:00+00:00"
+CHECK_FIELDS = (
+    "seq",
+    "kind",
+    "ref",
+    "outcome",
+    "reason",
+    "exit_code",
+    "duration_ms",
+    "found",
+    "needed",
+)
+
+
+def _without_passing_counts(result):
+    """``result`` less ``found``/``needed`` of the passing commits row, which no requirement fixes."""
+    result = copy.deepcopy(result)
+    commits = result["verification"]["checks"][1]
+    for field in ("found", "needed"):
+        assert field in commits, f"every check carries {field} (FR-012)"
+        del commits[field]
+    return result
+
+
+def test_get_verification_fixed_fields(tmp_path, fixed_clock, fixed_ids) -> None:
+    world = _World(tmp_path / "world", fixed_clock, fixed_ids)
+    assert callable(getattr(OrderCore, "get_verification", None)), (
+        "OrderCore.get_verification(actor, order_id) must exist and return the fixed fields (006 FR-012)"
+    )
+
+    def refused(actor, order_id, expected):
+        with pytest.raises(FactoryError) as refusal:
+            world.core.get_verification(actor, order_id)
+        assert refusal.value.code is expected, (
+            f"get_verification({actor!r}) must be refused {expected}, got {refusal.value.code} (FR-012)"
+        )
+
+    unverified = world.core.get_verification("core", world.order_id)
+    assert unverified == {
+        "order_id": world.order_id,
+        "status": "running",
+        "verification": None,
+    }, "an order with no verification returns an empty result, not a refusal (FR-012)"
+
+    verified = _verify(world, "operator")
+
+    rows = [
+        (1, "branch", None, "pass", None, None, None, None, None),
+        (2, "commits", None, "pass", None, None, None, None, None),
+        (3, "verify", "0", "pass", None, 0, DURATION_MS, None, None),
+        (4, "task", "T1", "pass", None, None, None, None, None),
+        (5, "task", "T2", "pass", None, None, None, None, None),
+        (6, "report", None, "pass", None, None, None, None, None),
+        (7, "pr", None, "skipped", "pr_optional", None, None, None, None),
+    ]
+    expected = {
+        "order_id": world.order_id,
+        "status": "delivered",
+        "verification": {
+            "outcome": "delivered",
+            "head_sha": TIP,
+            "started_at": NOW,
+            "finished_at": NOW,
+            "checks": [dict(zip(CHECK_FIELDS, row)) for row in rows],
+        },
+    }
+    del expected["verification"]["checks"][1]["found"]
+    del expected["verification"]["checks"][1]["needed"]
+    assert _without_passing_counts(verified) == expected, (
+        "verify_order returns the fixed fields only (FR-012)"
+    )
+
+    stored = _stored(world.store_root)
+    runner_calls = world.runner_calls()
+    commands = world.commands_run()
+    for actor in ("core", "operator", "model"):
+        read = world.core.get_verification(actor, world.order_id)
+        assert _without_passing_counts(read) == expected, (
+            f"get_verification({actor!r}) returns the fixed fields only, no hash-derived field (FR-012)"
+        )
+        assert read == verified, "verify_order and get_verification return the same result (FR-012)"
+    assert _stored(world.store_root) == stored, "get_verification writes nothing (FR-012)"
+    assert world.runner_calls() == runner_calls, "get_verification makes 0 runner calls (FR-012)"
+    assert world.commands_run() == commands, "get_verification runs 0 commands (FR-012)"
+
+    refused("core", UNKNOWN_ID, ReasonCode.ORDER_NOT_FOUND)
+    for actor in ("admin", None):
+        refused(actor, world.order_id, ReasonCode.INVALID_ACTOR)
