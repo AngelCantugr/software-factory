@@ -233,8 +233,9 @@
 - [x] T108 [GREEN] Accept `delivered` and `partial`, refuse `running`, and remove the finished-run branch — `src/software_factory/run_control.py` (FR-014) (pairs: T107)
 - [x] T109 [RED] Write failing test: `acceptance/test_claude_local_observe_real.py` calls `verify_order` before `teardown_order` and no longer asserts a finished order is `running` after teardown (static check of the source, since the paid test cannot run) — `tests/contract/test_acceptance_excluded.py::test_observe_acceptance_verifies_before_teardown` (FR-014)
 - [x] T110 [GREEN] Verify the finished order before `teardown_order` (line 137 asserted `== "running"`) and assert the branch commit survives the verified teardown — `acceptance/test_claude_local_observe_real.py`, `acceptance/teardown.py` if it needs the same (FR-014) (pairs: T109)
-- [ ] T111 [VERIFY: check] PR 4 suite is green with 0 skipped (FR-017)
+- [x] T111 [VERIFY: check] PR 4 suite is green with 0 skipped (FR-017)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=6f55c64766f55347f8ece5792a4abb6f6e2ef883 log-sha256=0061928a6245db993cb2a9ef11f4d3602b326687174f7e8672bb03fb7256c94b at=2026-12-11T03:51:56Z
 
 ---
 
