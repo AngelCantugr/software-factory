@@ -15,6 +15,7 @@ from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
 from software_factory.sqlite_store import SqliteStore as Store
 from tests.fakes.runner import FakeRunner
+from tests.fakes.verifier import FakeVerifier
 from tests.support import raw_db
 from tests.support.raw_db import snapshot as raw_snapshot
 from tests.support.seed import seed_commit
@@ -40,6 +41,8 @@ FIELDS = {
 UNKNOWN_ID = "ord_00000000000000ff"
 OTHER_HASH = "sha256:" + "0" * 64
 SECRET = "ghp_" + "a" * 36
+VERIFY_TABLES = ("verifications", "verification_checks", "verify_claims")
+HOLDER_PID = 2**22 + 1  # another process, which the fake reports alive
 
 
 @dataclass
@@ -49,6 +52,8 @@ class Env:
     store: Store
     store_root: Any
     runner: FakeRunner
+    verifying: OrderCore  # same store and runner, with a verifier configured
+    verifier: FakeVerifier
 
 
 @pytest.fixture
@@ -56,11 +61,20 @@ def env(store_root, tmp_path, fixed_clock, fixed_ids):
     runner = FakeRunner(tmp_path / "runner-calls.jsonl")
     core = OrderCore(store_root, {"stub": runner}, clock=fixed_clock, ids=fixed_ids)
     bare = OrderCore(store_root, {}, clock=fixed_clock, ids=fixed_ids)
-    return Env(core, bare, Store(store_root), store_root, runner)
+    verifier = FakeVerifier(tmp_path / "verifier-calls.jsonl")
+    verifying = OrderCore(
+        store_root, {"stub": runner}, clock=fixed_clock, ids=fixed_ids, verifier=verifier
+    )
+    return Env(core, bare, Store(store_root), store_root, runner, verifying, verifier)
 
 
 def tree(store_root):
-    return raw_snapshot(store_root)
+    rows = raw_snapshot(store_root)
+    if rows:
+        with raw_db.raw(store_root) as conn:
+            for table in VERIFY_TABLES:
+                rows[table] = conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
+    return rows
 
 
 # -- seeding (small copies of the helpers in test_dispatch_checks.py / test_seal.py) -------------
@@ -136,6 +150,58 @@ def a_status(status):
 def a_tampered(env):
     order_id, _ = sealed(env)
     tamper_request(env, order_id)
+    return order_id
+
+
+def a_finished(env):
+    """A ``running`` order with ``run_finished`` recorded, seeded without a launch."""
+    order_id, _ = sealed(env)
+    record = env.store.read_order(order_id)
+    running = {
+        **record,
+        "status": "running",
+        "response": {"handle": "run-handle", "launched_at": record["updated_at"]},
+    }
+    for event_type, from_status in (("launched", "sealed"), ("run_finished", "running")):
+        event = {"type": event_type, "actor": "core", "reason": None}
+        seed_commit(
+            env.store,
+            order_id,
+            running,
+            {**event, "from_status": from_status, "to_status": "running"},
+        )
+    return order_id
+
+
+def claim(env, order_id):
+    """Another live process is verifying the order."""
+    env.verifier.add_holder(HOLDER_PID, None)
+    holder = {"token": "other-token", "pid": HOLDER_PID, "started_at": None}
+    env.store.claim_verification(order_id, holder, env.core._clock(), False)
+
+
+def a_claimed(env):
+    order_id = a_finished(env)
+    claim(env, order_id)
+    return order_id
+
+
+def a_claimed_and_tampered(env):
+    order_id = a_claimed(env)
+    tamper_request(env, order_id)
+    return order_id
+
+
+def a_tampered_finished_without_outputs(env):
+    order_id = a_finished(env)
+    tamper_request(env, order_id)
+    env.runner.raise_on_collect(RuntimeError("checkout gone"))
+    return order_id
+
+
+def a_finished_without_outputs(env):
+    order_id = a_finished(env)
+    env.runner.raise_on_collect(RuntimeError("checkout gone"))
     return order_id
 
 
@@ -251,6 +317,26 @@ case("invalid_transition-cancel", a_draft, lambda e, i: e.core.cancel_order("mod
 
 case("invalid_filter", a_sealed, lambda e, i: e.core.list_orders("model", status="bogus"),
      "INVALID_FILTER")
+
+
+# verify_order, in refusal order (006 FR-001). A setup that also trips a later refusal shows which
+# one wins.
+case("not_found-verify_order", unknown, lambda e, i: e.verifying.verify_order("core", i),
+     "ORDER_NOT_FOUND")
+case("actor-verify_order", a_claimed_and_tampered,
+     lambda e, i: e.verifying.verify_order("model", i), "INVALID_ACTOR")
+case("invalid_transition-verify-sealed", a_sealed,
+     lambda e, i: e.core.verify_order("operator", i), "INVALID_TRANSITION")
+case("invalid_transition-verify-not_finished", a_status("running"),
+     lambda e, i: e.verifying.verify_order("core", i), "INVALID_TRANSITION")
+case("outputs_unavailable-verify-no_verifier", a_claimed_and_tampered,
+     lambda e, i: e.core.verify_order("core", i), "OUTPUTS_UNAVAILABLE")
+case("verify_in_progress", a_claimed_and_tampered,
+     lambda e, i: e.verifying.verify_order("core", i), "VERIFY_IN_PROGRESS")
+case("hash_mismatch-verify", a_tampered_finished_without_outputs,
+     lambda e, i: e.verifying.verify_order("core", i), "HASH_MISMATCH")
+case("outputs_unavailable-verify-collect", a_finished_without_outputs,
+     lambda e, i: e.verifying.verify_order("core", i), "OUTPUTS_UNAVAILABLE")
 
 
 @pytest.mark.parametrize(("setup", "call", "code", "audited"), CASES)

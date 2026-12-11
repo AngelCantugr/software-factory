@@ -31,6 +31,7 @@ from acceptance.test_claude_local_real import (
 )
 from software_factory.core import OrderCore
 from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
+from software_factory.verifiers.local_git import LocalGitVerifier
 
 WRITE_BRIEF = (
     "Create one file named hello.txt in the current directory containing the single line "
@@ -101,7 +102,10 @@ def test_real_observe_cancel_timeout(tmp_path):
     next_ids: list[str] = []
     runner = ClaudeLocalRunner(root=runner_root, claude=claude, env=env)
     core = OrderCore(
-        tmp_path / "store", {RUNNER_ID: runner}, ids=lambda: next_ids.pop(0)
+        tmp_path / "store",
+        {RUNNER_ID: runner},
+        ids=lambda: next_ids.pop(0),
+        verifier=LocalGitVerifier(tmp_path / "verify-root"),
     )
     order_ids: list[str] = []
 
@@ -123,7 +127,8 @@ def test_real_observe_cancel_timeout(tmp_path):
         return order_id
 
     try:
-        # Order 1: observed to finished; its uncommitted file is committed and survives teardown.
+        # Order 1: observed to finished and verified; its uncommitted file is committed and
+        # survives teardown.
         finished = dispatch(WRITE_BRIEF)
         _observe_until_finished(core, finished)
         branch = f"factory/{finished}"
@@ -134,7 +139,10 @@ def test_real_observe_cancel_timeout(tmp_path):
         )
         tokens = _tokens_so_far(claude, repo, finished)
         assert tokens > 0, "the finished session's token usage could not be read"
-        assert core.teardown_order("operator", finished) == "running"
+        # Teardown refuses a running order. Which verdict it gets is not what this run is about.
+        verdict = core.verify_order("operator", finished)["status"]
+        assert verdict in ("delivered", "partial"), f"unexpected verdict {verdict!r}"
+        assert core.teardown_order("operator", finished) == verdict
         assert "released" in _event_types(core, finished)
         assert _git(repo, "rev-parse", "--verify", f"refs/heads/{branch}") == tip, (
             "teardown must leave the branch at the same commit"

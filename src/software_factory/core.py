@@ -14,6 +14,7 @@ from software_factory.lifecycle import TRANSITIONS, check_actor, transition
 from software_factory.run_control import RunControl
 from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
+from software_factory.verification import Verification
 
 # The FR-001 draft field names; anything else (an approval, a hash, a status) is INVALID_FIELD.
 DRAFT_FIELDS = frozenset(
@@ -153,12 +154,23 @@ _LIST_FIELDS = ("order_id", "repo", "status", "updated_at")
 _LIVE_TOKENS: set[str] = set()
 
 
-class OrderCore(RunControl):
+class OrderCore(RunControl, Verification):
     def __init__(
-        self, store_root, runners, *, clock=None, ids=None, launch_grace=60, store_options=None
+        self,
+        store_root,
+        runners,
+        *,
+        clock=None,
+        ids=None,
+        launch_grace=60,
+        store_options=None,
+        verifier=None,
+        verify_limits=None,
     ):
         self._clock = clock if clock is not None else _utc_now
         self._runners = runners
+        self._verifier = verifier
+        self._verify_limits = verify_limits
         self._launch_grace = launch_grace
         self._ids = ids if ids is not None else (lambda: secrets.token_hex(8))
         options = dict(store_options or {})
