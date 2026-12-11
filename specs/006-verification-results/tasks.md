@@ -188,10 +188,10 @@
 
 ### Refusals and wiring
 
-- [ ] T125 [RED] Write failing test: the `ALLOWED` table of `tests/unit/test_actors.py` gains `verify_order` (`core`, `operator`) and `get_verification` (`core`, `operator`, `model`), so its table-driven actor tests cover them — `tests/unit/test_actors.py::test_actor_table_and_invalid_actor` (FR-001, FR-015, FR-016)
-- [ ] T126 [GREEN] Add the `ALLOWED_ACTORS` rows `verify_order` and `get_verification` — `src/software_factory/lifecycle.py` (FR-001) (pairs: T125)
-- [ ] T086 [RED] Write failing test (parametrized): `verify_order` refuses `INVALID_ACTOR` for `model`, `None` and an unknown string, `ORDER_NOT_FOUND` for an unknown id, `INVALID_TRANSITION` for `draft`, `sealed`, `launching`, `running` without `run_finished`, `failed`, `cancelled` and `closed`, and `OUTPUTS_UNAVAILABLE` with no verifier configured; each makes 0 `collect` calls, runs 0 commands and stores nothing — `tests/integration/test_verify_order.py::test_refusals_store_nothing` (FR-001, FR-015, FR-016)
-- [ ] T087 [GREEN] Add the `Verification` mixin with the checks of FR-001, the optional `verifier=None` and `verify_limits=None` keywords on `OrderCore` — `src/software_factory/verification.py`, `src/software_factory/core.py` (FR-001) (pairs: T086)
+- [x] T125 [RED] Write failing test: the `ALLOWED` table of `tests/unit/test_actors.py` gains `verify_order` (`core`, `operator`) and `get_verification` (`core`, `operator`, `model`), so its table-driven actor tests cover them — `tests/unit/test_actors.py::test_actor_table_and_invalid_actor` (FR-001, FR-015, FR-016)
+- [x] T126 [GREEN] Add the `ALLOWED_ACTORS` rows `verify_order` and `get_verification` — `src/software_factory/lifecycle.py` (FR-001) (pairs: T125)
+- [x] T086 [RED] Write failing test (parametrized): `verify_order` refuses `INVALID_ACTOR` for `model`, `None` and an unknown string, `ORDER_NOT_FOUND` for an unknown id, `INVALID_TRANSITION` for `draft`, `sealed`, `launching`, `running` without `run_finished`, `failed`, `cancelled` and `closed`, and `OUTPUTS_UNAVAILABLE` with no verifier configured; each makes 0 `collect` calls, runs 0 commands and stores nothing — `tests/integration/test_verify_order.py::test_refusals_store_nothing` (FR-001, FR-015, FR-016)
+- [x] T087 [GREEN] Add the `Verification` mixin with the checks of FR-001, the optional `verifier=None` and `verify_limits=None` keywords on `OrderCore` — `src/software_factory/verification.py`, `src/software_factory/core.py` (FR-001) (pairs: T086)
 
 ### The verdict
 
