@@ -67,6 +67,9 @@ if ! authed; then
     chmod 600 "$token_file"
   fi
 fi
+if [ -f "$rh/.claude/.credentials.json" ]; then info "2 auth source: a credentials file inside the runner home"
+elif [ -n "$tok" ]; then info "2 auth source: the saved setup-token"
+else info "2 auth source: neither a token nor a runner-home file (the operator keychain login is read)"; fi
 if authed; then
   if [ -n "$tok" ]; then pass "2 signed in under the runner home with a setup-token (keychain login is not usable)"
   else pass "2 claude auth status is signed in under the runner home"; fi
