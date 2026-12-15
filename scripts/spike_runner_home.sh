@@ -85,8 +85,24 @@ sys.exit(0 if p.get("hasTrustDialogAccepted") is True else 1)
 PY
 }
 if ! trusted; then
-  info "2b factory root not trusted under the runner home; starting claude there: accept the trust prompt, then type /exit"
-  (cd "$root" && rclaude) || true
+  # The runner home is factory-owned, so the factory writes its first-run state itself (no interactive
+  # onboarding or trust prompt): hasCompletedOnboarding, and the trust flag for the factory root.
+  info "2b writing first-run state and the factory-root trust flag into the runner home's .claude.json"
+  HOME="$rh" python3 - "$root" <<'PY'
+import json, os, sys
+p = os.path.join(os.environ["HOME"], ".claude.json")
+try:
+    d = json.load(open(p))
+except (OSError, ValueError):
+    d = {}
+d["hasCompletedOnboarding"] = True
+d.setdefault("projects", {}).setdefault(os.path.realpath(sys.argv[1]), {})["hasTrustDialogAccepted"] = True
+tmp = p + ".sf-tmp"
+with open(tmp, "w") as f:
+    json.dump(d, f)
+os.chmod(tmp, 0o600)
+os.replace(tmp, p)
+PY
 fi
 if trusted; then pass "2b factory root trusted under the runner home"; else bad "2b factory root not trusted under the runner home"; fi
 repo=$(mktemp -d "$root/sf-spike.XXXXXX")
