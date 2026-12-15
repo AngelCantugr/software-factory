@@ -13,11 +13,27 @@ EXPECTED_CODES = {
     "STORE_WRITE_FAILED",
     "RUN_TIMED_OUT", "RUN_FAILED", "STOP_UNCONFIRMED", "TEARDOWN_INCOMPLETE",
     "OUTPUTS_UNAVAILABLE",
+    "VERIFY_IN_PROGRESS",
 }
 
 
 def _errors_module():
     return importlib.import_module("software_factory.errors")
+
+
+def test_reason_code_set_includes_verify_in_progress():
+    reason_code = _errors_module().ReasonCode
+    names = {m.name for m in reason_code}
+
+    # 006 FR-016: exactly one refusal code is added, VERIFY_IN_PROGRESS.
+    assert "VERIFY_IN_PROGRESS" in names, "ReasonCode must define VERIFY_IN_PROGRESS (006 FR-016)"
+    assert reason_code["VERIFY_IN_PROGRESS"].value == "VERIFY_IN_PROGRESS", (
+        "VERIFY_IN_PROGRESS must be returned as its named code"
+    )
+    # FR-004 check reasons are `reason` column values, so nothing else may join the set.
+    assert names == EXPECTED_CODES, (
+        f"ReasonCode differs: missing {sorted(EXPECTED_CODES - names)}, extra {sorted(names - EXPECTED_CODES)}"
+    )
 
 
 def test_reason_codes_exact_and_error_is_structured():
@@ -29,7 +45,7 @@ def test_reason_codes_exact_and_error_is_structured():
 
     # SC-004: every refusal returns its named reason code, so each named code must exist.
     # 002 FR-014: the enumeration is exactly 001's plus the five store codes, and
-    # 005 FR-009, FR-011 and FR-012 add exactly five run codes.
+    # 005 FR-009, FR-011 and FR-012 add exactly five run codes, and 006 FR-016 adds one.
     names = {m.name for m in reason_code}
     assert names == EXPECTED_CODES, (
         f"ReasonCode differs: missing {sorted(EXPECTED_CODES - names)}, extra {sorted(names - EXPECTED_CODES)}"

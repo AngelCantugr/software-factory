@@ -18,4 +18,4 @@ def test_two_process_first_open(store_root):
             assert proc.exitcode == 0, "both openers succeed"
         with raw(root) as conn:
             assert conn.execute("SELECT count(*) FROM sqlite_master WHERE name='orders'").fetchone()[0] == 1
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 2

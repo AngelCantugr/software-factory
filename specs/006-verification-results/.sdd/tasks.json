@@ -168,7 +168,6 @@
     },
     "T028": {
       "expected_files": [
-        "tests/support/raw_db.py",
         "tests/unit/test_store_verification.py"
       ],
       "depends_on_packages": []
@@ -181,7 +180,6 @@
     },
     "T030": {
       "expected_files": [
-        "tests/support/audit.py",
         "tests/unit/test_book_audit.py"
       ],
       "depends_on_packages": []
@@ -566,8 +564,7 @@
     },
     "T086": {
       "expected_files": [
-        "tests/integration/test_verify_order.py",
-        "tests/unit/test_actors.py"
+        "tests/integration/test_verify_order.py"
       ],
       "depends_on_packages": [
         "."
@@ -576,7 +573,6 @@
     "T087": {
       "expected_files": [
         "src/software_factory/core.py",
-        "src/software_factory/lifecycle.py",
         "src/software_factory/verification.py"
       ],
       "depends_on_packages": [
@@ -649,8 +645,7 @@
     },
     "T096": {
       "expected_files": [
-        "tests/integration/test_verify_concurrency.py",
-        "tests/support/procs_kill.py"
+        "tests/integration/test_verify_concurrency.py"
       ],
       "depends_on_packages": [
         "."
@@ -757,7 +752,6 @@
     },
     "T109": {
       "expected_files": [
-        "acceptance/test_claude_local_observe_real.py",
         "tests/contract/test_acceptance_excluded.py"
       ],
       "depends_on_packages": [
@@ -781,8 +775,6 @@
     },
     "T112": {
       "expected_files": [
-        "acceptance/test_verify_real.py",
-        "specs/006-verification-results/acceptance-runs.md",
         "tests/unit/test_acceptance_wrapper.py"
       ],
       "depends_on_packages": [
@@ -799,7 +791,6 @@
     },
     "T114": {
       "expected_files": [
-        "acceptance/test_verify_real.py",
         "tests/contract/test_acceptance_excluded.py"
       ],
       "depends_on_packages": [
@@ -878,6 +869,18 @@
       "depends_on_packages": [
         "."
       ]
+    },
+    "T125": {
+      "expected_files": [
+        "tests/unit/test_actors.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T126": {
+      "expected_files": [
+        "src/software_factory/lifecycle.py"
+      ],
+      "depends_on_packages": []
     }
   }
 }

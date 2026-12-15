@@ -28,7 +28,7 @@ from software_factory.safe_paths import open_root
 DB_NAME = "factory.db"
 SIDE_FILES = ("-journal", "-wal", "-shm")
 APPLICATION_ID = 0x53464F52  # "SFOR": marks the file as the factory's store
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MIN_SQLITE = (3, 38, 0)
 DEFAULT_WAIT_SECONDS = 5
 
@@ -37,6 +37,16 @@ _MAGIC = b"SQLite format 3\x00"
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _STATES = ", ".join(f"'{state}'" for state in TRANSITIONS)
 _ID_GLOB = "ord_" + "[0-9a-f]" * 16
+# The closed sets of verification results (specs/006-verification-results/data-model.md).
+_VERDICTS = "'delivered', 'partial'"
+_CHECK_KINDS = "'branch', 'commits', 'verify', 'task', 'report', 'pr'"
+_CHECK_OUTCOMES = "'pass', 'fail', 'skipped', 'not_evaluated'"
+_UNMET_OUTCOMES = "'fail', 'not_evaluated'"
+# The request hash of the row joined as ``r``; NULL, never an error, for a body that is no object.
+_SEALED_HASH = (
+    "CASE WHEN json_valid(r.body) AND json_type(r.body) = 'object'"
+    " THEN json_extract(r.body, '$.request_hash') END"
+)
 
 # Tokens a trigger or an insert guard puts in its error message, mapped to the reason codes.
 _TOKENS = {
@@ -49,8 +59,8 @@ def _abort(token: str) -> str:
     return f"SELECT RAISE(ABORT, '{token}');"
 
 
-def _schema() -> list[str]:
-    """The statements that create the data model's tables, indexes and triggers."""
+def _v1_statements() -> list[str]:
+    """The statements that create schema version 1's tables, indexes and triggers."""
     immutable = _abort("STORE_IMMUTABLE")
     not_draft = "(SELECT status FROM orders WHERE order_id = {row}.order_id) != 'draft'"
     statements = [
@@ -176,6 +186,86 @@ def _schema() -> list[str]:
         clause = f"WHEN {when} " if when else ""
         statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {body} END")
     return statements
+
+
+def _v2_statements() -> list[str]:
+    """The statements schema version 2 adds: verification results and the verify claim."""
+    immutable = _abort("STORE_IMMUTABLE")
+    statements = [
+        f"""CREATE TABLE verifications (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            request_hash TEXT NOT NULL,
+            head_sha TEXT,
+            outcome TEXT NOT NULL CHECK (outcome IN ({_VERDICTS})),
+            started_at TEXT NOT NULL,
+            finished_at TEXT NOT NULL
+        )""",
+        f"""CREATE TABLE verification_checks (
+            order_id TEXT NOT NULL REFERENCES verifications (order_id),
+            seq INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ({_CHECK_KINDS})),
+            ref TEXT,
+            outcome TEXT NOT NULL CHECK (outcome IN ({_CHECK_OUTCOMES})),
+            reason TEXT,
+            exit_code INTEGER,
+            duration_ms INTEGER,
+            found INTEGER,
+            needed INTEGER,
+            PRIMARY KEY (order_id, seq),
+            CHECK ((reason IS NULL) = (outcome = 'pass'))
+        )""",
+        # The only mutable table. The start times are untyped: ticks or text, as the host gives.
+        """CREATE TABLE verify_claims (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            token TEXT NOT NULL,
+            holder_pid INTEGER NOT NULL,
+            holder_started_at,
+            claimed_at TEXT NOT NULL,
+            command_pgid INTEGER,
+            command_started_at
+        )""",
+        "CREATE INDEX verifications_outcome ON verifications (outcome)",
+        "CREATE INDEX verification_checks_kind_reason ON verification_checks (kind, reason)",
+    ]
+    triggers = [
+        # Results are write-once: no change, no removal, and no REPLACE over one.
+        ("verifications_no_update", "BEFORE UPDATE ON verifications", None),
+        ("verifications_no_delete", "BEFORE DELETE ON verifications", None),
+        (
+            "verifications_no_replace",
+            "BEFORE INSERT ON verifications",
+            "EXISTS (SELECT 1 FROM verifications WHERE order_id = NEW.order_id)",
+        ),
+        ("verification_checks_no_update", "BEFORE UPDATE ON verification_checks", None),
+        ("verification_checks_no_delete", "BEFORE DELETE ON verification_checks", None),
+        (
+            "verification_checks_no_replace",
+            "BEFORE INSERT ON verification_checks",
+            "EXISTS (SELECT 1 FROM verification_checks"
+            " WHERE order_id = NEW.order_id AND seq = NEW.seq)",
+        ),
+        (
+            "checks_only_while_running",
+            "BEFORE INSERT ON verification_checks",
+            "(SELECT status FROM orders WHERE order_id = NEW.order_id) IS NOT 'running'",
+        ),
+        # An order reaches a verdict only on the strength of a stored verification that says so.
+        (
+            "orders_verdict_needs_verification",
+            "BEFORE UPDATE ON orders",
+            f"NEW.status IN ({_VERDICTS}) AND NOT EXISTS (SELECT 1 FROM verifications"
+            " WHERE order_id = NEW.order_id AND outcome = NEW.status)",
+        ),
+    ]
+    for name, event, when in triggers:
+        clause = f"WHEN {when} " if when else ""
+        statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {immutable} END")
+    return statements
+
+
+# Version 1 is frozen: later schema changes go in a new list, never into this one.
+_SCHEMA_V1 = tuple(_v1_statements())
+_SCHEMA_V2 = tuple(_v2_statements())
 
 
 def _dumps_handle(handle):
@@ -435,7 +525,10 @@ class SqliteStore:
             self._fault(name)
 
     def _ensure_ready(self) -> None:
-        """Initialise an empty store, or confirm a ready one (R4); one connection, no events."""
+        """Initialise an empty store, migrate a version 1 one, or confirm a ready one (R4).
+
+        One connection, no events.
+        """
         held = getattr(self._local, "conn", None)
         if held is None:
             held = self._connect()
@@ -453,7 +546,7 @@ class SqliteStore:
             user_version = conn.execute("PRAGMA user_version").fetchone()[0]
             if tables == 0 and application_id == 0 and user_version == 0:
                 self._point("init:before")
-                for statement in _schema():
+                for statement in (*_SCHEMA_V1, *_SCHEMA_V2):
                     conn.execute(statement)
                 conn.execute(f"PRAGMA application_id = {APPLICATION_ID}")
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -462,8 +555,20 @@ class SqliteStore:
                 conn.execute("PRAGMA journal_mode = WAL")
                 self._point("init:after")
             else:
-                conn.execute("ROLLBACK")
-                finished = True
+                if application_id == APPLICATION_ID and tables and user_version == 1:
+                    # Inside the exclusive transaction: all of version 2 or none of it, and a
+                    # concurrent opener waits, then finds version 2 (006 research R1).
+                    for statement in _SCHEMA_V2:
+                        conn.execute(statement)
+                    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                    self._point("migrate:before")
+                    conn.execute("COMMIT")
+                    finished = True
+                    self._point("migrate:after")
+                    user_version = SCHEMA_VERSION
+                else:
+                    conn.execute("ROLLBACK")
+                    finished = True
                 if application_id != APPLICATION_ID or tables == 0:
                     raise _refused(ReasonCode.STORE_CORRUPT)
                 if user_version > SCHEMA_VERSION:
@@ -730,12 +835,21 @@ class SqliteStore:
     def _json_or_none(value):
         return None if value is None else json.dumps(value, sort_keys=True)
 
-    def commit(self, order_id, record, event, expected_version, request=None):
+    def commit(self, order_id, record, event, expected_version, request=None, *, verification=None):
+        """Write one new order version and its event in a single transaction.
+
+        ``verification`` is the one way to a verdict: its rows are stored and the verify claim it
+        names is removed in that same transaction.
+        """
         self._check_id(order_id)
         with self._write("commit") as conn:
             stored = self._load_order(conn, order_id)
             if stored["version"] != expected_version:
                 raise StoreConflict
+            if verification is not None:
+                # Ahead of the status update: the triggers want the results stored first, and
+                # take check rows only while the order is still running.
+                self._write_verification(conn, order_id, stored, record, event, verification)
             if request is not None:
                 conn.execute(
                     "INSERT INTO requests (order_id, body) VALUES (?, ?)"
@@ -765,6 +879,39 @@ class SqliteStore:
             )
             written = self._load_order(conn, order_id)
         return written
+
+    @staticmethod
+    def _write_verification(conn, order_id, stored, record, event, verification) -> None:
+        """Spend the claim on its results; refuses anything but a running order's verdict."""
+        verdicts = ("delivered", "partial")
+        if (
+            event["type"] not in verdicts
+            or stored["status"] != "running"
+            or record["status"] not in verdicts
+        ):
+            raise FactoryError(ReasonCode.STORE_IMMUTABLE)
+        # The token fences out a verify whose claim was taken over or released.
+        released = conn.execute(
+            "DELETE FROM verify_claims WHERE order_id = ? AND token = ?",
+            (order_id, verification["token"]),
+        )
+        if released.rowcount != 1:
+            raise StoreConflict
+        if conn.execute("SELECT 1 FROM verifications WHERE order_id = ?", (order_id,)).fetchone():
+            raise StoreConflict
+        conn.execute(
+            "INSERT INTO verifications"
+            " (order_id, request_hash, head_sha, outcome, started_at, finished_at)"
+            " VALUES (:order_id, :request_hash, :head_sha, :outcome, :started_at, :finished_at)",
+            {**verification, "order_id": order_id},
+        )
+        conn.executemany(
+            "INSERT INTO verification_checks (order_id, seq, kind, ref, outcome, reason,"
+            " exit_code, duration_ms, found, needed)"
+            " VALUES (:order_id, :seq, :kind, :ref, :outcome, :reason,"
+            " :exit_code, :duration_ms, :found, :needed)",
+            [{**check, "order_id": order_id} for check in verification["checks"]],
+        )
 
     @staticmethod
     def _event_extra(stored, record, event):
@@ -847,6 +994,110 @@ class SqliteStore:
                 raise StoreConflict
             conn.execute("UPDATE attempts SET marker = NULL WHERE order_id = ?", (order_id,))
 
+    # -- verify claim ----------------------------------------------------------------------
+
+    _CLAIM_COLUMNS = (
+        "order_id",
+        "token",
+        "holder_pid",
+        "holder_started_at",
+        "claimed_at",
+        "command_pgid",
+        "command_started_at",
+    )
+
+    def claim_verification(self, order_id, holder, now, dead, dead_token=None):
+        """Give ``holder`` the order's verify claim, replacing only a claim it found dead.
+
+        ``dead`` was decided before this transaction for the row whose token is ``dead_token``,
+        so it counts only while that same row is still stored.
+        """
+        self._check_id(order_id)
+        with self._write("claim_verification") as conn:
+            status = self._load_order(conn, order_id)["status"]
+            finished = conn.execute(
+                "SELECT 1 FROM events WHERE type = 'run_finished' AND order_id = ?", (order_id,)
+            ).fetchone()
+            verified = conn.execute(
+                "SELECT 1 FROM verifications WHERE order_id = ?", (order_id,)
+            ).fetchone()
+            if status != "running" or not finished or verified:
+                raise _refused(ReasonCode.INVALID_TRANSITION)
+            held = conn.execute(
+                "SELECT token FROM verify_claims WHERE order_id = ?", (order_id,)
+            ).fetchone()
+            if held and not (dead and held[0] == dead_token):
+                raise _refused(ReasonCode.VERIFY_IN_PROGRESS)
+            # REPLACE rewrites the whole row, so a takeover starts with no command group.
+            conn.execute(
+                "INSERT OR REPLACE INTO verify_claims"
+                " (order_id, token, holder_pid, holder_started_at, claimed_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (order_id, holder["token"], holder["pid"], holder["started_at"], now.isoformat()),
+            )
+
+    def read_claim(self, order_id):
+        """The order's claim row keyed by column name, or ``None``."""
+        with self._read() as conn:
+            row = conn.execute(
+                f"SELECT {', '.join(self._CLAIM_COLUMNS)} FROM verify_claims WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()
+        return dict(zip(self._CLAIM_COLUMNS, row, strict=True)) if row else None
+
+    def record_command_group(self, order_id, token, pgid, started_at):
+        """Record the process group of the claim's command; no-op if ``token`` lost the claim."""
+        with self._write("record_command_group") as conn:
+            conn.execute(
+                "UPDATE verify_claims SET command_pgid = ?, command_started_at = ?"
+                " WHERE order_id = ? AND token = ?",
+                (pgid, started_at, order_id, token),
+            )
+
+    def release_claim(self, order_id, token):
+        """Drop the claim held by ``token``; no-op if it no longer holds it."""
+        with self._write("release_claim") as conn:
+            conn.execute(
+                "DELETE FROM verify_claims WHERE order_id = ? AND token = ?", (order_id, token)
+            )
+
+    # -- verification results --------------------------------------------------------------
+
+    _VERIFICATION_COLUMNS = ("request_hash", "head_sha", "outcome", "started_at", "finished_at")
+    _CHECK_COLUMNS = (
+        "seq",
+        "kind",
+        "ref",
+        "outcome",
+        "reason",
+        "exit_code",
+        "duration_ms",
+        "found",
+        "needed",
+    )
+
+    def read_verification(self, order_id):
+        """The order's verification with its checks in ``seq`` order, or ``None``."""
+        self._check_id(order_id)
+        with self._read() as conn:
+            self._load_version(conn, order_id)
+            row = conn.execute(
+                f"SELECT {', '.join(self._VERIFICATION_COLUMNS)} FROM verifications"
+                " WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            checks = conn.execute(
+                f"SELECT {', '.join(self._CHECK_COLUMNS)} FROM verification_checks"
+                " WHERE order_id = ? ORDER BY seq",
+                (order_id,),
+            ).fetchall()
+        return {
+            **dict(zip(self._VERIFICATION_COLUMNS, row, strict=True)),
+            "checks": [dict(zip(self._CHECK_COLUMNS, check, strict=True)) for check in checks],
+        }
+
     # -- questions (FR-012) ----------------------------------------------------------------
 
     @staticmethod
@@ -891,7 +1142,7 @@ class SqliteStore:
         """
         with self._read() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT DISTINCT e.order_id FROM events e
                 WHERE e.type = 'dispatched' AND NOT (
                     (SELECT count(*) FROM approvals a WHERE a.order_id = e.order_id) = 1
@@ -899,9 +1150,7 @@ class SqliteStore:
                         SELECT 1 FROM approvals a JOIN requests r ON r.order_id = a.order_id
                         WHERE a.order_id = e.order_id
                           AND a.request_hash = e.request_hash
-                          AND a.request_hash = CASE
-                              WHEN json_valid(r.body) AND json_type(r.body) = 'object'
-                              THEN json_extract(r.body, '$.request_hash') END
+                          AND a.request_hash = {_SEALED_HASH}
                     )
                 )
                 ORDER BY e.order_id
@@ -915,6 +1164,49 @@ class SqliteStore:
             rows = conn.execute(
                 "SELECT order_id FROM events WHERE type = 'dispatched'"
                 " GROUP BY order_id HAVING count(*) > 1 ORDER BY order_id"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def count_by_verification_outcome(self):
+        """Verified orders per outcome, both outcomes listed."""
+        counts = {"delivered": 0, "partial": 0}
+        with self._read() as conn:
+            for outcome, total in conn.execute(
+                "SELECT outcome, count(*) FROM verifications GROUP BY outcome"
+            ):
+                counts[outcome] = total
+        return counts
+
+    def failed_checks_by_kind_reason(self):
+        """Counts of the ``fail`` and ``not_evaluated`` checks, sorted by kind then reason."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT kind, reason, count(*) FROM verification_checks"
+                f" WHERE outcome IN ({_UNMET_OUTCOMES})"
+                " GROUP BY kind, reason ORDER BY kind, reason"
+            ).fetchall()
+        return [{"kind": kind, "reason": reason, "count": count} for kind, reason, count in rows]
+
+    def delivered_without_clean_verification(self):
+        """``delivered`` order ids with no verification, or with an unmet check."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT order_id FROM orders o WHERE status = 'delivered' AND ("
+                " NOT EXISTS (SELECT 1 FROM verifications v WHERE v.order_id = o.order_id)"
+                " OR EXISTS (SELECT 1 FROM verification_checks c WHERE c.order_id = o.order_id"
+                f" AND c.outcome IN ({_UNMET_OUTCOMES}))"
+                ") ORDER BY order_id"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def verification_hash_mismatches(self):
+        """Order ids whose verification carries a hash other than the sealed request's."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT v.order_id FROM verifications v"
+                " LEFT JOIN requests r ON r.order_id = v.order_id"
+                f" WHERE v.request_hash IS NOT {_SEALED_HASH}"
+                " ORDER BY v.order_id"
             ).fetchall()
         return [row[0] for row in rows]
 
