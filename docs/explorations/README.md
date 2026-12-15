@@ -24,3 +24,4 @@ repo's design docs live by then), which cites the exploration it came from.
 | Date | Exploration | Status |
 |---|---|---|
 | 2026-12-01 | [Initial exploration](2026-12-01-initial-exploration/README.md) | active |
+| 2026-12-15 | [Council roadmap](2026-12-15-council-roadmap/README.md) | settled |

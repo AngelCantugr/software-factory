@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "The repo runs 001-006 on spec-kit with a separate tasks stage and converge, and this feature adds the first entry point, a constitution amendment and a store schema change.",
+  "explored_from": null
+}
