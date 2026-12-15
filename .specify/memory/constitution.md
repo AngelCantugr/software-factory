@@ -1,5 +1,23 @@
 # software-factory Constitution
 
+<!--
+Sync Impact Report
+Version change: 1.0.0 -> 2.0.0 (MAJOR: principles II and VI are redefined)
+Modified principles:
+  - II. A Human Approves Every Dispatch: a dispatch gated by a Claude Code `ask` rule, or by a typed
+    confirmation in an interactive terminal, is a prompted dispatch.
+  - VI. Everything Traces To An Order Id: the registry is written through the factory's driving
+    adapters (`sf`, later the gateway), no longer only by the gateway.
+Modified sections:
+  - Additional Constraints: `sf` and, later, the gateway are the driving adapters; orders are placed
+    from Claude Code or Angel's own terminal.
+Deviation: the remaining one is recorded in specs/007-order-cli/plan.md, "Remaining deviation from II
+  and VI" (it replaces spec 001's), with its exit condition: the gateway feature records
+  `operator_prompt` only from its own prompted tool and keeps the core unreachable otherwise.
+Templates requiring updates: none.
+Follow-up: docs/architecture.md and scripts/spike_runner_home.sh stay consistent (spec 007, FR-020).
+-->
+
 software-factory is a personal software factory. Orders are placed from Claude Code, worked by
 interchangeable runners (CLI harnesses, SDK-built agents, harnesses in sbx sandboxes, cloud tasks),
 and verified by the factory before they count as done. It serves one person (Angel) and is also a
@@ -17,9 +35,10 @@ Dispatch MUST re-check the hash at launch. An approval MUST be consumed exactly 
 
 ### II. A Human Approves Every Dispatch
 The factory MUST NOT record or perform a dispatch unless Angel answered a prompt for that exact
-order. Approval is fused with dispatch (a prompted `dispatch` tool), never a record a model can
-write. Nothing is promoted to memory, merged, or auto-approved without Angel. The factory never
-merges PRs.
+order. A prompted dispatch is one gated by a Claude Code `ask` rule (the prompt names the exact
+order), or by a typed confirmation of the order id in an interactive terminal. Approval is fused with
+dispatch, never a record a model can write. Nothing is promoted to memory, merged, or auto-approved
+without Angel. The factory never merges PRs.
 
 ### III. Done Is Decided By The Core
 A runner's exit means only "finished". `delivered` MUST be decided by the core evaluating the
@@ -42,7 +61,7 @@ not follow symlinks.
 
 ### VI. Everything Traces To An Order Id
 Every branch, PR, event, insight and memory MUST be traceable to its order id. The registry is one
-order book across repos, written only by the gateway, with an append-only event log. Nothing in
+order book across repos, written only through the factory's driving adapters (`sf`, later the gateway), with an append-only event log. Nothing in
 flight may exist only in a chat window or a TODO list.
 
 ### VII. Test-First, Fakes Over Prose Gates (NON-NEGOTIABLE)
@@ -59,7 +78,8 @@ lists of disclaimers; plans do not embed full code.
 
 ## Additional Constraints
 
-- Orders are placed from Claude Code only; the gateway is the sole driving adapter in v1 (D2).
+- Orders are placed by Angel from Claude Code or his own terminal; the `sf` command and, later, the
+  gateway are the driving adapters (D2).
 - Python by default, with its own `pyproject`; MCP SDK and OAuth library choices are open (D1).
 - Runner, placement and agent are separate words and never overloaded.
 - Memory is recalled by the gateway at seal and inlined; runners never query memory (D11). Hindsight
@@ -88,4 +108,4 @@ added or materially expanded ones, PATCH for clarifications. Specs and plans MUS
 against these principles, and any deviation justified in writing in the plan. Runtime guidance
 lives in `AGENTS.md`.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-01
+**Version**: 2.0.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-15
