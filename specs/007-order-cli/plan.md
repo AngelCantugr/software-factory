@@ -155,7 +155,7 @@ specs/007-order-cli/acceptance-runs.md, measures.md   # PR 6
 **Existing tests that must change with their PR**:
 
 - PR 2: `tests/unit/test_store_open.py` (version, table, index and trigger sets; newer-schema case at 4);
-  `tests/integration/test_store_migration.py` (v1 now lands at 3, `NEW_TABLES`); `tests/unit/test_errors.py`;
+  `tests/integration/test_store_migration.py` (v1 now lands at 3, `NEW_TABLES`);
   `tests/contract/test_store_seam.py` (SEAM gains `sealed_hash`/`list_artefacts` reads);
   `tests/unit/test_actors.py`; `tests/contract/test_approval_surface.py` (closed source set); every 001 to
   006 caller that builds `{"request_hash": h}` adds `"source": "operator_signal"`: the tests, plus

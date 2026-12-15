@@ -12,8 +12,8 @@ the two `acceptance/` tests gain them in PR 3. `LocalGitVerifier(root, runner_ho
 
 Before `claude --bg`, and before any process is started. Steps 1 and 1b are the first statements of
 `_launch`, ahead of `_checkout_root` and every `git` call; `launch` re-raises `RunnerRefused` unchanged
-(every other exception is still wrapped in a bare `RunnerError`). `sf` builds the runner with `root` from
-`config.json` or the password-database home, never `Path.home()`.
+(every other exception is still wrapped in a bare `RunnerError`). `sf` builds the runner with `root` = the
+data dir (`$SF_HOME` or the password-database home's `.software-factory`), never `Path.home()`.
 
 1. `runner_home` missing on disk → `RunnerRefused("RUNNER_HOME_UNSET")`; containing any FR-010 location
    (checked with `lstat`, never followed) → `RunnerRefused("RUNNER_HOME_UNSAFE")`. The core commits

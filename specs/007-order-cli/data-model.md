@@ -55,9 +55,9 @@ PR 2 and every 001 to 006 caller passes `operator_signal` itself. A contract tes
 ## New refusal codes
 
 `RUNNER_HOME_UNSAFE`, `RUNNER_HOME_UNSET`, `RUNNER_AUTH_MISSING`, `RUNNER_PROBE_FAILED` (CLI only), `RUNNER_CONTEXT`, `PROMPT_REQUIRED`,
-`PROMPT_RULE_MISSING`, `PROMPT_RULE_CONFLICT`, `TRANSCRIPT_NOT_SAVED`, `SETTINGS_CHANGED` (a check reason,
+`PROMPT_RULE_MISSING`, `PROMPT_RULE_CONFLICT`, `USER_SETTINGS_LINKED`, `USER_SETTINGS_CHANGED`, `TRANSCRIPT_NOT_SAVED`, `SETTINGS_CHANGED` (a check reason,
 not a refusal), `UNSUPPORTED_SOURCE`, `INVALID_SOURCE`, `SOURCE_NOT_FOUND`, `SOURCE_TOO_LARGE`. CLI-only
-codes (the source and prompt ones) live in `software_factory/cli_codes.py` so the core's reason set stays
+codes (the source, prompt, user-settings ones and `RUNNER_PROBE_FAILED`) live in `software_factory/cli_codes.py` so the core's reason set stays
 core-only; the rest join `ReasonCode`.
 
 ## Launch record additions (no table change)

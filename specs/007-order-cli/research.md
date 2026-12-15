@@ -28,7 +28,8 @@ needs Angel's own machine is marked and gated in the plan.
 - **Evidence**: two real `claude -p --permission-mode dontAsk` runs (one `Bash` call denied each); the
   JSON result also lists them under `permission_denials`. Subagent transcripts were not produced in this
   spike, so their path stays `[unverified]` (R6).
-- **Consequence**: `unknown` (FR-018) covers a file that has no parseable line or no such shape;
+- **Consequence**: a transcript whose lines parse as transcript JSON but hold no denial block counts `0`;
+  `unknown` (FR-018) is only for a file with no parseable transcript line or a line over the bound;
   wording for a deny rule or a different mode is unverified, so the count matches only the prefix and
   `has been denied`, and a fixture with both wordings is a PR 5 test.
 - **Alternatives rejected**: reading `permission_denials` from the run's JSON (not available for `--bg`
