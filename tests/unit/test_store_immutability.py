@@ -263,7 +263,7 @@ def test_artefact_checks_refuse_bad_rows(store, store_root, override, why):
 
 @pytest.mark.parametrize(
     "override",
-    [{"rel_path": "a" * 200}, {"rel_path": "\u00e9" * 100}, {"bytes": 0}],
+    [{"rel_path": "a" * 200}, {"rel_path": "\u00e9" * 100}, {"rel_path": "transcripts/empty.jsonl", "bytes": 0}],
 )
 def test_artefact_checks_admit_boundary_rows(store, store_root, override):
     """The limits are inclusive: 200 bytes of path and a zero-byte file are stored (FR-013, FR-019)."""
