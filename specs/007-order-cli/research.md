@@ -6,18 +6,16 @@ needs Angel's own machine is marked and gated in the plan.
 ## R1. Claude Code session marker (spec assumption, FR-004)
 
 - **Decision**: `operator_prompt` requires `CLAUDECODE=1` in the process environment **and** no runner
-  marker. A launch sets two independent runner markers: `SF_RUNNER_CONTEXT=1` and `HOME` equal to the
-  configured runner home.
-- **Evidence**: `CLAUDECODE=1` is set in the Bash tool environment of this session (entrypoint
-  `remote_projects`). A nested `claude -p` run started from it is itself a Claude Code session, so the
-  marker cannot tell an operator session from a runner session: only the factory's own markers can.
-  Whether Claude Code passes an arbitrary variable such as `SF_RUNNER_CONTEXT` into a session's Bash tool
-  was **not confirmed**: the probe command was denied by `dontAsk` (the allow rule `Bash(echo:*)` did not
-  match a command containing `$VAR`).
-- **Consequence**: the runner marker check uses two signals so one unconfirmed propagation does not open
-  the gap; R3 step 5 confirms propagation on Angel's machine before tasks, and the acceptance run re-checks it.
-- **Alternatives rejected**: relying on `CLAUDECODE` alone (a runner session carries it too); a process
-  ancestry walk (platform specific, unreliable under `--bg`).
+  marker. There are three runner markers (FR-004, contracts/cli.md step 1): `SF_RUNNER_CONTEXT` set
+  (every launch sets it); a `HOME` other than the account's home from the password database (a runner's
+  `HOME` is the runner home); an ancestor process working under the runner root.
+- **Evidence**: `CLAUDECODE=1` is set in the Bash tool environment of this session. A nested `claude -p`
+  run started from it is itself a Claude Code session, so the marker cannot tell an operator session from
+  a runner session: only the factory's own markers can. The R3 cloud dry run (step 5) confirmed that a
+  variable set at launch reaches a `--bg` session's Bash tool; the Mac run re-checks it.
+- **Ancestry walk**: kept as the third signal, reusing `_parent_pid` and `_proc_directories` /
+  `_lsof_directories` from `claude_local_control`. An unreadable ancestry is not a marker. It does not
+  cover a re-parented process (the deviation row in the plan).
 - **Marker spike fails**: per the spec, every dispatch takes the typed-confirmation path.
 
 ## R2. How a permission denial appears (spec assumption, FR-018)
@@ -61,7 +59,9 @@ needs Angel's own machine is marked and gated in the plan.
   transcript survives both `stop` and `rm`. Step 1 failed for a cloud-only reason: the container's own
   startup writes `.aws` and `.boto` into whatever `HOME` Claude runs under, which is exactly what FR-010's
   check exists to catch. The cloud environment also sets `CLAUDE_CODE_IGNORE_PERSISTED_TRUST`, so the
-  dry run left it out.
+  dry run left it out. A second dry run with the hardened script (4c asserts the deny-rule wording and
+  the absence of the don't-ask wording; 5 uses a value that appears only in the launch environment; 6
+  fails unless the session is listed under the runner home only) printed `R3 RESULT: PASS`.
 - **Result (operator Mac)**: _pending Angel's run._
 - **Alternatives**: keep the real `HOME` and mount a read-only credential-free view of it (rejected: needs
   a sandbox, D20); use `CLAUDE_CONFIG_DIR` only (rejected for credentials: git, gh, ssh still read `HOME`).
@@ -180,7 +180,8 @@ needs Angel's own machine is marked and gated in the plan.
   per directory (R3 dry run). The runner home's `.claude.json` is factory-owned, so the objection 004 had to
   pre-writing the flag (it changed Angel's own state) no longer applies: the adapter writes
   `projects[<realpath of the worktree>].hasTrustDialogAccepted = true` into the runner home's
-  `.claude.json` before each launch (read-modify-write, temp and rename, mode kept, under the order lock)
+  `.claude.json` before each launch (read-modify-write, temp and rename, mode kept, under a runner-home-wide
+  lock, re-read after the rename)
   and removes the entry in `release`. A launch whose start still reports the trust message raises a bare
   `RunnerError` as today.
 - **In-flight orders**: an order launched before PR 3 lives under the operator `HOME`; PR 3's merge note

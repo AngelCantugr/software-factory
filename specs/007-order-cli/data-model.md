@@ -48,9 +48,9 @@ Files live in `<artefact root>/<order_id>/transcripts/` (owner-only, mode 0700 d
 are free text in the store; there is no registry to change in `events.py`.
 
 The dispatch event's `approval_source` takes `operator_prompt`, `operator_terminal` or `operator_signal`,
-always passed explicitly: the core's default is removed in PR 2 and the 001 to 006 tests pass
-`operator_signal` themselves. A contract test asserts no module under `src/` calls `dispatch` without a
-source, and no shipped path passes `operator_signal`.
+always passed explicitly as the `source` key of the `approval` dict: the core's default is removed in
+PR 2 and every 001 to 006 caller passes `operator_signal` itself. A contract test asserts no module under
+`src/` calls `dispatch` without a source, and no shipped path passes `operator_signal`.
 
 ## New refusal codes
 
@@ -66,10 +66,12 @@ The sealed `launch_description.args` is unchanged (it is hashed). The per-order 
 the checkout in the order directory: `settings.json`, the file passed to `--settings`. Its content is a
 factory constant, so the expected SHA-256 is computed from the constant's canonical bytes at collect and
 is never stored in a file the agent can reach. `Outputs` gains `settings_unchanged: bool | None = None`
-(None for orders launched before this feature, detected by the file's absence).
+(None only when the runner was built without the hardening, which no shipped path does; an absent file is
+`False`, so deleting it is `SETTINGS_CHANGED`, never a skipped check).
 
 A new runner exception, `RunnerRefused(code)`, in `runner.py`, may be raised by `launch` only before it
-starts any process, with `code` from a frozen set (`RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE`,
+starts any process (the runner-home checks are the first statements of `_launch`, before `_checkout_root`
+and any `git` call, and `launch` re-raises `RunnerRefused` unchanged rather than wrapping it), with `code` from a frozen set (`RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE`,
 `RUNNER_AUTH_MISSING`). The core validates the code against the set and commits `launching -> failed`
 with that reason; any other exception, or an unknown code, stays `LAUNCH_OUTCOME_UNKNOWN`.
 

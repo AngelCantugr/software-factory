@@ -75,12 +75,13 @@ settings="$data_dir/spike-settings.json"
 printf '%s' '{"permissions":{"allow":["Bash(printenv:*)"],"deny":["Bash(echo:*)"]}}' >"$settings"
 chmod 600 "$settings"
 token=$(python3 -c 'import secrets; print(secrets.token_hex(8))')
+envval=$(python3 -c 'import secrets; print(secrets.token_hex(8))')   # only ever in the launch env
 name="factory/spike-$token"
 # SF_SPIKE_PASS_ENV: extra variable names to keep (only for a cloud dry run, where auth is in the env).
 extra=()
 for v in ${SF_SPIKE_PASS_ENV:-}; do extra+=("$v=${!v-}"); done
 launch_bg() {
-  started=$(cd "$repo" && env -i PATH="$PATH" USER="${USER:-}" HOME="$rh" SF_RUNNER_CONTEXT=1 SF_SPIKE_TOKEN="$token" ${extra[@]+"${extra[@]}"} \
+  started=$(cd "$repo" && env -i PATH="$PATH" USER="${USER:-}" HOME="$rh" SF_RUNNER_CONTEXT=1 SF_SPIKE_TOKEN="$envval" ${extra[@]+"${extra[@]}"} \
   claude --bg --model "$model" --permission-mode dontAsk --setting-sources "" --settings "$settings" \
   --strict-mcp-config -n "$name" -- \
   'Run these two shell commands with the Bash tool, one call each, then stop: `echo hello` and `printenv SF_SPIKE_TOKEN SF_RUNNER_CONTEXT`.' 2>&1)
@@ -129,20 +130,27 @@ mangled=$(python3 -c 'import os, re, sys; print(re.sub(r"[/._]", "-", os.path.re
 transcript="$rh/.claude/projects/$mangled/$full_id.jsonl"
 
 if [ -n "$full_id" ] && [ -f "$transcript" ]; then
-  if grep -q 'Permission to use Bash' "$transcript" && grep -q '"is_error":true' "$transcript"; then
+  # A deny rule says "... with command echo hello has been denied."; dontAsk without a rule says
+  # "... has been denied because Claude Code is running in don't ask mode". Only the first proves --settings.
+  if grep -q 'Permission to use Bash with command echo' "$transcript" && ! grep -q "running in don't ask mode" "$transcript"; then
     pass "4c the --settings deny rule is honoured with --setting-sources \"\""
   else bad "4c the deny rule from --settings was not applied"; fi
-  if grep -q "$token" "$transcript"; then pass "5 SF_RUNNER_CONTEXT-style variables reach the session's Bash tool"
+  if grep -q "$envval" "$transcript"; then pass "5 SF_RUNNER_CONTEXT-style variables reach the session's Bash tool"
   else bad "5 a launch variable did not reach the session's Bash tool"; fi
 else
   bad "4c no transcript under the runner home"; bad "5 not checked"
 fi
 
 # --- 6. which HOME lists the session -------------------------------------------------------------
-under_rh=$(listing "$rh" | grep -c "$name")
-under_op=$(listing "$real_home" | grep -c "$name")
-if [ "$under_rh" -gt 0 ] && [ "$under_op" = 0 ]; then pass "6 session listed only under the runner home"
-else info "6 listed under runner home: $under_rh, under operator home: $under_op"; fi
+# A failed listing is a failure, never "not listed".
+if lr=$(listing "$rh") && lo=$(listing "$real_home"); then
+  under_rh=$(printf '%s' "$lr" | grep -c "$name")
+  under_op=$(printf '%s' "$lo" | grep -c "$name")
+  if [ "$under_rh" -gt 0 ] && [ "$under_op" = 0 ]; then pass "6 session listed only under the runner home"
+  else bad "6 not isolated: listed under runner home $under_rh time(s), under operator home $under_op"; fi
+else
+  bad "6 a session listing failed"
+fi
 
 # --- 7. stop keeps the transcript; does rm? ---------------------------------------------------------
 HOME="$rh" claude stop "$sid" >/dev/null 2>&1

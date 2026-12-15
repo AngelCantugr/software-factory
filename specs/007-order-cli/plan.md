@@ -31,7 +31,7 @@ teardown choke point that cancel, auto-teardown and teardown share.
 
 **Storage**: the existing SQLite store, schema version 3; transcript files under
 `<data dir>/artefacts/<order id>/transcripts/` (0700 dirs, 0600 files) with their rows in `artefacts`;
-`<data dir>/config.json`; per-order `settings.json` and `settings.sha256` in the order's own directory.
+`<data dir>/config.json`; per-order `settings.json` in the order's own directory (its expected hash is the constant's).
 
 **Testing**: pytest via `uv run pytest -q`; fake runner and fake verifier with call counts; real temporary
 git repos and a stub `claude` for adapter tests (existing `tests/fakes/claude_stub.py`); `sf` driven
@@ -158,7 +158,10 @@ specs/007-order-cli/acceptance-runs.md, measures.md   # PR 6
   `tests/integration/test_store_migration.py` (v1 now lands at 3, `NEW_TABLES`); `tests/unit/test_errors.py`;
   `tests/contract/test_store_seam.py` (SEAM gains `sealed_hash`/`list_artefacts` reads);
   `tests/unit/test_actors.py`; `tests/contract/test_approval_surface.py` (closed source set); every 001 to
-  006 test that dispatches passes `source="operator_signal"` explicitly.
+  006 caller that builds `{"request_hash": h}` adds `"source": "operator_signal"`: the tests, plus
+  `tests/support/journey.py`, `procs_kill.py`, `procs_survivor.py`, `procs_swarm.py`,
+  `tests/support/defects.py`, `acceptance/test_claude_local_real.py` and
+  `acceptance/test_claude_local_observe_real.py`.
 - PR 3: the 21 `ClaudeLocalRunner(` constructions in `tests/integration/test_claude_local_crash.py`,
   `test_claude_local_launch.py`, `test_claude_local_launch_races.py`, `test_claude_local_lookup.py`,
   `test_claude_local_text.py`, `test_observation_poll.py`, `test_observation_release.py` and
@@ -167,13 +170,16 @@ specs/007-order-cli/acceptance-runs.md, measures.md   # PR 6
   `test_local_git_verifier.py` (~433, ~684); the five `LocalGitVerifier(` constructions
   (`test_local_git_verifier.py`, `test_verify_concurrency.py`, `test_verify_order.py`,
   `test_verify_real_git.py`, `acceptance/test_claude_local_observe_real.py`);
-  `tests/unit/test_verification_checks.py`; `tests/unit/test_errors.py`; cancel tests that expected `rm`.
-- PR 4: `tests/integration/test_cancel_teardown.py`, `test_observation_release.py`,
+  `tests/unit/test_verification_checks.py`; `tests/unit/test_errors.py`; cancel tests that expected `rm`;
+  `tests/unit/test_acceptance_wrapper.py` (the wrapper now reads `runner_home` from `config.json`).
+- PR 4: the inline fake runners in `tests/integration/test_observe.py`, `test_run_concurrency.py` and
+  `tests/unit/test_order_book.py` gain `save_transcripts`; `tests/integration/test_cancel_teardown.py`,
+  `test_observation_release.py`,
   `tests/unit/test_book_audit.py` and the journeys (new event-only types), `tests/unit/test_errors.py`,
   `tests/contract/test_store_seam.py` (`commit_artefacts`).
 - PR 5: `tests/contract/test_no_entry_points.py` (exactly `sf`), `tests/unit/test_entry_points.py` (RED
   case for the allowed script).
-- PR 6: `tests/unit/test_acceptance_wrapper.py` (new target), `tests/contract/test_sc_coverage.py`.
+- PR 6: `tests/unit/test_acceptance_wrapper.py` (the `sf` target), `tests/contract/test_sc_coverage.py`.
 
 `tests/contract/test_store_seam.py` forbids `reconcile`, `last_commit`, `recovered`, `write_request` and
 `order.lock` anywhere in `src` and `tests`, fixtures and docstrings included.
@@ -183,8 +189,10 @@ specs/007-order-cli/acceptance-runs.md, measures.md   # PR 6
 Detail lives in [contracts/](contracts/), [data-model.md](data-model.md) and [research.md](research.md).
 The points a task writer must not miss:
 
-1. **Gate before core.** `sf order dispatch` runs every check in `contracts/cli.md` before calling
-   `sealed_hash` and `dispatch`; a refusal consumes nothing. The core validates the explicit source
+1. **Gate before core.** `sf order dispatch` reads `sealed_hash` first (it never refuses on status), runs
+   every check in `contracts/cli.md`, shows the hash prefix in the terminal prompt, then calls `dispatch`,
+   which keeps its own status refusals and audit event (a RED case: a second dispatch is
+   `ALREADY_DISPATCHED`); a refusal consumes nothing. The core validates the explicit source
    against the closed set, so a CLI bug cannot record a new one.
 2. **Homes come from the password database.** The user home, the data dir and the settings files are
    found from `pwd`, never `HOME`; a `HOME` that differs from it is itself a runner marker.
@@ -217,13 +225,17 @@ worktree.
 | 6 | `007-order-cli-6-acceptance` | wrapper target, real-CLI test, `acceptance-runs.md`, `measures.md`, SC coverage. Merge waits for one real paid run by Angel | SC-001 to SC-006 |
 
 Because R3 runs before tasks, no layer waits on a spike; if R3 had failed, nothing would be built yet.
+A Mac result that passes but changes a promise (the marker does not propagate, so SC-001 becomes the
+typed-confirmation path; or the auth step is `setup-token` rather than login) gets a short product
+re-review of the plan before tasks, not only an outright FAIL.
 Between PR 2 and PR 5 no shipped path records a new source: the core requires one and only tests pass it.
 
 **FR to test**: FR-001 `test_no_entry_points.py`, `test_entry_points.py`; FR-002 `test_status_writes.py`,
 `test_cli_parse.py`; FR-003 `test_cli_parse.py` (one RED case per refusal code); FR-004
 `test_cli_dispatch.py` (table over markers, TTY, rules), `test_dispatch_source.py`,
 `test_no_dispatch_allow.py`, `test_user_settings.py`; FR-005 to FR-005c `test_cli_journey.py`; FR-006 and
-FR-007 `test_cli_parse.py`; FR-008 to FR-010 `test_runner_home.py`, `test_launch_refused.py`; FR-008a
+FR-007 `test_cli_parse.py`; FR-008 to FR-010 `test_runner_home.py`, `test_launch_refused.py` (all three `RunnerRefused` codes,
+including a lapsed auth probe, and the `next=sf runner setup` field); FR-008a
 `test_local_git_verifier.py`; FR-011 `test_claude_local_launch.py`; FR-012 `test_verification_checks.py`;
 FR-013 to FR-016 `test_transcript_capture.py`; FR-017, FR-018 `test_cli_report.py`; FR-019
 `test_store_migration_v3.py`, `test_store_migration.py`; FR-020 `test_constitution_version.py`.
@@ -249,6 +261,7 @@ PR 6's merge, and the acceptance order itself does not count.
 | Agent commits fail with no git identity in the runner home | `.gitconfig` with name and email only, written by setup |
 | A transcript copy is partial after a crash | temp, fsync, link; rows after files; retry idempotent |
 | Migration rebuild loses rows or a bad PR 2 has no rollback | integrity checks before commit, 1,000-order test, backup before upgrade |
+| Concurrent launches, releases and live sessions all rewrite the runner home's `.claude.json` | one runner-home-wide lock around every factory write (launch trust flag, release removal); re-read after the rename and refuse to start `--bg` if the flag is missing; Claude's own concurrent writes can still race one factory write, which then shows as an untrusted start (a bare `RunnerError`, retried by a later order), named as a residual |
 | `~/.claude/settings.json` is a symlink or changed by Claude Code during setup | refused with fixed codes, never replaced |
 | CI must reach PyPI for `uv_build` once `package = true` | PR 5 risk; CI already runs `uv run`, the PR checks it is green |
 

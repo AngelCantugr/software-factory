@@ -12,7 +12,7 @@ Problem = "TRANSCRIPT_UNSAFE" | "TRANSCRIPT_ABSENT"                    # fixed c
 
 The fake runner implements it with scripted results and call counts; a runner with no transcripts returns
 `Saved((), ("TRANSCRIPT_ABSENT",))`. The core validates `Saved` as untrusted, as it does `Poll`:
-`rel_path` matches `transcripts/[A-Za-z0-9._/-]{1,190}` with no `..`, `sha256` is 64 lowercase hex,
+`rel_path` matches `transcripts/[A-Za-z0-9._/-]{1,188}` (200 bytes at most, the store bound) with no `..`, `sha256` is 64 lowercase hex,
 `bytes` a non-negative int, problems from the closed set. An invalid `Saved` is treated as a capture
 failure.
 
@@ -31,7 +31,8 @@ Order, for teardown, auto-teardown from `observe_order` and `cancel_order`:
 
 1. `cancel` (if stopping) → request-hash check → `save_transcripts` → one store write → `release`.
 2. `RunnerError` or invalid `Saved` → no `release`; record `teardown_incomplete` with reason
-   `TRANSCRIPT_NOT_SAVED` once (as 005 records its teardown failures, so `observe_order`, which drops the
+   `TRANSCRIPT_NOT_SAVED` once per (type, reason), so an earlier `TEARDOWN_INCOMPLETE` does not hide it
+   (`_commit_teardown` today dedupes by type only; PR 4 changes it and a test pins it) (as 005 records its teardown failures, so `observe_order`, which drops the
    returned code, still leaves a trace); `teardown_order` returns the refusal; a retry repeats from 1
    because `_owes_teardown` checks only for `released`.
 3. The store write is one new store operation, `commit_artefacts(order_id, files, problems, version)`

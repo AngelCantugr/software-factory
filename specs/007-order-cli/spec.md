@@ -265,7 +265,8 @@ denials; compare the report to a hand count.
 - **FR-002**: `sf` MUST offer these commands and no others: `order new`, `order seal`,
   `order dispatch`, `order status`, `order teardown`, `order cancel`, `order list`, `report week`
   and `runner setup`. Each MUST call only the core's public operations (create, seal, dispatch,
-  resolve, observe, verify, teardown, cancel, get, list), with two named exceptions: `runner setup`
+  resolve, observe, verify, teardown, cancel, and the reads get, list, events, sealed hash and
+  artefact list), with two named exceptions: `runner setup`
   calls the runner adapter's setup, and `report week` only reads events and saved artefacts. No
   command may hold lifecycle logic or write to the store directly. A contract test MUST assert that an order's status is written
   only through the lifecycle transition function.
@@ -358,9 +359,9 @@ denials; compare the report to a hand count.
   ends `failed` through the normal launch-failure path.
 - **FR-011**: Each launch MUST pass a settings file the factory writes into the order's own
   directory (outside the worktree). It MUST deny every `sf` command and `git push`, and its
-  SHA-256 MUST be recorded at launch. Every launch MUST also set the factory's runner marker
+  content MUST be a fixed factory constant. Every launch MUST also set the factory's runner marker
   variable in the session environment. At collect, the runner MUST report in its outputs whether the
-  file still has that hash.
+  file is still present with exactly the constant's SHA-256; a missing file counts as changed.
 - **FR-012**: Verification MUST record a `settings` check for every order launched under this
   feature: `pass` when the settings file is unchanged, `fail` with reason `SETTINGS_CHANGED`
   otherwise. A `fail` makes the order `partial`, as for any other failing check (006). This feature

@@ -10,14 +10,22 @@ the two `acceptance/` tests gain them in PR 3. `LocalGitVerifier(root, runner_ho
 
 ## Launch (spec FR-008 to FR-012)
 
-Before `claude --bg`, and before any process is started:
+Before `claude --bg`, and before any process is started. Steps 1 and 1b are the first statements of
+`_launch`, ahead of `_checkout_root` and every `git` call; `launch` re-raises `RunnerRefused` unchanged
+(every other exception is still wrapped in a bare `RunnerError`). `sf` builds the runner with `root` from
+`config.json` or the password-database home, never `Path.home()`.
 
 1. `runner_home` missing on disk → `RunnerRefused("RUNNER_HOME_UNSET")`; containing any FR-010 location
    (checked with `lstat`, never followed) → `RunnerRefused("RUNNER_HOME_UNSAFE")`. The core commits
    `launching -> failed` with that reason (data model). Nothing prints a path.
+1b. `claude auth status --json` with `HOME=<runner home>` and a 15 s timeout (the probe `runner setup`
+   uses) not reporting `loggedIn: true` → `RunnerRefused("RUNNER_AUTH_MISSING")`. The dispatch pre-check
+   runs the same probe, so the launch-time check is the backstop for a token that lapsed in between.
 2. Write `<order dir>/settings.json` (0600) with the constant
    `{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}` in canonical JSON bytes.
-2a. Write the trust flag for the worktree into `<runner home>/.claude.json` (R11); `release` removes it.
+2a. Under a runner-home-wide lock (`realpath(runner_home)`, not the order lock), read-modify-write the
+   trust flag for the worktree into `<runner home>/.claude.json` (R11), then re-read it and raise a bare
+   `RunnerError` if the flag is missing. `release` removes the entry under the same lock.
 3. Launch environment: `PATH`, `USER`, `HOME=<runner home>`, `SF_RUNNER_CONTEXT=1`, set explicitly for
    the `--bg` call only. `ENV_ALLOWLIST` is unchanged.
 4. Command: the existing arguments plus `--settings <order dir>/settings.json`. `--setting-sources ""`
@@ -35,8 +43,8 @@ Before `claude --bg`, and before any process is started:
 ## Collect
 
 `Outputs.settings_unchanged` = SHA-256 of the file equals SHA-256 of the constant's canonical bytes;
-`False` when different or unreadable or a symlink; `None` when the file is absent (an order launched
-before this feature). The expected value is never stored where the agent can write.
+`False` when different, unreadable, a symlink **or absent** (a RED test: file deleted after launch →
+`fail`, `SETTINGS_CHANGED`). The expected value is never stored where the agent can write.
 
 ## Verification
 
