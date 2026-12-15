@@ -133,44 +133,52 @@
 
 ### Process identity
 
-- [ ] T061 [RED] Write failing test: `process_identity.start_time(pid)` returns the integer start ticks from `/proc` where available and, with `/proc` absent (monkeypatched), the `ps -o lstart=` text read with `LC_ALL=C` and `TZ=UTC`; it returns `None` for a dead pid; `core._pid_start` is gone from `core.py` — `tests/unit/test_process_identity.py::test_start_time_reads` (FR-009)
-- [ ] T062 [GREEN] Move the pid and start-time read into a shared module and import it from `core.py` — `src/software_factory/process_identity.py`, `src/software_factory/core.py` (FR-009) (pairs: T061)
+- [x] T061 [RED] Write failing test: `process_identity.start_time(pid)` returns the integer start ticks from `/proc` where available and, with `/proc` absent (monkeypatched), the `ps -o lstart=` text read with `LC_ALL=C` and `TZ=UTC`; it returns `None` for a dead pid; `core._pid_start` is gone from `core.py` — `tests/unit/test_process_identity.py::test_start_time_reads` (FR-009)
+- [x] T062 [GREEN] Move the pid and start-time read into a shared module and import it from `core.py` — `src/software_factory/process_identity.py`, `src/software_factory/core.py` (FR-009) (pairs: T061)
 
 ### Git facts on real repositories
 
-- [ ] T063 [RED] Write failing test: `head` returns the 40-hex tip of `refs/heads/<branch>` and `None` for an unknown branch; `is_ancestor` and `count_commits` are right for a linear history, a diverged base (not an ancestor) and equal base and head — `tests/integration/test_local_git_verifier.py::test_head_ancestry_and_counts` (FR-004)
-- [ ] T064 [GREEN] Implement the adapter's git helper (list argv, no shell, environment `PATH` `HOME` `USER`, a timeout on every call) and the three methods — `src/software_factory/verifiers/__init__.py`, `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T063)
-- [ ] T065 [RED] Write failing test: `file_kind` is `file` for a regular blob, `absent` for a missing path, `unsafe` for a symlink, a directory, an absolute path, a `..` component and a NUL; `read_file` returns the text and raises for a file over 1 MiB — `tests/integration/test_local_git_verifier.py::test_file_facts_never_follow_links` (FR-004; Edge Cases)
-- [ ] T066 [GREEN] Implement `file_kind`, `file_size` and `read_file` with `ls-tree` and `cat-file` — `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T065)
-- [ ] T067 [RED] Write failing test: a repository whose configuration defines `core.hooksPath`, a `hook.<name>.*` command and a `post-checkout` hook sees none run during any adapter call, and a git call that exceeds its injected timeout raises — `tests/integration/test_local_git_verifier.py::test_hooks_off_and_timeouts` (FR-006, FR-007)
-- [ ] T068 [GREEN] Run every git call with hooks disabled (`_hooks_off` approach), `core.fsmonitor=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1` — `src/software_factory/verifiers/local_git.py` (FR-006) (pairs: T067)
+- [x] T063 [RED] Write failing test: `head` returns the 40-hex tip of `refs/heads/<branch>` and `None` for an unknown branch; `is_ancestor` and `count_commits` are right for a linear history, a diverged base (not an ancestor) and equal base and head — `tests/integration/test_local_git_verifier.py::test_head_ancestry_and_counts` (FR-004)
+- [x] T064 [GREEN] Implement the adapter's git helper (list argv, no shell, environment `PATH` `HOME` `USER`, a timeout on every call) and the three methods — `src/software_factory/verifiers/__init__.py`, `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T063)
+- [x] T065 [RED] Write failing test: `file_kind` is `file` for a regular blob, `absent` for a missing path, `unsafe` for a symlink, a directory, an absolute path, a `..` component and a NUL; `read_file` returns the text and raises for a file over 1 MiB — `tests/integration/test_local_git_verifier.py::test_file_facts_never_follow_links` (FR-004; Edge Cases)
+- [x] T066 [GREEN] Implement `file_kind`, `file_size` and `read_file` with `ls-tree` and `cat-file` — `src/software_factory/verifiers/local_git.py` (FR-004) (pairs: T065)
+- [x] T067 [RED] Write failing test: a repository whose configuration defines `core.hooksPath`, a `hook.<name>.*` command and a `post-checkout` hook sees none run during any adapter call, and a git call that exceeds its injected timeout raises — `tests/integration/test_local_git_verifier.py::test_hooks_off_and_timeouts` (FR-006, FR-007)
+- [x] T068 [GREEN] Run every git call with hooks disabled (`_hooks_off` approach), `core.fsmonitor=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1` — `src/software_factory/verifiers/local_git.py` (FR-006) (pairs: T067)
 
 ### Throwaway checkout and commands
 
-- [ ] T069 [RED] Write failing test: `run_commands` makes `<root>/<order_id>/<token>` as a shared clone detached at exactly `head`, runs every argv with the checkout as working directory, and removes the directory and an empty `<order_id>` parent on success, on a timeout and on an exception — `tests/integration/test_local_git_verifier.py::test_checkout_is_exact_and_always_removed` (FR-005, SC-005)
-- [ ] T070 [GREEN] Implement the clone, detach, run loop and removal in a `finally`, with a swallowed removal failure — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T069)
-- [ ] T071 [RED] Write failing test: a clone that cannot be made (unwritable root, missing repo) raises and leaves no directory; a removal failure after the results exist is swallowed and the results are returned — `tests/integration/test_local_git_verifier.py::test_setup_failure_raises_and_cleanup_failure_is_swallowed` (FR-005)
-- [ ] T072 [GREEN] Separate setup failures from removal failures — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T071)
-- [ ] T073 [RED] Write failing test: the command sees exactly `PATH` (absolute entries only), `HOME` and `USER`, no stdin; a unique marker written to stdout or stderr appears in no return value, file under the root, log or exception; exit codes (0, 3, a signal as negative) and `FileNotFoundError` as `not_started` are returned — `tests/integration/test_local_git_verifier.py::test_environment_output_and_exit_codes` (FR-005, FR-007, SC-005)
-- [ ] T074 [GREEN] Start each command with `Popen(argv, cwd, env, DEVNULL streams, start_new_session=True, shell=False)` — `src/software_factory/verifiers/local_git.py` (FR-005, FR-007) (pairs: T073)
-- [ ] T075 [RED] Write failing test: a command that never exits is stopped at the injected per-command limit with its children, a command that exits 0 leaving a background child has the child killed, and the total bound (`seconds_left` counted on an injected wall clock, one jump past the limit with a command running) stops the running command and returns the rest `timed_out` with duration 0 — `tests/integration/test_local_git_verifier.py::test_time_bounds_and_group_kill` (FR-006, SC-005)
-- [ ] T076 [GREEN] Wait in 0.25 s slices against the injected wall clock and `killpg` after every command — `src/software_factory/verifiers/local_git.py` (FR-006) (pairs: T075)
-- [ ] T077 [RED] Write failing test: `on_group(pgid, started_at)` is called before each wait with the group of the running command; a command that runs `git branch x`, `git tag y` and `git config a b` inside the checkout leaves the source repository's refs, tags and configuration identical, and two runs add no commit to the order's branch — `tests/integration/test_local_git_verifier.py::test_group_callback_and_source_repo_untouched` (FR-002, FR-005)
-- [ ] T078 [GREEN] Call `on_group` before the wait — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T077)
+- [x] T069 [RED] Write failing test: `run_commands` makes `<root>/<order_id>/<token>` as a shared clone detached at exactly `head`, runs every argv with the checkout as working directory, and removes the directory and an empty `<order_id>` parent on success, on a timeout and on an exception — `tests/integration/test_local_git_verifier.py::test_checkout_is_exact_and_always_removed` (FR-005, SC-005)
+- [x] T070 [GREEN] Implement the clone, detach, run loop and removal in a `finally`, with a swallowed removal failure — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T069)
+- [x] T071 [RED] Write failing test: a clone that cannot be made (unwritable root, missing repo) raises and leaves no directory; a removal failure after the results exist is swallowed and the results are returned — `tests/integration/test_local_git_verifier.py::test_setup_failure_raises_and_cleanup_failure_is_swallowed` (FR-005)
+- [x] T072 [GREEN] Separate setup failures from removal failures — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T071)
+- [x] T073 [RED] Write failing test: the command sees exactly `PATH` (absolute entries only), `HOME` and `USER`, no stdin; a unique marker written to stdout or stderr appears in no return value, file under the root, log or exception; exit codes (0, 3, a signal as negative) and `FileNotFoundError` as `not_started` are returned — `tests/integration/test_local_git_verifier.py::test_environment_output_and_exit_codes` (FR-005, FR-007, SC-005)
+- [x] T074 [GREEN] Start each command with `Popen(argv, cwd, env, DEVNULL streams, start_new_session=True, shell=False)` — `src/software_factory/verifiers/local_git.py` (FR-005, FR-007) (pairs: T073)
+- [x] T075 [RED] Write failing test: a command that never exits is stopped at the injected per-command limit with its children, a command that exits 0 leaving a background child has the child killed, and the total bound (`seconds_left` counted on an injected wall clock, one jump past the limit with a command running) stops the running command and returns the rest `timed_out` with duration 0 — `tests/integration/test_local_git_verifier.py::test_time_bounds_and_group_kill` (FR-006, SC-005)
+- [x] T076 [GREEN] Wait in 0.25 s slices against the injected wall clock and `killpg` after every command — `src/software_factory/verifiers/local_git.py` (FR-006) (pairs: T075)
+- [x] T077 [RED] Write failing test: `on_group(pgid, started_at)` is called before each wait with the group of the running command; a command that runs `git branch x`, `git tag y` and `git config a b` inside the checkout leaves the source repository's refs, tags and configuration identical, and two runs add no commit to the order's branch — `tests/integration/test_local_git_verifier.py::test_group_callback_and_source_repo_untouched` (FR-002, FR-005)
+- [x] T078 [GREEN] Call `on_group` before the wait — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T077)
 
 ### Liveness, stop and cleanup
 
-- [ ] T079 [RED] Write failing test (real processes): `holder_alive` is true for a live pid with its start time, false for a dead pid or a live pid with another start time, and true when the start time is unreadable; `stop_group` kills the group only when its start time is readable and matches, leaves a sibling process of the caller's own group alive, and never signals a group whose start time is unreadable — `tests/integration/test_local_git_verifier.py::test_holder_liveness_and_stop_group` (FR-009)
-- [ ] T080 [GREEN] Implement `holder_alive` and `stop_group` on `process_identity` — `src/software_factory/verifiers/local_git.py` (FR-009) (pairs: T079)
-- [ ] T081 [RED] Write failing test: `clean(order_id)` removes that order's leftover directories and those of orders with no live claim, plus empty parents; a root that is a symlink, not owned or not mode 0700 is refused; a symlink planted inside a leftover directory is not followed on removal — `tests/integration/test_local_git_verifier.py::test_clean_and_root_safety` (FR-005, FR-007)
-- [ ] T082 [GREEN] Open the root with `safe_paths` semantics, sweep leftovers and remove without following links — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T081)
+- [x] T079 [RED] Write failing test (real processes): `holder_alive` is true for a live pid with its start time, false for a dead pid or a live pid with another start time, and true when the start time is unreadable; `stop_group` kills the group only when its start time is readable and matches, leaves a sibling process of the caller's own group alive, and never signals a group whose start time is unreadable — `tests/integration/test_local_git_verifier.py::test_holder_liveness_and_stop_group` (FR-009)
+- [x] T080 [GREEN] Implement `holder_alive` and `stop_group` on `process_identity` — `src/software_factory/verifiers/local_git.py` (FR-009) (pairs: T079)
+- [x] T081 [RED] Write failing test: `clean(order_id)` removes that order's leftover directories and those of orders with no live claim, plus empty parents; a root that is a symlink, not owned or not mode 0700 is refused; a symlink planted inside a leftover directory is not followed on removal — `tests/integration/test_local_git_verifier.py::test_clean_and_root_safety` (FR-005, FR-007)
+- [x] T082 [GREEN] Open the root with `safe_paths` semantics, sweep leftovers and remove without following links — `src/software_factory/verifiers/local_git.py` (FR-005) (pairs: T081)
 
 ### Real-repository sweep
 
-- [ ] T083 [RED] Write failing test (seeded, small): generated repositories (linear, diverged, no commit past base, symlinked and empty report, task file states) give the same rows through `local_git` as through `FakeVerifier` loaded with the same facts — `tests/integration/test_local_git_verifier.py::test_real_and_fake_agree_on_generated_repositories` (SC-001, SC-002)
-- [ ] T084 [GREEN] If the sweep is red, fix the disagreement it names in the adapter or the fake; if green, record no change — `src/software_factory/verifiers/local_git.py`, `tests/fakes/verifier.py` (SC-001) (pairs: T083)
-- [ ] T085 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-017)
+- [x] T083 [SKIP-TDD: guard over behaviour the earlier pairs built; it already holds] Write guard test (passes on arrival by design): (seeded, small) generated repositories (linear, diverged, no commit past base, symlinked and empty report, task file states) give the same rows through `local_git` as through `FakeVerifier` loaded with the same facts — `tests/integration/test_local_git_verifier.py::test_real_and_fake_agree_on_generated_repositories` (SC-001, SC-002)
+- [x] T084 [SKIP-TDD: the sweep passes; closed with no code change] If the sweep is red, fix the disagreement it names in the adapter or the fake; if green, record no change — `src/software_factory/verifiers/local_git.py`, `tests/fakes/verifier.py` (SC-001)
+### No push remote in the checkout
+
+- [x] T127 [RED] Write failing test (real repository): inside a verify command the checkout lists no remote, `git push` and `git push origin` fail, and the source repository's branches and tags are unchanged — `tests/integration/test_local_git_verifier.py::test_checkout_has_no_push_remote` (FR-002)
+- [x] T128 [GREEN] Remove the shared clone's `origin` remote before any verify command runs — `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T127)
+
+### PR 3 check
+
+- [x] T085 [VERIFY: check] PR 3 suite is green with 0 skipped (FR-017)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=01b03875103de66c2bd14f2a3d52da508b6cb6eb log-sha256=3c44a00b3fe72934ed154da0b0e6b62a02003572c20c94f4a417b2728c59c5be at=2026-12-10T23:49:58Z
 
 ---
 
@@ -215,8 +223,8 @@
 
 ### End to end on a real repository
 
-- [ ] T104 [RED] Write failing test: with the stand-in runner, `local_git` and a temporary repository, Story 1 scenarios 1 to 4 end as stated, including the S3 replay (failing-test-only commit is `partial`, failing test plus its fix is `delivered`), the branch ref and tags are identical before and after, and a retry after `OUTPUTS_UNAVAILABLE` adds no commit — `tests/integration/test_verify_real_git.py::test_story_one_on_a_real_repository` (FR-002, FR-005, SC-001)
-- [ ] T105 [GREEN] If the end-to-end run is red, fix the wiring defect it names; if green, record no change — `src/software_factory/verification.py`, `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T104)
+- [ ] T104 [SKIP-TDD: guard over behaviour the earlier pairs built; it already holds] Write guard test (passes on arrival by design): with the stand-in runner, `local_git` and a temporary repository, Story 1 scenarios 1 to 4 end as stated, including the S3 replay (failing-test-only commit is `partial`, failing test plus its fix is `delivered`), the branch ref and tags are identical before and after, and a retry after `OUTPUTS_UNAVAILABLE` adds no commit — `tests/integration/test_verify_real_git.py::test_story_one_on_a_real_repository` (FR-002, FR-005, SC-001)
+- [ ] T105 [SKIP-TDD: fix only if the T104 guard is red; if green, record no change] If the end-to-end run is red, fix the wiring defect it names; if green, record no change — `src/software_factory/verification.py`, `src/software_factory/verifiers/local_git.py` (FR-002)
 - [ ] T106 [SKIP-TDD: test-only wiring, no production code; the sweep and seam guard are themselves the tests] `verify_order` joins the refusal sweep (every refusal code in order, no event written) and the seam guard allows the new store operations (`claim_verification`, `release_claim`, `read_verification`, `read_claim`, `record_command_group`; plan.md lists three and is amended) — `tests/integration/test_refusal_sweep.py`, `tests/contract/test_store_seam.py` (FR-001, FR-017)
 
 ### Teardown amendment

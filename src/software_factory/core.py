@@ -6,6 +6,7 @@ import threading
 import time
 from datetime import UTC, datetime
 
+from software_factory import process_identity
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
 from software_factory.events import _event
 from software_factory.hashing import check_sealed_values, request_hash
@@ -137,16 +138,6 @@ def _scan_draft(draft: dict) -> None:
     if isinstance(predicate, dict) and "verify" in predicate:
         scanned["deliverable_predicate"] = {"verify": predicate["verify"]}
     scan_secrets(scanned)
-
-
-def _pid_start(pid: int) -> int | None:
-    """Start time of `pid` in clock ticks (/proc/<pid>/stat field 22); None where unavailable."""
-    try:
-        with open(f"/proc/{pid}/stat") as fh:
-            stat = fh.read()
-        return int(stat[stat.rindex(")") + 2 :].split()[19])
-    except (OSError, ValueError, IndexError):
-        return None
 
 
 _MAX_ID_ATTEMPTS = 8
@@ -446,7 +437,7 @@ class OrderCore(RunControl):
         except OSError:
             pass  # exists but is not ours to signal
         recorded = marker.get("pid_start")
-        current = _pid_start(pid)
+        current = process_identity.proc_start_ticks(pid)
         # A live pid that started at another time is a reused pid, not the launcher.
         return recorded is None or current is None or recorded == current
 
@@ -501,7 +492,7 @@ class OrderCore(RunControl):
                 "pid": os.getpid(),
                 "process_token": token,
                 "started_at": now,
-                "pid_start": _pid_start(os.getpid()),
+                "pid_start": process_identity.proc_start_ticks(os.getpid()),
             },
             "updated_at": now,
         }

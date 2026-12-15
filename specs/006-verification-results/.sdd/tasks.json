@@ -881,6 +881,18 @@
         "src/software_factory/lifecycle.py"
       ],
       "depends_on_packages": []
+    },
+    "T127": {
+      "expected_files": [
+        "tests/integration/test_local_git_verifier.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T128": {
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ],
+      "depends_on_packages": []
     }
   }
 }
