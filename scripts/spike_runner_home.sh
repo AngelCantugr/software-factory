@@ -35,7 +35,6 @@ if [ "$unsafe" = 0 ] && [ "$mode" = 700 ]; then pass "1 runner home exists, 0700
 # and passed to runner-home sessions as CLAUDE_CODE_OAUTH_TOKEN.
 token_file="$data_dir/runner-token"
 tok=""
-[ -f "$token_file" ] && tok=$(cat "$token_file")
 rclaude() {
   if [ -n "$tok" ]; then HOME="$rh" CLAUDE_CODE_OAUTH_TOKEN="$tok" claude "$@"; else HOME="$rh" claude "$@"; fi
 }
@@ -46,6 +45,13 @@ try:
 except ValueError:
     sys.exit(1)
 sys.exit(0 if isinstance(d, dict) and d.get("loggedIn") is True else 1)'; }
+# On macOS the login keychain is found through the user session, not HOME: an existing login can be READ
+# under the runner home even though a new one cannot be SAVED there. So try with no token first, then a
+# saved token, and ask for a new one only if both fail.
+if ! authed && [ -f "$token_file" ]; then
+  tok=$(command cat "$token_file")
+  authed || tok=""
+fi
 # Never on macOS: a login there asks the keychain under the wrong HOME and pops "Keychain Not Found".
 if ! authed && [ -z "$tok" ] && [ "$(uname -s)" != Darwin ]; then
   info "2 not signed in under the runner home; trying: HOME=<runner home> claude auth login"
@@ -112,7 +118,11 @@ git -C "$repo" init -q && git -C "$repo" -c user.name=spike -c user.email=spike@
 # --- 3. a one-line print run under the runner HOME --------------------------------------------------
 out=$(cd "$repo" && rclaude -p --model "$model" --setting-sources "" --strict-mcp-config \
   'Reply with exactly the word PONG.' 2>/dev/null)
-case "$out" in *PONG*) pass "3 claude -p answers under the runner home";; *) bad "3 claude -p did not answer under the runner home";; esac
+case "$out" in
+  *PONG*) pass "3 claude -p answers under the runner home$([ -n "$tok" ] && echo ' (token)' || echo ' (existing keychain login)')";;
+  *) err=$(cd "$repo" && rclaude -p --model "$model" --setting-sources "" --strict-mcp-config 'Reply PONG' 2>&1 | grep -o 'API Error: [0-9]*' | head -1)
+     bad "3 claude -p did not answer under the runner home ${err:+($err)}";;
+esac
 
 # --- 4 to 7. a --bg session with --settings under an empty setting-source list ----------------------
 settings="$data_dir/spike-settings.json"
