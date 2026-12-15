@@ -1,4 +1,4 @@
-"""Opening and initialising the SQLite store (FR-001, FR-002, FR-003, FR-010, FR-011, SC-008)."""
+"""Opening and initialising the SQLite store (FR-001, FR-002, FR-003, FR-010, FR-011, FR-019, SC-008)."""
 
 import os
 import re
@@ -58,7 +58,7 @@ def test_new_store_is_owner_only_wal_full_sync(store_root):
         assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert conn.execute("PRAGMA trusted_schema").fetchone()[0] == 0
         assert conn.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
         if sys.platform == "darwin":
             assert conn.execute("PRAGMA fullfsync").fetchone()[0] == 1
             assert conn.execute("PRAGMA checkpoint_fullfsync").fetchone()[0] == 1
@@ -100,7 +100,7 @@ def test_broad_permissions_refused(store_root, name):
 
 
 def test_newer_schema_refused_without_side_files(store_root):
-    make_db(store_root, application_id=APPLICATION_ID, user_version=3, tables=True)
+    make_db(store_root, application_id=APPLICATION_ID, user_version=4, tables=True)
     before = snapshot(store_root)
     refused(ReasonCode.STORE_SCHEMA_UNSUPPORTED, store_root)
     assert snapshot(store_root) == before
@@ -243,19 +243,19 @@ def test_sqlite_version_floor(store_root, monkeypatch):
     assert not (store_root / DB).exists()
 
 
-def test_schema_matches_data_model(store_root):
+def test_schema_v3_matches_data_model(store_root):
     with SqliteStore(store_root):
         pass
     with raw(store_root) as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == 2, f"a fresh store must be schema version 2, got {version}"
+        assert version == 3, f"a fresh store must be schema version 3 (FR-019), got {version}"
         assert conn.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
         assert tables == {
             "orders", "requests", "approvals", "attempts", "responses", "events",
-            "verifications", "verification_checks", "verify_claims",
-        }, "schema version 2 adds exactly verifications, verification_checks and verify_claims"
+            "verifications", "verification_checks", "verify_claims", "artefacts",
+        }, "schema version 3 adds exactly the artefacts table to version 2's tables (FR-019)"
 
         columns, nullable = {}, {}
         for table in ("verifications", "verification_checks", "verify_claims"):
@@ -303,12 +303,16 @@ def test_schema_matches_data_model(store_root):
             ("events", ("type", "order_id")),
             ("verifications", ("outcome",)),
             ("verification_checks", ("kind", "reason")),
-        }, "the indexes must be those of 002 plus verifications(outcome) and verification_checks(kind, reason)"
+            ("artefacts", ("kind",)),
+        }, "the indexes must be those of 002 and 006 plus artefacts(kind), the rebuilt verification_checks index kept"
 
         assert {
             "events_no_update", "events_no_delete", "requests_sealed_no_update",
             "approvals_one_per_order", "attempts_one_per_order", "orders_no_delete",
             "orders_verdict_needs_verification", "checks_only_while_running",
+            "verifications_no_update", "verifications_no_delete", "verifications_no_replace",
+            "verification_checks_no_update", "verification_checks_no_delete",
+            "verification_checks_no_replace",
         } <= triggers, "the schema must have the triggers data-model.md names"
         guarded = {
             (table, re.search(r"\b(UPDATE|DELETE|INSERT)\b", sql.split(name, 1)[1]).group(1))
@@ -316,10 +320,31 @@ def test_schema_matches_data_model(store_root):
                 "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='trigger'"
             )
         }
-        for table in ("verifications", "verification_checks"):
+        for table in ("verifications", "verification_checks", "artefacts"):
             for operation in ("UPDATE", "DELETE", "INSERT"):
                 assert (table, operation) in guarded, f"{table} needs a trigger guarding {operation}"
         assert not {entry for entry in guarded if entry[0] == "verify_claims"}, "verify_claims stays mutable"
+
+        # The artefacts table of data-model.md (FR-019).
+        info = conn.execute("PRAGMA table_info(artefacts)").fetchall()
+        assert {row[1]: row[2].upper() for row in info} == {
+            "order_id": "TEXT", "seq": "INTEGER", "kind": "TEXT", "rel_path": "TEXT",
+            "sha256": "TEXT", "bytes": "INTEGER", "saved_at": "TEXT",
+        }, "artefacts must have exactly the columns and types of data-model.md"
+        primary = [row[1] for row in sorted(info, key=lambda row: row[5]) if row[5]]
+        assert primary == ["order_id", "seq"], f"artefacts primary key must be (order_id, seq), got {primary}"
+        unique = {
+            tuple(c[2] for c in conn.execute(f"PRAGMA index_info({index[1]})"))
+            for index in conn.execute("PRAGMA index_list(artefacts)")
+            if index[2]
+        }
+        assert ("order_id", "kind", "rel_path") in unique, "artefacts must be unique on (order_id, kind, rel_path)"
+        foreign = [(row[2], row[3], row[4]) for row in conn.execute("PRAGMA foreign_key_list(artefacts)")]
+        assert foreign == [("orders", "order_id", "order_id")], f"artefacts.order_id must reference orders, got {foreign}"
+        (sql,) = conn.execute("SELECT sql FROM sqlite_master WHERE name='artefacts'").fetchone()
+        assert re.search(r"CHECK\s*\(\s*kind\s+IN\s*\(\s*'transcript'\s*\)\s*\)", sql), (
+            "artefacts.kind must be limited to 'transcript' by a CHECK"
+        )
     with SqliteStore(store_root):
         pass
     with raw(store_root) as conn:
@@ -346,7 +371,7 @@ def test_header_current_without_connecting(store_root):
         store.list_order_ids()
         with open(store_root / DB, "rb") as fh:
             header = fh.read(100)
-        assert struct.unpack(">I", header[60:64])[0] == 2
+        assert struct.unpack(">I", header[60:64])[0] == 3
         assert struct.unpack(">I", header[68:72])[0] == APPLICATION_ID
 
 

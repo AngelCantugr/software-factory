@@ -1,6 +1,7 @@
-"""What the schema itself refuses (FR-004, FR-005, FR-006, SC-003)."""
+"""What the schema itself refuses (FR-004, FR-005, FR-006, FR-013, FR-019, SC-003)."""
 
 import sqlite3
+from contextlib import contextmanager
 
 import pytest
 
@@ -164,3 +165,108 @@ def test_a_dispatched_event_consumes_approval_and_attempt_once(store):
         lambda: store.commit(ORDER_A, {**launching, "launch_attempt": None}, dispatched, launching["version"]),
     )
     assert [e["type"] for e in store.read_events(ORDER_A)].count("dispatched") == 1
+
+
+GOOD_SHA = "ab" * 32
+
+
+def artefact(**overrides):
+    row = {
+        "order_id": ORDER_A, "seq": 1, "kind": "transcript", "rel_path": "transcripts/main.jsonl",
+        "sha256": GOOD_SHA, "bytes": 10, "saved_at": NOW,
+    }
+    return {**row, **overrides}
+
+
+def insert_artefact(conn, verb="INSERT", suffix="", **overrides):
+    row = artefact(**overrides)
+    columns = ", ".join(row)
+    marks = ", ".join("?" for _ in row)
+    conn.execute(f"{verb} INTO artefacts ({columns}) VALUES ({marks}) {suffix}", tuple(row.values()))
+
+
+def stored_artefacts(conn):
+    return conn.execute("SELECT * FROM artefacts ORDER BY order_id, seq").fetchall()
+
+
+@contextmanager
+def stored_row(store, store_root):
+    """A store holding one order and one saved transcript row, and a raw connection to it."""
+    store.create_order(record(), event())
+    with raw(store_root) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "artefacts" in tables, "schema version 3 must have the artefacts table (FR-019)"
+        insert_artefact(conn)
+        yield conn
+
+
+@pytest.mark.parametrize(
+    "attempt",
+    [
+        pytest.param(lambda c: c.execute("UPDATE artefacts SET bytes = 11 WHERE seq = 1"), id="update"),
+        pytest.param(lambda c: c.execute("UPDATE artefacts SET sha256 = ? WHERE seq = 1", ("cd" * 32,)), id="update-hash"),
+        pytest.param(lambda c: c.execute("DELETE FROM artefacts WHERE seq = 1"), id="delete"),
+        pytest.param(lambda c: insert_artefact(c, rel_path="transcripts/other.jsonl"), id="insert-reusing-seq"),
+        pytest.param(
+            lambda c: insert_artefact(c, "INSERT OR REPLACE", rel_path="transcripts/other.jsonl"),
+            id="replace-reusing-seq",
+        ),
+    ],
+)
+def test_artefact_rows_are_write_once(store, store_root, attempt):
+    """A saved transcript row can be neither changed, removed nor replaced (FR-013, FR-019)."""
+    with stored_row(store, store_root) as stored:
+        before = stored_artefacts(stored)
+        assert len(before) == 1, "precondition: one stored artefact"
+        with pytest.raises(sqlite3.IntegrityError, match="STORE_IMMUTABLE"):
+            attempt(stored)
+        assert stored_artefacts(stored) == before, "the stored artefact row must be untouched"
+
+
+def test_artefact_saved_once_each_keeps_first_row(store, store_root):
+    """The same file saved again (a new seq, same kind and path) is ignored, not stored twice (FR-013)."""
+    with stored_row(store, store_root) as stored:
+        before = stored_artefacts(stored)
+        insert_artefact(
+            stored, suffix="ON CONFLICT(order_id, kind, rel_path) DO NOTHING", seq=2, sha256="cd" * 32
+        )
+        assert stored_artefacts(stored) == before, "a conflicting insert must leave exactly the first row"
+        insert_artefact(stored, seq=2, rel_path="transcripts/sub/agent-1.jsonl")
+        assert [row[1] for row in stored_artefacts(stored)] == [1, 2], "a different file takes the next seq"
+
+
+@pytest.mark.parametrize(
+    ("override", "why"),
+    [
+        ({"kind": "settings"}, "kind other than transcript"),
+        ({"rel_path": "/etc/passwd"}, "absolute rel_path"),
+        ({"rel_path": "../escape.jsonl"}, "leading .. segment"),
+        ({"rel_path": "transcripts/../../escape.jsonl"}, "embedded .. segment"),
+        ({"rel_path": "a" * 201}, "rel_path of 201 bytes"),
+        ({"rel_path": "\u00e9" * 101}, "rel_path of 202 bytes in 101 characters"),
+        ({"sha256": "g" * 64}, "non-hex sha256"),
+        ({"sha256": "AB" * 32}, "upper-case sha256"),
+        ({"sha256": "ab" * 31}, "short sha256"),
+        ({"sha256": "ab" * 33}, "long sha256"),
+        ({"sha256": "sha256:" + GOOD_SHA}, "prefixed sha256"),
+        ({"bytes": -1}, "negative byte size"),
+    ],
+)
+def test_artefact_checks_refuse_bad_rows(store, store_root, override, why):
+    """The CHECKs of data-model.md refuse a malformed artefact row (FR-013, FR-019)."""
+    with stored_row(store, store_root) as stored:
+        before = stored_artefacts(stored)
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            insert_artefact(stored, seq=2, **override)
+        assert stored_artefacts(stored) == before, f"a row with {why} must not be stored"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [{"rel_path": "a" * 200}, {"rel_path": "\u00e9" * 100}, {"bytes": 0}],
+)
+def test_artefact_checks_admit_boundary_rows(store, store_root, override):
+    """The limits are inclusive: 200 bytes of path and a zero-byte file are stored (FR-013, FR-019)."""
+    with stored_row(store, store_root) as stored:
+        insert_artefact(stored, seq=2, **override)
+        assert len(stored_artefacts(stored)) == 2
