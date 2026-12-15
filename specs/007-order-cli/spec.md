@@ -349,7 +349,10 @@ denials; compare the report to a hand count.
   there. `runner setup [--model <name>]` MUST create the runner home (default `<data dir>/runner-home`)
   with owner-only permissions, write missing configuration keys only (`--model` sets the default
   model), write a git configuration there holding only the operator's name and email, and check
-  that Claude can authenticate from it. Outcomes: created and authenticated → exit 0; already exists and
+  that Claude can authenticate from it with a real call. Claude's login for runs lives in the runner
+  home as its own credentials file, created by one interactive sign-in under the runner home that
+  `runner setup` prints but never starts itself (on macOS a login cannot be saved to the keychain under
+  another home, research R3). Outcomes: created and authenticated → exit 0; already exists and
   authenticates → exit 0, nothing changed; authentication fails → `RUNNER_AUTH_MISSING`, exit 2,
   with the setup step to run; the home contains an FR-010 location → `RUNNER_HOME_UNSAFE`, exit 2,
   naming the location.

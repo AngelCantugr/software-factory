@@ -14,7 +14,7 @@ from the password database, never `HOME` (holds the store, `config.json`, artefa
 | `sf order cancel ID` | `cancel_order` | `order_id`, `status=cancelled` | `INVALID_TRANSITION`; after the cancel commits, a teardown failure (`TRANSCRIPT_NOT_SAVED`, `STOP_UNCONFIRMED`, `TEARDOWN_INCOMPLETE`) prints that code with `status=cancelled`, exit 2, and `sf order teardown` retries |
 | `sf order list [--repo R] [--status S]` | `list_orders` | one line per order: `order_id`, `repo`, `status`, `last_event_at` (from the order's last event via `get_events`; `updated_at` misses event-only appends) | none |
 | `sf report week` | `list_orders`, `get_events` per order, `list_artefacts` per order (all core reads) | see FR-017, FR-018 | none |
-| `sf runner setup [--model M]` | `runner_home.setup` and `user_settings` | `runner_home`, `default_model`, `user_settings_changed`, `auth` | `RUNNER_AUTH_MISSING` (prints the auth step `R3` confirmed, verbatim, pinned by a test), `RUNNER_HOME_UNSAFE`, `PROMPT_RULE_CONFLICT`, `USER_SETTINGS_LINKED`, `USER_SETTINGS_CHANGED` |
+| `sf runner setup [--model M]` | `runner_home.setup` and `user_settings` | `runner_home`, `default_model`, `user_settings_changed`, `auth` | `RUNNER_AUTH_MISSING` (prints the sign-in step from contracts/runner-hardening.md "Setup", verbatim, pinned by a test), `RUNNER_HOME_UNSAFE`, `PROMPT_RULE_CONFLICT`, `USER_SETTINGS_LINKED`, `USER_SETTINGS_CHANGED` |
 
 `order status` on a `failed` order whose reason is `RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE` or
 `RUNNER_AUTH_MISSING` also prints the fixed field `next=sf runner setup`. `order status` on a `failed`
@@ -40,7 +40,8 @@ order's count becomes `unknown`.
    `claude_local_control` already has for Linux and macOS, `_parent_pid` and `_proc_directories` /
    `_lsof_directories`; an unreadable ancestry is not a marker).
 2. Configured runner home present and safe (FR-008, FR-010) → else `RUNNER_HOME_UNSET` or
-   `RUNNER_HOME_UNSAFE`; the auth probe passes → else `RUNNER_AUTH_MISSING`.
+   `RUNNER_HOME_UNSAFE`; the real auth probe (a bounded one-word `claude -p` under the runner home) answers → else
+   `RUNNER_AUTH_MISSING`.
 3. `CLAUDECODE=1` in the environment: user-scope settings hold the `ask` rule, and no conflicting `allow`
    (R5: exact or wildcard matches and wrapper rules) is in user scope or the current repository's
    `.claude/settings.json` or `.claude/settings.local.json` → else `PROMPT_RULE_MISSING`; source

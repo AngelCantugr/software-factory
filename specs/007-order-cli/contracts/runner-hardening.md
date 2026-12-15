@@ -18,9 +18,10 @@ Before `claude --bg`, and before any process is started. Steps 1 and 1b are the 
 1. `runner_home` missing on disk → `RunnerRefused("RUNNER_HOME_UNSET")`; containing any FR-010 location
    (checked with `lstat`, never followed) → `RunnerRefused("RUNNER_HOME_UNSAFE")`. The core commits
    `launching -> failed` with that reason (data model). Nothing prints a path.
-1b. `claude auth status --json` with `HOME=<runner home>` and a 15 s timeout (the probe `runner setup`
-   uses) not reporting `loggedIn: true` → `RunnerRefused("RUNNER_AUTH_MISSING")`. The dispatch pre-check
-   runs the same probe, so the launch-time check is the backstop for a token that lapsed in between.
+1b. `<runner home>/.claude/.credentials.json` missing, not a regular file (`lstat`) or not 0600 →
+   `RunnerRefused("RUNNER_AUTH_MISSING")`. This is a file check, free at every launch. The real probe
+   (a bounded one-word `claude -p` under the runner home, R3: `auth status` alone reported signed in
+   with an expired token) runs in the dispatch pre-check and in `runner setup`.
 2. Write `<order dir>/settings.json` (0600) with the constant
    `{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}` in canonical JSON bytes.
 2a. Under a runner-home-wide lock (`realpath(runner_home)`, not the order lock), read-modify-write the
@@ -55,11 +56,24 @@ keep the operator home (the 006 assertion at `test_local_git_verifier.py` for gi
 
 ## Setup (`runner_home.setup`, PR 3; reached by `sf runner setup` from PR 5)
 
-Create `runner_home` (0700), write missing `config.json` keys only, write `<runner home>/.gitconfig` with
-only `user.name` and `user.email` copied from the operator's global git config, run `claude auth status`
-with `HOME=<runner home>` and a bounded timeout. Idempotent. Until PR 5, `scripts/spike_runner_home.sh`
-(PR 1) is the documented way to create and authenticate the runner home, and PR 3 updates
+Create `runner_home` (0700); write missing `config.json` keys only; write `<runner home>/.gitconfig` with
+only `user.name` and `user.email` copied from the operator's global git config; write
+`hasCompletedOnboarding` and the factory-root trust flag into `<runner home>/.claude.json`. Then, if the
+credentials file is absent, print the one sign-in step and stop with `RUNNER_AUTH_MISSING`:
+
+```text
+HOME=<runner home> claude        # sign in when asked, then /exit
+                                  # if macOS shows "Keychain Not Found", click Cancel, never "Reset To Defaults"
+```
+
+Setup never starts `claude auth login` itself (on macOS it cannot save under another `HOME`, R3). When the
+file exists, run the real probe and report `auth=ok`. Idempotent. Until PR 5, `scripts/spike_runner_home.sh`
+(PR 1) is the documented way to create and sign in the runner home, and PR 3 updates
 `scripts/acceptance_claude_local.py` to read `runner_home` from `config.json`.
+
+The credentials file is Claude's own login for the runner, readable by every run (it is in the run's
+`HOME`): it grants Claude usage on Angel's account, nothing on git hosts or clouds. FR-010's list does not
+include it.
 
 ## Residuals (recorded, not fixed here)
 

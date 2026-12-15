@@ -251,7 +251,9 @@ PR 6's merge, and the acceptance order itself does not count.
 
 | Risk | Handling |
 |---|---|
-| Claude cannot authenticate from a factory-owned `HOME` on macOS | R3 runs before tasks; on FAIL, R3b and a plan revision before any code |
+| Claude cannot authenticate from a factory-owned `HOME` on macOS | R3 passed on the Mac: the runner home holds its own credentials file from one interactive sign-in; keychain login and setup-tokens do not work there and are not used |
+| A "Keychain Not Found" dialog during sign-in offers "Reset To Defaults" | `runner setup` prints a warning to click Cancel; the factory never starts a login itself |
+| The runner's Claude login expires | launch checks the credentials file; the dispatch pre-check makes a real one-word call and refuses `RUNNER_AUTH_MISSING` with the sign-in step |
 | `--settings` deny rules are ignored with `--setting-sources ""` | proved honoured in the cloud dry run (R3 4c); re-checked on the Mac |
 | `CLAUDECODE=1` is inherited by runner sessions | three runner markers (variable, `HOME` mismatch, ancestry under the runner root); residual in the deviation row |
 | A wrapper `allow` rule (`Bash(uv run:*)`) lets the model dispatch unprompted | R5 conflict list covers wrappers and interpreters, in user and repository scope |

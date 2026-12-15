@@ -62,7 +62,43 @@ needs Angel's own machine is marked and gated in the plan.
   dry run left it out. A second dry run with the hardened script (4c asserts the deny-rule wording and
   the absence of the don't-ask wording; 5 uses a value that appears only in the launch environment; 6
   fails unless the session is listed under the runner home only) printed `R3 RESULT: PASS`.
-- **Result (operator Mac)**: _pending Angel's run._
+- **Result (operator Mac, 2026-12-15, Claude Code 2.1.347, macOS arm64)**: `R3 RESULT: PASS`, after four
+  runs that fixed the script, not the design:
+
+  ```text
+  PASS  1 runner home exists, 0700, no credential locations
+  INFO  2 auth source: a credentials file inside the runner home
+  PASS  2 claude auth status is signed in under the runner home
+  PASS  2b factory root trusted under the runner home
+  PASS  3 claude -p answers under the runner home
+  INFO  4 trust is not inherited from the factory root; writing the trust flag for this worktree in the runner home
+  PASS  4 a per-worktree trust flag in the runner home is honoured
+  PASS  4c the --settings deny rule is honoured with --setting-sources ""
+  PASS  5 SF_RUNNER_CONTEXT-style variables reach the session's Bash tool
+  PASS  6 session listed only under the runner home
+  PASS  7a transcript still present after a confirmed stop
+  INFO  7b transcript still present after a confirmed rm
+  R3 RESULT: PASS
+  ```
+
+- **What the Mac runs taught (design consequences)**:
+  - `claude auth login` under the runner home cannot save to the macOS keychain ("Couldn't save your
+    login"; a "Keychain Not Found" dialog offers "Reset To Defaults", which must **never** be clicked:
+    it can replace the operator's login keychain). Claude ended up authenticated from a plaintext
+    `<runner home>/.claude/.credentials.json` written during the interactive first-run session; the exact
+    step that wrote it is `[unverified]`. So the runner home holds Claude's own credential as a file
+    (FR-009 already expects that), and `runner setup` must (a) never start `claude auth login` on macOS,
+    (b) guide one interactive first run under the runner home and then check that the credentials file
+    exists, is a regular file, 0600, and that `claude -p` answers, and (c) print a warning never to click
+    "Reset To Defaults".
+  - A `claude setup-token` token passed as `CLAUDE_CODE_OAUTH_TOKEN` was accepted by `auth status` but
+    every model call returned `401 OAuth access token has expired`; the token path is dropped. An auth
+    check must therefore make a real call (`claude -p` with a one-word reply, bounded), never rely on
+    `auth status` alone; this is the probe for `RUNNER_AUTH_MISSING`.
+  - First-run onboarding state (`hasCompletedOnboarding`) and the trust flags are written by the factory
+    into the runner home's `.claude.json`, so no interactive Claude screen is part of a launch.
+  - Bun (the `claude` binary) fails with `EINVAL ... kqueue` when its stdio is an explicit `/dev/tty`
+    redirect; the factory never does that (it launches `--bg` with no terminal).
 - **Alternatives**: keep the real `HOME` and mount a read-only credential-free view of it (rejected: needs
   a sandbox, D20); use `CLAUDE_CONFIG_DIR` only (rejected for credentials: git, gh, ssh still read `HOME`).
 

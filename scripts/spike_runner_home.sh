@@ -122,7 +122,7 @@ git -C "$repo" init -q && git -C "$repo" -c user.name=spike -c user.email=spike@
 out=$(cd "$repo" && rclaude -p --model "$model" --setting-sources "" --strict-mcp-config \
   'Reply with exactly the word PONG.' 2>/dev/null)
 case "$out" in
-  *PONG*) pass "3 claude -p answers under the runner home$([ -n "$tok" ] && echo ' (token)' || echo ' (existing keychain login)')";;
+  *PONG*) pass "3 claude -p answers under the runner home$([ -n "$tok" ] && echo ' (token)' || echo '')";;
   *) err=$(cd "$repo" && rclaude -p --model "$model" --setting-sources "" --strict-mcp-config 'Reply PONG' 2>&1 | grep -o 'API Error: [0-9]*' | head -1)
      bad "3 claude -p did not answer under the runner home ${err:+($err)}";;
 esac
