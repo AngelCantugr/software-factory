@@ -29,22 +29,43 @@ mode=$(python3 -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.lstat(sys.arg
 if [ "$unsafe" = 0 ] && [ "$mode" = 700 ]; then pass "1 runner home exists, 0700, no credential locations"; else bad "1 runner home unsafe or wrong mode"; fi
 
 # --- 2. authentication under the runner HOME -------------------------------------------------------
-authed() { HOME="$rh" claude auth status --json 2>/dev/null | python3 -c '
+# On macOS, `claude auth login` keeps its credential in the login keychain, which it finds through HOME,
+# so a login under the runner home fails ("Couldn't save your login"). The fallback is a long-lived token
+# from `claude setup-token` (run under the real HOME), kept 0600 in the data dir, outside the runner home,
+# and passed to runner-home sessions as CLAUDE_CODE_OAUTH_TOKEN.
+token_file="$data_dir/runner-token"
+tok=""
+[ -f "$token_file" ] && tok=$(cat "$token_file")
+rclaude() {
+  if [ -n "$tok" ]; then HOME="$rh" CLAUDE_CODE_OAUTH_TOKEN="$tok" claude "$@"; else HOME="$rh" claude "$@"; fi
+}
+authed() { rclaude auth status --json 2>/dev/null | python3 -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
 except ValueError:
     sys.exit(1)
 sys.exit(0 if isinstance(d, dict) and d.get("loggedIn") is True else 1)'; }
-if ! authed; then
-  info "2 not signed in under the runner home; starting: HOME=<runner home> claude auth login"
+if ! authed && [ -z "$tok" ]; then
+  info "2 not signed in under the runner home; trying: HOME=<runner home> claude auth login"
   # Inherit the terminal: an explicit /dev/tty redirect makes Bun fail on macOS (EINVAL, kqueue).
-  HOME="$rh" claude auth login || true
+  rclaude auth login || true
 fi
-if authed; then pass "2 claude auth status is signed in under the runner home"
+if ! authed; then
+  info "2 keychain login does not work under another HOME; using a token instead."
+  info "2 In another terminal run:  claude setup-token   then paste the token here (input hidden) and press Enter:"
+  IFS= read -rs tok; echo
+  if [ -n "$tok" ]; then
+    (umask 077 && printf '%s' "$tok" >"$token_file")
+    chmod 600 "$token_file"
+  fi
+fi
+if authed; then
+  if [ -n "$tok" ]; then pass "2 signed in under the runner home with a setup-token (keychain login is not usable)"
+  else pass "2 claude auth status is signed in under the runner home"; fi
 else
   bad "2 cannot sign in under the runner home"
-  echo "R3 RESULT: FAIL (steps 2b to 7 need a sign-in; run: HOME=$rh claude auth login, then rerun this script)"
+  echo "R3 RESULT: FAIL (steps 2b to 7 need a sign-in)"
   exit 1
 fi
 
@@ -64,7 +85,7 @@ PY
 }
 if ! trusted; then
   info "2b factory root not trusted under the runner home; starting claude there: accept the trust prompt, then type /exit"
-  (cd "$root" && HOME="$rh" claude) || true
+  (cd "$root" && rclaude) || true
 fi
 if trusted; then pass "2b factory root trusted under the runner home"; else bad "2b factory root not trusted under the runner home"; fi
 repo=$(mktemp -d "$root/sf-spike.XXXXXX")
@@ -72,7 +93,7 @@ trap 'rm -rf "$repo"' EXIT
 git -C "$repo" init -q && git -C "$repo" -c user.name=spike -c user.email=spike@localhost commit -q --allow-empty -m init
 
 # --- 3. a one-line print run under the runner HOME --------------------------------------------------
-out=$(cd "$repo" && HOME="$rh" claude -p --model "$model" --setting-sources "" --strict-mcp-config \
+out=$(cd "$repo" && rclaude -p --model "$model" --setting-sources "" --strict-mcp-config \
   'Reply with exactly the word PONG.' 2>/dev/null)
 case "$out" in *PONG*) pass "3 claude -p answers under the runner home";; *) bad "3 claude -p did not answer under the runner home";; esac
 
@@ -87,7 +108,7 @@ name="factory/spike-$token"
 extra=()
 for v in ${SF_SPIKE_PASS_ENV:-}; do extra+=("$v=${!v-}"); done
 launch_bg() {
-  started=$(cd "$repo" && env -i PATH="$PATH" USER="${USER:-}" HOME="$rh" SF_RUNNER_CONTEXT=1 SF_SPIKE_TOKEN="$envval" ${extra[@]+"${extra[@]}"} \
+  started=$(cd "$repo" && env -i PATH="$PATH" USER="${USER:-}" HOME="$rh" SF_RUNNER_CONTEXT=1 SF_SPIKE_TOKEN="$envval" ${tok:+CLAUDE_CODE_OAUTH_TOKEN="$tok"} ${extra[@]+"${extra[@]}"} \
   claude --bg --model "$model" --permission-mode dontAsk --setting-sources "" --settings "$settings" \
   --strict-mcp-config -n "$name" -- \
   'Run these two shell commands with the Bash tool, one call each, then stop: `echo hello` and `printenv SF_SPIKE_TOKEN SF_RUNNER_CONTEXT`.' 2>&1)
@@ -116,7 +137,7 @@ sid=$(printf '%s' "$started" | sed -n 's/.*backgrounded · \([0-9a-f]\{8\}\) · 
 [ -n "$sid" ] || { bad "4 --bg session did not start"; exit 1; }
 sleep 2
 
-listing() { HOME="$1" claude agents --json --all --cwd "$repo" 2>/dev/null; }
+listing() { if [ "$1" = "$rh" ]; then rclaude agents --json --all --cwd "$repo" 2>/dev/null; else HOME="$1" claude agents --json --all --cwd "$repo" 2>/dev/null; fi; }
 state() { listing "$rh" | python3 -c '
 import json, sys
 name = sys.argv[1]
@@ -160,14 +181,14 @@ fi
 
 # --- 7. stop keeps the transcript; does rm? ---------------------------------------------------------
 # Each lifecycle command is confirmed from the listing, never from its exit status alone.
-HOME="$rh" claude stop "$sid" >/dev/null 2>&1
+rclaude stop "$sid" >/dev/null 2>&1
 set -- $(state)
 case "${1:-}" in
   done|stopped|failed)
     if [ -f "$transcript" ]; then pass "7a transcript still present after a confirmed stop"; else bad "7a transcript gone after stop"; fi ;;
   *) bad "7a stop not confirmed (state: ${1:-not listed})" ;;
 esac
-HOME="$rh" claude rm "$sid" >/dev/null 2>&1
+rclaude rm "$sid" >/dev/null 2>&1
 if lr=$(listing "$rh") && ! printf '%s' "$lr" | grep -q "$name"; then
   if [ -f "$transcript" ]; then info "7b transcript still present after a confirmed rm"; else info "7b transcript deleted by rm"; fi
 else
