@@ -1,0 +1,60 @@
+# Contract: runner home, settings file, markers
+
+## Construction
+
+`ClaudeLocalRunner(root, runner_home, artefact_root, ...)`: `runner_home` and `artefact_root` are required
+keyword arguments (no default). Tests pass temp directories; the 21 existing constructions in
+`tests/integration/test_claude_local_*.py`, `test_observation_poll.py`, `test_observation_release.py` and
+the two `acceptance/` tests gain them in PR 3. `LocalGitVerifier(root, runner_home=...)` likewise; the
+`Verifier` port is unchanged (the core knows nothing about homes).
+
+## Launch (spec FR-008 to FR-012)
+
+Before `claude --bg`, and before any process is started:
+
+1. `runner_home` missing on disk → `RunnerRefused("RUNNER_HOME_UNSET")`; containing any FR-010 location
+   (checked with `lstat`, never followed) → `RunnerRefused("RUNNER_HOME_UNSAFE")`. The core commits
+   `launching -> failed` with that reason (data model). Nothing prints a path.
+2. Write `<order dir>/settings.json` (0600) with the constant
+   `{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}` in canonical JSON bytes.
+2a. Write the trust flag for the worktree into `<runner home>/.claude.json` (R11); `release` removes it.
+3. Launch environment: `PATH`, `USER`, `HOME=<runner home>`, `SF_RUNNER_CONTEXT=1`, set explicitly for
+   the `--bg` call only. `ENV_ALLOWLIST` is unchanged.
+4. Command: the existing arguments plus `--settings <order dir>/settings.json`. `--setting-sources ""`
+   stays; R3 step 4 proves the deny rules still apply with it.
+
+## Which `HOME` each subprocess uses (R11)
+
+| Subprocess | `HOME` |
+|---|---|
+| `claude --bg`, `claude agents --json --all`, `claude stop`, `claude rm`, `_last_activity` | runner home |
+| factory git calls (worktree, branch reads, leftovers commit with `-c user.name/-c user.email`) | operator home, as today |
+
+`cancel` runs `claude stop` only and confirms the stop; `claude rm` runs only in `release` (R10).
+
+## Collect
+
+`Outputs.settings_unchanged` = SHA-256 of the file equals SHA-256 of the constant's canonical bytes;
+`False` when different or unreadable or a symlink; `None` when the file is absent (an order launched
+before this feature). The expected value is never stored where the agent can write.
+
+## Verification
+
+`verification_checks.evaluate(..., outputs)` appends a `settings` row last when `outputs.settings_unchanged
+is not None`: `pass`, or `fail` with reason `SETTINGS_CHANGED`. `local_git` splits `_base_environment()`:
+sealed verify **commands** get `HOME=<runner home>` (FR-008a); its own git reads and the throwaway clone
+keep the operator home (the 006 assertion at `test_local_git_verifier.py` for git reads stays).
+
+## Setup (`runner_home.setup`, PR 3; reached by `sf runner setup` from PR 5)
+
+Create `runner_home` (0700), write missing `config.json` keys only, write `<runner home>/.gitconfig` with
+only `user.name` and `user.email` copied from the operator's global git config, run `claude auth status`
+with `HOME=<runner home>` and a bounded timeout. Idempotent. Until PR 5, `scripts/spike_runner_home.sh`
+(PR 1) is the documented way to create and authenticate the runner home, and PR 3 updates
+`scripts/acceptance_claude_local.py` to read `runner_home` from `config.json`.
+
+## Residuals (recorded, not fixed here)
+
+- The agent can edit `settings.json` and restore it before collect; detecting that needs a baseline (inode,
+  ctime) held in the store, i.e. a port change, deferred to the `sbx` trigger.
+- Absolute-path reads of the operator's home are not blocked (US2 scenario 6).

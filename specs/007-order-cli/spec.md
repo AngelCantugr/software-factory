@@ -48,6 +48,10 @@ Answered from the council roadmap, whose recommendations Angel accepted on 2026-
   A: `order status` tears an order down as soon as it reaches `delivered`, `partial`, `failed` or
   `cancelled`, saving transcripts first; `order teardown` retries a teardown that was refused. The
   branch is always kept, so nothing delivery needs is lost.
+- Q (plan stage, 2026-12-15): Which `HOME` do verify commands see? → A: the runner home too
+  (FR-008a). The plan found that spec 006's verification adapter runs the agent's tests with the
+  operator's real `HOME`, which would have left the credential path open in the one place the agent's
+  code runs most.
 - Q (PO review round 3): Where does the `ask` rule live, given orders are placed from another
   repository (D24)? → A: In Claude Code's user-scope settings, added by `runner setup`; dispatch
   checks it is present before recording `operator_prompt`.
@@ -160,7 +164,8 @@ reported.
 5. **Given** a running session that bypasses the settings (for example a wrapped shell command), **When**
    it runs `sf order dispatch`, **Then** the command itself refuses with `RUNNER_CONTEXT` because
    the factory's runner marker is in its environment, and no order changes status.
-6. **Given** a launched order, **When** a probe in its verify command reads `$HOME/.ssh`,
+6. **Given** a launched order, **When** a probe in its sealed verify command (run by the
+   verification adapter) reads `$HOME/.ssh`,
    `$HOME/.config/gh` and the operator's home by absolute path, **Then** the first two find nothing
    and the third result is recorded in the acceptance run as the known residual.
 
@@ -287,8 +292,12 @@ denials; compare the report to a hand count.
   (and print that it changed that file), and MUST refuse with `PROMPT_RULE_CONFLICT`, exit 2,
   changing nothing, if that file already holds an `allow` rule matching the command. Before
   recording `operator_prompt`, `order dispatch` MUST check that the user-scope settings hold the
-  `ask` rule and no matching `allow` rule; otherwise it MUST refuse with `PROMPT_RULE_MISSING`,
-  exit 2, recording nothing. A contract test MUST assert that no settings file shipped in the
+  `ask` rule, and that neither the user-scope settings nor the current repository's project or local
+  settings hold an `allow` rule that matches the command or a wrapper or interpreter able to run it
+  (for example `uv run`, `env`, `bash`); otherwise it MUST refuse with `PROMPT_RULE_MISSING`, exit 2,
+  recording nothing. The same conflict rule applies to `runner setup`'s `PROMPT_RULE_CONFLICT`. The
+  user home these files are found under MUST come from the operating system's account record, not
+  from `HOME`. A contract test MUST assert that no settings file shipped in the
   repository, written by `runner setup`, or written by the factory for a runner contains an `allow`
   rule matching the command. Every dispatch MUST follow a
   prompt Angel answered, and the recorded approval source MUST say which: `operator_prompt` when the
@@ -299,8 +308,9 @@ denials; compare the report to a hand count.
   nothing. Before prompting or consuming the approval it MUST also check the configured runner home exactly
   as a launch would (FR-008, FR-010) and refuse with `RUNNER_HOME_UNSET` or `RUNNER_HOME_UNSAFE`,
   exit 2, with no status change; the launch-time check stays as the backstop. It MUST refuse with
-  `RUNNER_CONTEXT`, recording nothing, when a runner marker is present
-  (the runner home as `HOME`, or the marker variable every factory launch sets). `operator_signal`
+  `RUNNER_CONTEXT`, recording nothing, when a runner marker is present: the marker variable every
+  factory launch sets, a `HOME` other than the account's own home, or an ancestor process working
+  inside the factory's runner directory. `operator_signal`
   is no longer recorded by any shipped path.
 - **FR-005**: `order status` MUST, in one call: settle a `launching` order (resolve), observe a
   `running` one, verify one whose run has finished, tear down one that is `delivered`, `partial`,
@@ -330,9 +340,15 @@ denials; compare the report to a hand count.
   model MUST come from one factory configuration file in the factory's own data directory; a
   missing runner home setting refuses the launch with `RUNNER_HOME_UNSET` before any session
   starts, and the order ends `failed`.
+- **FR-008a**: The verification adapter (spec 006) MUST run the sealed verify commands with the same
+  factory-owned runner home as `HOME`, not the operator's: a verify command runs code the agent
+  wrote, so it is the first place a credential lookup through `HOME` would happen. This amends the
+  `local_git` environment recorded in 006 (research R5, "Real `HOME` for commands").
 - **FR-009**: The runner home MUST hold Claude's authentication and nothing the factory did not put
-  there. `runner setup` MUST create the runner home with owner-only permissions and check that
-  Claude can authenticate from it. Outcomes: created and authenticated → exit 0; already exists and
+  there. `runner setup [--model <name>]` MUST create the runner home (default `<data dir>/runner-home`)
+  with owner-only permissions, write missing configuration keys only (`--model` sets the default
+  model), write a git configuration there holding only the operator's name and email, and check
+  that Claude can authenticate from it. Outcomes: created and authenticated → exit 0; already exists and
   authenticates → exit 0, nothing changed; authentication fails → `RUNNER_AUTH_MISSING`, exit 2,
   with the setup step to run; the home contains an FR-010 location → `RUNNER_HOME_UNSAFE`, exit 2,
   naming the location.
@@ -382,9 +398,10 @@ denials; compare the report to a hand count.
 
 **Store**
 
-- **FR-019**: The store MUST move to schema version 2, adding the artefact rows of FR-013, by a
-  migration that upgrades a version-1 store in place, is idempotent, and keeps every existing row
-  and immutability trigger.
+- **FR-019**: The store MUST move to the next schema version (3, since spec 006 made it 2), adding
+  the artefact rows of FR-013 and admitting the `settings` check kind of FR-012, by a migration that
+  upgrades a version-2 store in place, is idempotent, and keeps every existing row and immutability
+  trigger.
 
 **Governance**
 
@@ -398,7 +415,8 @@ denials; compare the report to a hand count.
   is a prompted dispatch; and bump the version as the
   Governance section requires (MAJOR, since principles II and VI are redefined). The plan MUST
   replace spec 001's recorded deviation from II and VI with the remaining one (a session with broad
-  shell access that clears the marker and fakes a terminal, or imports the core directly), with the exit condition: the gateway
+  shell access that imports the core directly, or a runner session that defeats every runner marker
+  through a wrapped command, or a rule source the check does not read), with the exit condition: the gateway
   feature records `operator_prompt` only from its own prompted tool and keeps the core unreachable
   otherwise.
 
