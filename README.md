@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo-dark.svg" alt="software-factory logo: an inner loop and an outer loop crossing at a value diamond" width="320">
+</p>
+
 # software-factory
 
 A personal software factory. You place an **order** (intent plus brief) from Claude Code, the
