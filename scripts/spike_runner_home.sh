@@ -46,13 +46,14 @@ try:
 except ValueError:
     sys.exit(1)
 sys.exit(0 if isinstance(d, dict) and d.get("loggedIn") is True else 1)'; }
-if ! authed && [ -z "$tok" ]; then
+# Never on macOS: a login there asks the keychain under the wrong HOME and pops "Keychain Not Found".
+if ! authed && [ -z "$tok" ] && [ "$(uname -s)" != Darwin ]; then
   info "2 not signed in under the runner home; trying: HOME=<runner home> claude auth login"
   # Inherit the terminal: an explicit /dev/tty redirect makes Bun fail on macOS (EINVAL, kqueue).
   rclaude auth login || true
 fi
 if ! authed; then
-  info "2 keychain login does not work under another HOME; using a token instead."
+  info "2 keychain login does not work under another HOME on macOS; using a token instead."
   info "2 In another terminal run:  claude setup-token   then paste the token here (input hidden) and press Enter:"
   IFS= read -rs tok; echo
   if [ -n "$tok" ]; then
