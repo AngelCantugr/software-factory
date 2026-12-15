@@ -97,7 +97,8 @@
     "T014": {
       "expected_files": [
         "src/software_factory/sqlite_store.py",
-        "tests/integration/test_store_migration.py"
+        "tests/integration/test_store_migration.py",
+        "tests/integration/test_store_open_race.py"
       ],
       "depends_on_packages": [
         "."
