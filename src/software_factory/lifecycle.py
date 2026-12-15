@@ -30,6 +30,8 @@ ALLOWED_ACTORS: dict[str, frozenset[str]] = {
     "observe_order": frozenset({"core"}),
     "get_outputs": frozenset({"core", "operator"}),
     "teardown_order": frozenset({"core", "operator"}),
+    "verify_order": frozenset({"core", "operator"}),
+    "get_verification": ACTORS,
     "get_order": ACTORS,
     "get_events": ACTORS,
     "list_orders": ACTORS,

@@ -102,20 +102,19 @@ class RunControl:
         raise FactoryError(ReasonCode.OUTPUTS_UNAVAILABLE)
 
     def teardown_order(self, actor, order_id):
-        """Release a finished or ended run on request and return the order's status (005 FR-014).
+        """Release a verified or ended run on request and return the order's status (006 FR-014).
 
-        An ended order's session is stopped before the release; a finished run's is not. An order
-        already released is left alone.
+        An ended order's session is stopped before the release; a verified one's is not. A running
+        order is refused even once its run finished. An order already released is left alone.
         """
         check_actor("teardown_order", actor)
         order = self._store.read_order(order_id)
         status = order["status"]
-        events = self._event_types(order_id)
-        finished = status == "running" and "run_finished" in events
-        ended = status in ("failed", "cancelled") and bool(order.get("response"))
-        if not (finished or ended):
+        verified = status in ("delivered", "partial")
+        ended = status in ("failed", "cancelled")
+        if not ((verified or ended) and order.get("response")):
             raise FactoryError(ReasonCode.INVALID_TRANSITION)
-        if "released" in events:
+        if "released" in self._event_types(order_id):
             return status
         runner = self._runner_for(self._store.read_request(order_id))
         status, failure = self._teardown(runner, order, stop=ended)

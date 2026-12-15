@@ -92,3 +92,55 @@ def test_observe_acceptance_exists_and_is_excluded():
     assert leaked == [], (
         f"FR-018: default collection must not list the paid acceptance test; found: {leaked}"
     )
+
+
+def test_observe_acceptance_verifies_before_teardown():
+    """006 FR-014: a finished order must be verified before the paid run can tear it down."""
+    observe = ROOT / "acceptance" / "test_claude_local_observe_real.py"
+    # Parsed, never imported or run: running it spends money.
+    tree = ast.parse(observe.read_text(encoding="utf-8"))
+    run = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "test_real_observe_cancel_timeout"
+    )
+
+    def calls(method):
+        """(line, dumped order argument) of each ``<core>.<method>(actor, order)`` call."""
+        return [
+            (node.lineno, ast.dump(node.args[1]))
+            for node in ast.walk(run)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == method
+        ]
+
+    teardowns = calls("teardown_order")
+    assert teardowns, "006 FR-014: the paid run must still tear down its finished order"
+    verifies = calls("verify_order")
+    unverified = [
+        line
+        for line, order in teardowns
+        if not any(v_line < line and v_order == order for v_line, v_order in verifies)
+    ]
+    assert unverified == [], (
+        "006 FR-014: the paid run must call verify_order on the finished order before "
+        f"teardown_order, which refuses an unverified running order; unverified at lines "
+        f"{unverified}"
+    )
+
+    first_teardown = min(line for line, _ in teardowns)
+    still_running = [
+        node.lineno
+        for node in ast.walk(run)
+        if isinstance(node, ast.Assert)
+        and node.lineno >= first_teardown
+        and any(
+            isinstance(part, ast.Constant) and part.value == "running"
+            for part in ast.walk(node.test)
+        )
+    ]
+    assert still_running == [], (
+        "006 FR-014: a finished order that was torn down is delivered or partial, so no "
+        f"assert from the teardown on may expect running; found at lines {still_running}"
+    )

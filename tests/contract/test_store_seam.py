@@ -23,6 +23,11 @@ SEAM = frozenset(
         "clear_marker",
         "read_events",
         "read_request",
+        "claim_verification",
+        "release_claim",
+        "read_verification",
+        "read_claim",
+        "record_command_group",
     }
 )
 
