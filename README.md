@@ -6,3 +6,5 @@ factory before they count as done.
 
 Status: exploration. Nothing is built yet. Start with
 [docs/explorations/2026-12-01-initial-exploration](docs/explorations/2026-12-01-initial-exploration/README.md).
+
+Architecture: [docs/architecture.md](docs/architecture.md).
