@@ -153,10 +153,20 @@ else
 fi
 
 # --- 7. stop keeps the transcript; does rm? ---------------------------------------------------------
+# Each lifecycle command is confirmed from the listing, never from its exit status alone.
 HOME="$rh" claude stop "$sid" >/dev/null 2>&1
-if [ -f "$transcript" ]; then pass "7a transcript still present after stop"; else bad "7a transcript gone after stop"; fi
+set -- $(state)
+case "${1:-}" in
+  done|stopped|failed)
+    if [ -f "$transcript" ]; then pass "7a transcript still present after a confirmed stop"; else bad "7a transcript gone after stop"; fi ;;
+  *) bad "7a stop not confirmed (state: ${1:-not listed})" ;;
+esac
 HOME="$rh" claude rm "$sid" >/dev/null 2>&1
-if [ -f "$transcript" ]; then info "7b transcript still present after rm"; else info "7b transcript deleted by rm"; fi
+if lr=$(listing "$rh") && ! printf '%s' "$lr" | grep -q "$name"; then
+  if [ -f "$transcript" ]; then info "7b transcript still present after a confirmed rm"; else info "7b transcript deleted by rm"; fi
+else
+  bad "7b rm not confirmed: the session is still listed or the listing failed (remove it with: HOME=<runner home> claude rm $sid)"
+fi
 
 rm -f "$settings"
 [ "$fail" = 0 ] && echo "R3 RESULT: PASS" || echo "R3 RESULT: FAIL"
