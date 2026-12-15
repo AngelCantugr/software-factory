@@ -28,56 +28,32 @@ done
 mode=$(python3 -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.lstat(sys.argv[1]).st_mode))[2:])' "$rh")
 if [ "$unsafe" = 0 ] && [ "$mode" = 700 ]; then pass "1 runner home exists, 0700, no credential locations"; else bad "1 runner home unsafe or wrong mode"; fi
 
-# --- 2. authentication under the runner HOME -------------------------------------------------------
-# On macOS, `claude auth login` keeps its credential in the login keychain, which it finds through HOME,
-# so a login under the runner home fails ("Couldn't save your login"). The fallback is a long-lived token
-# from `claude setup-token` (run under the real HOME), kept 0600 in the data dir, outside the runner home,
-# and passed to runner-home sessions as CLAUDE_CODE_OAUTH_TOKEN.
-token_file="$data_dir/runner-token"
-tok=""
-rclaude() {
-  if [ -n "$tok" ]; then HOME="$rh" CLAUDE_CODE_OAUTH_TOKEN="$tok" claude "$@"; else HOME="$rh" claude "$@"; fi
-}
-authed() { rclaude auth status --json 2>/dev/null | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-except ValueError:
-    sys.exit(1)
-sys.exit(0 if isinstance(d, dict) and d.get("loggedIn") is True else 1)'; }
-# On macOS the login keychain is found through the user session, not HOME: an existing login can be READ
-# under the runner home even though a new one cannot be SAVED there. So try with no token first, then a
-# saved token, and ask for a new one only if both fail.
-if ! authed && [ -f "$token_file" ]; then
-  tok=$(command cat "$token_file")
-  authed || tok=""
-fi
-# Never on macOS: a login there asks the keychain under the wrong HOME and pops "Keychain Not Found".
-if ! authed && [ -z "$tok" ] && [ "$(uname -s)" != Darwin ]; then
-  info "2 not signed in under the runner home; trying: HOME=<runner home> claude auth login"
-  # Inherit the terminal: an explicit /dev/tty redirect makes Bun fail on macOS (EINVAL, kqueue).
-  rclaude auth login || true
-fi
-if ! authed; then
-  info "2 keychain login does not work under another HOME on macOS; using a token instead."
-  info "2 In another terminal run:  claude setup-token   then paste the token here (input hidden) and press Enter:"
-  IFS= read -rs tok; echo
-  if [ -n "$tok" ]; then
-    (umask 077 && printf '%s' "$tok" >"$token_file")
-    chmod 600 "$token_file"
-  fi
-fi
-if [ -f "$rh/.claude/.credentials.json" ]; then info "2 auth source: a credentials file inside the runner home"
-elif [ -n "$tok" ]; then info "2 auth source: the saved setup-token"
-else info "2 auth source: neither a token nor a runner-home file (the operator keychain login is read)"; fi
-if authed; then
-  if [ -n "$tok" ]; then pass "2 signed in under the runner home with a setup-token (keychain login is not usable)"
-  else pass "2 claude auth status is signed in under the runner home"; fi
-else
-  bad "2 cannot sign in under the runner home"
-  echo "R3 RESULT: FAIL (steps 2b to 7 need a sign-in)"
+# --- 2. authentication under the runner HOME (research R3) -----------------------------------------
+# Claude authenticates under the runner home from its own credentials file, written by one interactive
+# sign-in under that HOME. `claude auth login` (macOS keychain) and a setup-token do not work here.
+rclaude() { HOME="$rh" claude "$@"; }
+cred="$rh/.claude/.credentials.json"
+if [ -f "$data_dir/runner-token" ]; then info "2 an old $data_dir/runner-token is no longer used; delete it"; fi
+if [ ! -f "$cred" ] || [ -L "$cred" ]; then
+  info "2 not signed in under the runner home. Run this, sign in when asked, then type /exit:"
+  info "2     HOME=$rh claude"
+  info "2 If macOS shows 'Keychain Not Found', click Cancel. Never click Reset To Defaults."
+  bad "2 no credentials file in the runner home"
+  echo "R3 RESULT: FAIL (sign in as above, then run this script again)"
   exit 1
 fi
+chmod 600 "$cred"
+cmode=$(python3 -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.lstat(sys.argv[1]).st_mode))[2:])' "$cred")
+probe=$(cd "$rh" && rclaude -p --setting-sources "" --strict-mcp-config --permission-mode dontAsk \
+  'Reply with exactly the word READY.' 2>&1) || true
+case "$probe" in
+  *READY*) pass "2 credentials file ($cmode) and a real call answer under the runner home";;
+  *"API Error: 401"*|*"Failed to authenticate"*|*"Not logged in"*)
+    bad "2 the runner login has lapsed: run  HOME=$rh claude  and sign in again"
+    echo "R3 RESULT: FAIL (steps 2b to 7 need a sign-in)"; exit 1;;
+  *) bad "2 the probe did not answer for a reason other than sign-in (network? rate limit?)"
+    echo "R3 RESULT: FAIL (retry)"; exit 1;;
+esac
 
 # --- 2b. the factory root is trusted under the runner home (s4-findings "Trust") ---------------------
 # Throwaway repo for the sessions, inside the factory root, so trust inheritance is tested too.
@@ -122,7 +98,7 @@ git -C "$repo" init -q && git -C "$repo" -c user.name=spike -c user.email=spike@
 out=$(cd "$repo" && rclaude -p --model "$model" --setting-sources "" --strict-mcp-config \
   'Reply with exactly the word PONG.' 2>/dev/null)
 case "$out" in
-  *PONG*) pass "3 claude -p answers under the runner home$([ -n "$tok" ] && echo ' (token)' || echo '')";;
+  *PONG*) pass "3 claude -p answers under the runner home";;
   *) err=$(cd "$repo" && rclaude -p --model "$model" --setting-sources "" --strict-mcp-config 'Reply PONG' 2>&1 | grep -o 'API Error: [0-9]*' | head -1)
      bad "3 claude -p did not answer under the runner home ${err:+($err)}";;
 esac
@@ -138,7 +114,7 @@ name="factory/spike-$token"
 extra=()
 for v in ${SF_SPIKE_PASS_ENV:-}; do extra+=("$v=${!v-}"); done
 launch_bg() {
-  started=$(cd "$repo" && env -i PATH="$PATH" USER="${USER:-}" HOME="$rh" SF_RUNNER_CONTEXT=1 SF_SPIKE_TOKEN="$envval" ${tok:+CLAUDE_CODE_OAUTH_TOKEN="$tok"} ${extra[@]+"${extra[@]}"} \
+  started=$(cd "$repo" && env -i PATH="$PATH" USER="${USER:-}" HOME="$rh" SF_RUNNER_CONTEXT=1 SF_SPIKE_TOKEN="$envval" ${extra[@]+"${extra[@]}"} \
   claude --bg --model "$model" --permission-mode dontAsk --setting-sources "" --settings "$settings" \
   --strict-mcp-config -n "$name" -- \
   'Run these two shell commands with the Bash tool, one call each, then stop: `echo hello` and `printenv SF_SPIKE_TOKEN SF_RUNNER_CONTEXT`.' 2>&1)

@@ -245,8 +245,12 @@ denials; compare the report to a hand count.
   naming `repo`.
 - A command run with an unknown subcommand or a missing argument: usage text, exit status 64,
   nothing written.
-- The runner home is missing Claude's authentication: the launch fails, the order ends `failed`
-  with reason `RUNNER_AUTH_MISSING`, and the message tells Angel which setup step to run.
+- The runner home's credentials file is missing, not a regular file or not owner-only at launch:
+  the launch refuses before starting anything, the order ends `failed` with reason
+  `RUNNER_AUTH_MISSING`, and `order status` prints `next=sf runner setup`.
+- The runner's login has lapsed (the file exists but a real call is refused): `order dispatch` and
+  `runner setup` refuse with `RUNNER_AUTH_MISSING`, exit 2, nothing changed, and print the sign-in
+  step.
 - Two status commands at once on the same order: the core's existing claims settle it; each prints
   the status it observed and neither corrupts the other.
 - A transcript file appears after the save but before removal: it is not saved; the next teardown
@@ -308,7 +312,10 @@ denials; compare the report to a hand count.
   terminal, or on a mismatch, it MUST refuse with `PROMPT_REQUIRED`, exit status 2, recording
   nothing. Before prompting or consuming the approval it MUST also check the configured runner home exactly
   as a launch would (FR-008, FR-010) and refuse with `RUNNER_HOME_UNSET` or `RUNNER_HOME_UNSAFE`,
-  exit 2, with no status change; the launch-time check stays as the backstop. It MUST refuse with
+  exit 2, with no status change; it MUST also make one real call to Claude under the runner home
+  and refuse with `RUNNER_AUTH_MISSING` (not signed in) or `RUNNER_PROBE_FAILED` (no answer for
+  another reason, such as no network), exit 2, approval not consumed; the launch-time check stays as
+  the backstop. It MUST refuse with
   `RUNNER_CONTEXT`, recording nothing, when a runner marker is present: the marker variable every
   factory launch sets, a `HOME` other than the account's own home, or an ancestor process working
   inside the factory's runner directory. `operator_signal`
@@ -354,7 +361,7 @@ denials; compare the report to a hand count.
   `runner setup` prints but never starts itself (on macOS a login cannot be saved to the keychain under
   another home, research R3). Outcomes: created and authenticated → exit 0; already exists and
   authenticates → exit 0, nothing changed; authentication fails → `RUNNER_AUTH_MISSING`, exit 2,
-  with the setup step to run; the home contains an FR-010 location → `RUNNER_HOME_UNSAFE`, exit 2,
+  with the sign-in step to run; no answer for another reason → `RUNNER_PROBE_FAILED`, exit 2; the home contains an FR-010 location → `RUNNER_HOME_UNSAFE`, exit 2,
   naming the location.
 - **FR-010**: Before each launch, the runner MUST refuse with `RUNNER_HOME_UNSAFE` if the runner
   home contains any of: `.ssh`, `.config/gh`, `.git-credentials`, `.netrc`, `.aws`,
@@ -459,11 +466,10 @@ denials; compare the report to a hand count.
 
 ## Assumptions
 
-- Claude Code can authenticate when its home directory is the runner home, for example from a
-  long-lived token created by Claude's own setup command, without access to the operator's keychain
-  [unverified]. The plan MUST retire this with a spike before building on it (constitution VIII).
-  If the spike fails, layer 007-2 blocks the first real order: no real order is dispatched until a
-  way to run with a stripped home is found, and the plan says so.
+- Claude Code can authenticate when its home directory is the runner home: **retired by research R3
+  (PASS on the operator Mac, 2026-12-15)**. The runner home holds Claude's own credentials file from
+  one interactive sign-in under it; a keychain login and a long-lived setup token do not work there
+  and are not used.
 - Claude Code sets a session marker variable in the environment of the commands it runs, which FR-004
   reads [unverified]; the plan's spike confirms its name and that a runner session launched by the
   factory also carries the factory's own marker. If Claude Code sets no reliable marker, every

@@ -8,13 +8,13 @@ from the password database, never `HOME` (holds the store, `config.json`, artefa
 |---|---|---|---|
 | `sf order new --intent T (--brief T \| --from P) [--runner R] [--model M] --verify C... [--time-limit S]` | `create_order` | `order_id`, `status=draft`, `base_sha`, `uncommitted_changes` | `MISSING_FIELD(intent\|brief\|verify\|model)`, `UNSUPPORTED_SOURCE`, `INVALID_SOURCE`, `SOURCE_NOT_FOUND`, `SOURCE_TOO_LARGE`, `INVALID_FIELD(repo)` |
 | `sf order seal ID` | `seal_order` | `order_id`, `status=sealed`, `request_hash` | the core's seal refusals |
-| `sf order dispatch ID` | `sealed_hash`, then `dispatch` (after the checks below) | `order_id`, `status`, `approval_source` | `RUNNER_CONTEXT`, `PROMPT_REQUIRED`, `PROMPT_RULE_MISSING`, `RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE`, `ORDER_NOT_FOUND`, the core's dispatch refusals |
+| `sf order dispatch ID` | `sealed_hash`, then `dispatch` (after the checks below) | `order_id`, `status`, `approval_source` | `RUNNER_CONTEXT`, `PROMPT_REQUIRED`, `PROMPT_RULE_MISSING`, `RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE`, `RUNNER_AUTH_MISSING`, `RUNNER_PROBE_FAILED`, `ORDER_NOT_FOUND`, the core's dispatch refusals |
 | `sf order status ID` | `resolve` or `observe_order` (actor `core`, the only actor they accept), `verify_order`, `teardown_order` as the status calls for | `order_id`, `status`, `last_event`, `last_event_at`, check counts by outcome once verified, `teardown` (`done`, `refused:<code>`, `n/a`) | `ORDER_NOT_FOUND` |
 | `sf order teardown ID` | `teardown_order` | `order_id`, `status` | `TRANSCRIPT_NOT_SAVED`, `TEARDOWN_INCOMPLETE`, `STOP_UNCONFIRMED`, `HASH_MISMATCH`, `INVALID_TRANSITION`, `ORDER_NOT_FOUND` |
 | `sf order cancel ID` | `cancel_order` | `order_id`, `status=cancelled` | `INVALID_TRANSITION`; after the cancel commits, a teardown failure (`TRANSCRIPT_NOT_SAVED`, `STOP_UNCONFIRMED`, `TEARDOWN_INCOMPLETE`) prints that code with `status=cancelled`, exit 2, and `sf order teardown` retries |
 | `sf order list [--repo R] [--status S]` | `list_orders` | one line per order: `order_id`, `repo`, `status`, `last_event_at` (from the order's last event via `get_events`; `updated_at` misses event-only appends) | none |
 | `sf report week` | `list_orders`, `get_events` per order, `list_artefacts` per order (all core reads) | see FR-017, FR-018 | none |
-| `sf runner setup [--model M]` | `runner_home.setup` and `user_settings` | `runner_home`, `default_model`, `user_settings_changed`, `auth` | `RUNNER_AUTH_MISSING` (prints the sign-in step from contracts/runner-hardening.md "Setup", verbatim, pinned by a test), `RUNNER_HOME_UNSAFE`, `PROMPT_RULE_CONFLICT`, `USER_SETTINGS_LINKED`, `USER_SETTINGS_CHANGED` |
+| `sf runner setup [--model M]` | `runner_home.setup` and `user_settings` | `runner_home`, `default_model`, `user_settings_changed`, `auth` | `RUNNER_AUTH_MISSING` (prints the sign-in step from contracts/runner-hardening.md "Setup", verbatim, pinned by a test), `RUNNER_PROBE_FAILED`, `RUNNER_HOME_UNSAFE`, `PROMPT_RULE_CONFLICT`, `USER_SETTINGS_LINKED`, `USER_SETTINGS_CHANGED` |
 
 `order status` on a `failed` order whose reason is `RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE` or
 `RUNNER_AUTH_MISSING` also prints the fixed field `next=sf runner setup`. `order status` on a `failed`
@@ -40,8 +40,8 @@ order's count becomes `unknown`.
    `claude_local_control` already has for Linux and macOS, `_parent_pid` and `_proc_directories` /
    `_lsof_directories`; an unreadable ancestry is not a marker).
 2. Configured runner home present and safe (FR-008, FR-010) → else `RUNNER_HOME_UNSET` or
-   `RUNNER_HOME_UNSAFE`; the real auth probe (a bounded one-word `claude -p` under the runner home) answers → else
-   `RUNNER_AUTH_MISSING`.
+   `RUNNER_HOME_UNSAFE`; the real auth probe (contracts/runner-hardening.md) answers → else
+   `RUNNER_AUTH_MISSING` or `RUNNER_PROBE_FAILED`.
 3. `CLAUDECODE=1` in the environment: user-scope settings hold the `ask` rule, and no conflicting `allow`
    (R5: exact or wildcard matches and wrapper rules) is in user scope or the current repository's
    `.claude/settings.json` or `.claude/settings.local.json` → else `PROMPT_RULE_MISSING`; source

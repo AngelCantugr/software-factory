@@ -234,8 +234,10 @@ Between PR 2 and PR 5 no shipped path records a new source: the core requires on
 `test_cli_parse.py`; FR-003 `test_cli_parse.py` (one RED case per refusal code); FR-004
 `test_cli_dispatch.py` (table over markers, TTY, rules), `test_dispatch_source.py`,
 `test_no_dispatch_allow.py`, `test_user_settings.py`; FR-005 to FR-005c `test_cli_journey.py`; FR-006 and
-FR-007 `test_cli_parse.py`; FR-008 to FR-010 `test_runner_home.py`, `test_launch_refused.py` (all three `RunnerRefused` codes,
-including a lapsed auth probe, and the `next=sf runner setup` field); FR-008a
+FR-007 `test_cli_parse.py`; FR-008 to FR-010 `test_runner_home.py` (setup outcomes, mode repair, probe matchers),
+`test_launch_refused.py` (all three `RunnerRefused` codes incl. the credentials-file checks, and the
+`next=sf runner setup` field), `test_cli_dispatch.py` (probe refusals `RUNNER_AUTH_MISSING` and
+`RUNNER_PROBE_FAILED` before the approval is consumed); FR-008a
 `test_local_git_verifier.py`; FR-011 `test_claude_local_launch.py`; FR-012 `test_verification_checks.py`;
 FR-013 to FR-016 `test_transcript_capture.py`; FR-017, FR-018 `test_cli_report.py`; FR-019
 `test_store_migration_v3.py`, `test_store_migration.py`; FR-020 `test_constitution_version.py`.
@@ -253,7 +255,9 @@ PR 6's merge, and the acceptance order itself does not count.
 |---|---|
 | Claude cannot authenticate from a factory-owned `HOME` on macOS | R3 passed on the Mac: the runner home holds its own credentials file from one interactive sign-in; keychain login and setup-tokens do not work there and are not used |
 | A "Keychain Not Found" dialog during sign-in offers "Reset To Defaults" | `runner setup` prints a warning to click Cancel; the factory never starts a login itself |
-| The runner's Claude login expires | launch checks the credentials file; the dispatch pre-check makes a real one-word call and refuses `RUNNER_AUTH_MISSING` with the sign-in step |
+| The runner's Claude login expires | launch checks the credentials file; the dispatch pre-check makes a real one-word call (60 s) and refuses `RUNNER_AUTH_MISSING` with the sign-in step |
+| A network hiccup is mistaken for a lapsed login | the probe separates `RUNNER_PROBE_FAILED` (retry) from `RUNNER_AUTH_MISSING` (sign in) by fixed matchers |
+| The probe adds latency to every dispatch (SC-001) | one Haiku-sized call, bounded at 60 s; typical seconds |
 | `--settings` deny rules are ignored with `--setting-sources ""` | proved honoured in the cloud dry run (R3 4c); re-checked on the Mac |
 | `CLAUDECODE=1` is inherited by runner sessions | three runner markers (variable, `HOME` mismatch, ancestry under the runner root); residual in the deviation row |
 | A wrapper `allow` rule (`Bash(uv run:*)`) lets the model dispatch unprompted | R5 conflict list covers wrappers and interpreters, in user and repository scope |

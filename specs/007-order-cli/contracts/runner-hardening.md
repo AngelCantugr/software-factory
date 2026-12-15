@@ -19,9 +19,8 @@ Before `claude --bg`, and before any process is started. Steps 1 and 1b are the 
    (checked with `lstat`, never followed) → `RunnerRefused("RUNNER_HOME_UNSAFE")`. The core commits
    `launching -> failed` with that reason (data model). Nothing prints a path.
 1b. `<runner home>/.claude/.credentials.json` missing, not a regular file (`lstat`) or not 0600 →
-   `RunnerRefused("RUNNER_AUTH_MISSING")`. This is a file check, free at every launch. The real probe
-   (a bounded one-word `claude -p` under the runner home, R3: `auth status` alone reported signed in
-   with an expired token) runs in the dispatch pre-check and in `runner setup`.
+   `RunnerRefused("RUNNER_AUTH_MISSING")`. A free file check at every launch; the launch never repairs
+   the mode (setup does).
 2. Write `<order dir>/settings.json` (0600) with the constant
    `{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}` in canonical JSON bytes.
 2a. Under a runner-home-wide lock (`realpath(runner_home)`, not the order lock), read-modify-write the
@@ -67,7 +66,17 @@ HOME=<runner home> claude        # sign in when asked, then /exit
 ```
 
 Setup never starts `claude auth login` itself (on macOS it cannot save under another `HOME`, R3). When the
-file exists, run the real probe and report `auth=ok`. Idempotent. Until PR 5, `scripts/spike_runner_home.sh`
+file exists, set its mode to 0600 (the factory owns the runner home; R3 did not record the mode Claude
+writes), then run the real probe and report `auth=ok`.
+
+## The real auth probe (dispatch pre-check and setup)
+
+`claude -p --model <default model> --setting-sources "" --strict-mcp-config --permission-mode dontAsk
+'Reply with exactly the word READY.'` with `HOME=<runner home>`, cwd the runner home, environment as for a
+launch, 60 s timeout. Exit 0 with `READY` in stdout → ok. Output or stderr containing `API Error: 401`,
+`Failed to authenticate` or `Not logged in` → `RUNNER_AUTH_MISSING`. Anything else, timeout included →
+`RUNNER_PROBE_FAILED` (`next=retry`; nothing about signing in). No output text is printed or stored; the
+matchers are constants with a fixture test each. Idempotent. Until PR 5, `scripts/spike_runner_home.sh`
 (PR 1) is the documented way to create and sign in the runner home, and PR 3 updates
 `scripts/acceptance_claude_local.py` to read `runner_home` from `config.json`.
 
