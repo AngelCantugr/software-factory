@@ -38,9 +38,15 @@ except ValueError:
 sys.exit(0 if isinstance(d, dict) and d.get("loggedIn") is True else 1)'; }
 if ! authed; then
   info "2 not signed in under the runner home; starting: HOME=<runner home> claude auth login"
-  HOME="$rh" claude auth login </dev/tty >/dev/tty 2>&1 || true
+  # Inherit the terminal: an explicit /dev/tty redirect makes Bun fail on macOS (EINVAL, kqueue).
+  HOME="$rh" claude auth login || true
 fi
-if authed; then pass "2 claude auth status is signed in under the runner home"; else bad "2 cannot sign in under the runner home (try: HOME=<runner home> claude setup-token, then report)"; fi
+if authed; then pass "2 claude auth status is signed in under the runner home"
+else
+  bad "2 cannot sign in under the runner home"
+  echo "R3 RESULT: FAIL (steps 2b to 7 need a sign-in; run: HOME=$rh claude auth login, then rerun this script)"
+  exit 1
+fi
 
 # --- 2b. the factory root is trusted under the runner home (s4-findings "Trust") ---------------------
 # Throwaway repo for the sessions, inside the factory root, so trust inheritance is tested too.
@@ -58,7 +64,7 @@ PY
 }
 if ! trusted; then
   info "2b factory root not trusted under the runner home; starting claude there: accept the trust prompt, then type /exit"
-  (cd "$root" && HOME="$rh" claude </dev/tty >/dev/tty 2>&1) || true
+  (cd "$root" && HOME="$rh" claude) || true
 fi
 if trusted; then pass "2b factory root trusted under the runner home"; else bad "2b factory root not trusted under the runner home"; fi
 repo=$(mktemp -d "$root/sf-spike.XXXXXX")
