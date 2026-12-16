@@ -601,6 +601,7 @@ class SqliteStore:
             self._local.conn = held
             self._local.pid = os.getpid()
         conn = held
+        self._backup_before_upgrade(conn)
         try:
             conn.execute("BEGIN EXCLUSIVE")
         except sqlite3.Error as exc:
@@ -654,6 +655,54 @@ class SqliteStore:
                 except sqlite3.Error:
                     pass
         self._secure_side_files()
+
+    def _backup_before_upgrade(self, conn) -> None:
+        """Copy an old store to `factory.db.v<old>.bak` (0600) before it is migrated (007 research R8).
+
+        Newer schemas are refused and nothing downgrades, so this copy is the only rollback. Runs
+        in a read transaction ahead of the exclusive one: the backup API cannot copy a connection
+        that holds a write lock. A fresh store and a current one have nothing to copy.
+        """
+        try:
+            conn.execute("BEGIN")
+            try:
+                application_id = conn.execute("PRAGMA application_id").fetchone()[0]
+                old_version = conn.execute("PRAGMA user_version").fetchone()[0]
+                tables = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+                if application_id != APPLICATION_ID or not tables or old_version not in _MIGRATIONS:
+                    return
+                self._write_backup(conn, f"{DB_NAME}.v{old_version}.bak")
+            finally:
+                conn.execute("ROLLBACK")
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+
+    def _write_backup(self, conn, name: str) -> None:
+        """Back up to a private temporary file, then rename: a concurrent opener never sees half."""
+        partial = f".{name}.{os.getpid()}.{threading.get_ident()}.tmp"
+        fd = os.open(
+            partial,
+            os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=self._root_fd,
+        )
+        try:
+            try:
+                os.fchmod(fd, 0o600)  # independent of umask
+            finally:
+                os.close(fd)
+            target = sqlite3.connect(os.path.join(self._root_path, partial))
+            try:
+                conn.backup(target)
+            finally:
+                target.close()
+            os.rename(partial, name, src_dir_fd=self._root_fd, dst_dir_fd=self._root_fd)
+        except BaseException:
+            try:
+                os.unlink(partial, dir_fd=self._root_fd)
+            except OSError:
+                pass
+            raise
 
     @staticmethod
     def _check_migrated(conn) -> None:
