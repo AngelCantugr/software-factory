@@ -261,7 +261,7 @@ def test_real_claude_local_launch(tmp_path):
 
         runner.launch = racing_launch
         try:
-            status = core.dispatch("operator", order_id, {"request_hash": request_hash})
+            status = core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
         except Exception as exc:
             texts.append(repr(exc))
             raise
@@ -318,7 +318,7 @@ def test_real_claude_local_launch(tmp_path):
 
         runner3.launch = crashing_launch
         try:
-            core3.dispatch("operator", order_id2, {"request_hash": hash2})
+            core3.dispatch("operator", order_id2, {"request_hash": hash2, "source": "operator_signal"})
         except FactoryError as exc:
             assert exc.code == ReasonCode.LAUNCH_OUTCOME_UNKNOWN, exc.code
         else:

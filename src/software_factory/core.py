@@ -16,6 +16,9 @@ from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 from software_factory.verification import Verification
 
+# The closed set of approval sources a dispatch may name (FR-004).
+APPROVAL_SOURCES = frozenset({"operator_prompt", "operator_terminal", "operator_signal"})
+
 # The FR-001 draft field names; anything else (an approval, a hash, a status) is INVALID_FIELD.
 DRAFT_FIELDS = frozenset(
     {
@@ -333,7 +336,9 @@ class OrderCore(RunControl, Verification):
             self._audit_refusal(order_id, order, refusal.code)
             raise
         runner = self._runners[request["runner_id"]]
-        token = self._commit_launching(order_id, order, request["request_hash"], actor)
+        token = self._commit_launching(
+            order_id, order, request["request_hash"], actor, approval["source"]
+        )
         return runner, request, token
 
     def resolve(self, actor, order_id):
@@ -483,7 +488,7 @@ class OrderCore(RunControl, Verification):
         self._store.commit(order_id, record, event, order["version"])
         return target
 
-    def _commit_launching(self, order_id, order, sealed_hash, actor):
+    def _commit_launching(self, order_id, order, sealed_hash, actor, source):
         """Commit sealed -> launching: approval recorded, attempt consumed, marker set."""
         now = self._clock().isoformat()
         token = secrets.token_hex(8)
@@ -494,12 +499,12 @@ class OrderCore(RunControl, Verification):
             "launching",
             now,
             request_hash=sealed_hash,
-            approval_source="operator_signal",
+            approval_source=source,
         )
         record = {
             **order,
             "status": "launching",
-            "approval": {"source": "operator_signal", "request_hash": sealed_hash, "at": now},
+            "approval": {"source": source, "request_hash": sealed_hash, "at": now},
             "launch_attempt": {
                 "pid": os.getpid(),
                 "process_token": token,
@@ -600,6 +605,10 @@ class OrderCore(RunControl, Verification):
         if self._hash_of(request) != sealed_hash:
             raise FactoryError(ReasonCode.HASH_MISMATCH)
         if not (isinstance(approval, dict) and approval.get("request_hash") == sealed_hash):
+            raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
+        # The source is explicit and closed (FR-004); a missing or unknown one consumes nothing.
+        source = approval.get("source")
+        if not isinstance(source, str) or source not in APPROVAL_SOURCES:
             raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
         return request
 

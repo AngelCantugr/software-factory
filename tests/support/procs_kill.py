@@ -33,7 +33,7 @@ def run_to_kill(root, log, operation, point, nth, args):
     elif operation == "cancel":
         core.cancel_order("operator", args["order_id"])
     elif operation == "dispatch":
-        core.dispatch("operator", args["order_id"], {"request_hash": args["request_hash"]})
+        core.dispatch("operator", args["order_id"], {"request_hash": args["request_hash"], "source": "operator_signal"})
     else:
         raise ValueError(f"unknown operation {operation!r}")
 
