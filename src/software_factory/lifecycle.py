@@ -16,6 +16,8 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "closed": frozenset(),
 }
 
+# The one status no transition targets: where every order starts (create_order's first status).
+INITIAL_STATUS = "draft"
 
 ACTORS: frozenset[str] = frozenset({"model", "operator", "core"})
 

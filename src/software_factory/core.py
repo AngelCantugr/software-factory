@@ -10,7 +10,7 @@ from software_factory import process_identity
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
 from software_factory.events import _event
 from software_factory.hashing import check_sealed_values, request_hash
-from software_factory.lifecycle import TRANSITIONS, check_actor, transition
+from software_factory.lifecycle import INITIAL_STATUS, TRANSITIONS, check_actor, transition
 from software_factory.run_control import RunControl
 from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
@@ -209,7 +209,7 @@ class OrderCore(RunControl, Verification):
             "actor": actor,
             "reason": None,
             "from_status": None,
-            "to_status": "draft",
+            "to_status": INITIAL_STATUS,
             "at": now,
         }
         # The id is drawn here; a store that already holds it raises IdCollision and the record
@@ -220,7 +220,7 @@ class OrderCore(RunControl, Verification):
                 return self._store.create_order(
                     {
                         "order_id": order_id,
-                        "status": "draft",
+                        "status": INITIAL_STATUS,
                         "repo": fields.get("repo"),
                         "created_at": now,
                         "updated_at": now,
@@ -258,7 +258,7 @@ class OrderCore(RunControl, Verification):
 
     def _seal_order(self, actor, order_id):
         order = self._store.read_order(order_id)
-        transition(order["status"], "sealed")
+        sealed = transition(order["status"], "sealed")
         draft = order["draft"]
         _check_required(draft)
         _check_valid(draft)
@@ -278,7 +278,7 @@ class OrderCore(RunControl, Verification):
             "target_branch": f"factory/{order_id}",
         }
         request["request_hash"] = request_hash(request)
-        record = {**order, "status": "sealed", "draft": None, "updated_at": now}
+        record = {**order, "status": sealed, "draft": None, "updated_at": now}
         event = _event("sealed", actor, "draft", "sealed", now)
         # The request is written inside the commit, before the order record (FR-014).
         self._store.commit(order_id, record, event, order["version"], request=request)
@@ -469,17 +469,18 @@ class OrderCore(RunControl, Verification):
         """Commit launching -> running (handle found) or failed (LAUNCH_NOT_FOUND)."""
         now = self._clock().isoformat()
         found = target == "running"
+        new_status = transition("launching", target)
         event = _event(
             "launched" if found else "failed",
             "core",
             "launching",
-            transition("launching", target),
+            new_status,
             now,
             reason=None if found else ReasonCode.LAUNCH_NOT_FOUND.value,
         )
         record = {
             **order,
-            "status": target,
+            "status": new_status,
             "response": {"handle": handle, "launched_at": now} if found else None,
             "reason": event["reason"],
             "launch_attempt": None,
@@ -492,18 +493,19 @@ class OrderCore(RunControl, Verification):
         """Commit sealed -> launching: approval recorded, attempt consumed, marker set."""
         now = self._clock().isoformat()
         token = secrets.token_hex(8)
+        launching = transition("sealed", "launching")
         event = _event(
             "dispatched",
             actor,
             "sealed",
-            "launching",
+            launching,
             now,
             request_hash=sealed_hash,
             approval_source=source,
         )
         record = {
             **order,
-            "status": "launching",
+            "status": launching,
             "approval": {"source": source, "request_hash": sealed_hash, "at": now},
             "launch_attempt": {
                 "pid": os.getpid(),
@@ -534,22 +536,16 @@ class OrderCore(RunControl, Verification):
             self._clear_marker(order_id, order)
             return status
         response = {"handle": handle, "launched_at": now}
+        record = {**order, "response": response, "launch_attempt": None, "updated_at": now}
         if status == "launching":
-            event = _event("launched", actor, "launching", transition("launching", "running"), now)
-            new_status = event["to_status"]
+            new_status = transition("launching", "running")
+            event = _event("launched", actor, "launching", new_status, now)
+            record["status"] = new_status
         else:
             # The order moved on while the runner call was in flight: keep the handle, no transition.
             event = _event("late_handle", "core", status, status, now)
-            new_status = status
-        record = {
-            **order,
-            "status": new_status,
-            "response": response,
-            "launch_attempt": None,
-            "updated_at": now,
-        }
         self._store.commit(order_id, record, event, order["version"])
-        return new_status
+        return record["status"]
 
     def _record_unknown_outcome(self, order_id):
         """Second phase after a launch that raised: the order stays launching."""

@@ -846,7 +846,7 @@ def test_core_dispatch_records_handle(tmp_path):
         f"the test's id sequence must yield {order_id}, got {created}"
     )
     sealed_hash = core.seal_order("operator", order_id)
-    status = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    status = core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert status == "running", (
         f"dispatch of an approved order through the claude@local runner must end running, got {status!r} (FR-002)"

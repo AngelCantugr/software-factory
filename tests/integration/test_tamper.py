@@ -47,7 +47,7 @@ def test_tampered_model_refused(store_root, tmp_path, fixed_clock, fixed_ids):
     assert store.read_request(order_id)["request_hash"] == sealed_hash
 
     with pytest.raises(FactoryError) as info:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert info.value.code == "HASH_MISMATCH", (
         f"dispatch with the original hash after the stored model changed must be "
@@ -96,7 +96,7 @@ def test_tampered_sealed_field_refused(store_root, tmp_path, fixed_clock, fixed_
     raw_db.edit_sealed_request(store_root, order_id, lambda r: _edit(field, r))
 
     with pytest.raises(FactoryError) as info:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert info.value.code == "HASH_MISMATCH", f"editing {field} must refuse with HASH_MISMATCH"
     assert runner.launch_count(order_id) == 0

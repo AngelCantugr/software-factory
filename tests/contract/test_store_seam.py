@@ -103,7 +103,7 @@ def test_dispatch_uses_public_store_operations(guarded, stub_runner):
     core, guard = guarded
     order_id, sealed_hash = _sealed(core)
 
-    assert core.dispatch("operator", order_id, {"request_hash": sealed_hash}) == "running"
+    assert core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"}) == "running"
 
     commits = [(args, kwargs) for name, args, kwargs in guard.calls if name == "commit"]
     dispatched = [c for c in commits if c[0][2]["type"] == "dispatched"]
@@ -116,7 +116,7 @@ def test_dispatch_uses_public_store_operations(guarded, stub_runner):
 
     assert core.get_order("core", order_id)["status"] == "running"
     with pytest.raises(FactoryError) as refused:  # a second dispatch is refused, and audited
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     assert refused.value.code == "ALREADY_DISPATCHED"
     audits = [(args, kwargs) for name, args, kwargs in guard.calls if name == "append_event"]
     assert audits, "the refusal is audited through append_event"
@@ -168,7 +168,7 @@ def test_remaining_operations_use_public_store_operations(guarded, stub_runner, 
 
     core._runners["stub"].launch = cancel_then_fail
     with pytest.raises(FactoryError) as unknown:
-        core.dispatch("operator", failing_id, {"request_hash": failing_hash})
+        core.dispatch("operator", failing_id, {"request_hash": failing_hash, "source": "operator_signal"})
     assert unknown.value.code == "LAUNCH_OUTCOME_UNKNOWN"
     assert "clear_marker" in {name for name, _, _ in guard.calls}
     assert store.read_order(failing_id)["launch_attempt"] is None

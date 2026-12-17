@@ -78,7 +78,7 @@ def make_sealed(core, repo="example/a"):
 
 def make_running(core, repo="example/a"):
     order_id, sealed_hash = make_sealed(core, repo)
-    assert core.dispatch("operator", order_id, {"request_hash": sealed_hash}) == "running"
+    assert core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"}) == "running"
     return order_id
 
 
@@ -124,7 +124,7 @@ def test_get_order_fixed_fields(core, fixed_clock, store_root, fixed_ids):
         store_root, {"stub": FailingRunner()}, clock=fixed_clock, ids=fixed_ids, launch_grace=0
     )
     failed_id, sealed_hash = make_sealed(failing)
-    assert refusal_code(failing.dispatch, "operator", failed_id, {"request_hash": sealed_hash}) == (
+    assert refusal_code(failing.dispatch, "operator", failed_id, {"request_hash": sealed_hash, "source": "operator_signal"}) == (
         "LAUNCH_OUTCOME_UNKNOWN"
     )
     assert failing.resolve("core", failed_id) == "failed"
@@ -144,7 +144,7 @@ def test_get_events_ordered_and_append_only(core):
     assert first is not None, "get_events must return the order's events in seq order (FR-012)"
     assert [(e["seq"], e["type"]) for e in first] == [(1, "created"), (2, "sealed")]
 
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     later = core.get_events("core", order_id)
     assert later is not None, "get_events must return the order's events in seq order (FR-012)"
     assert [(e["seq"], e["type"]) for e in later] == [

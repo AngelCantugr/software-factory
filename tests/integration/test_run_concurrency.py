@@ -75,7 +75,7 @@ def store(store_root, core):
 def _running(core):
     order_id = core.create_order("operator", dict(FIELDS))
     sealed_hash = core.seal_order("operator", order_id)
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     return order_id
 
 

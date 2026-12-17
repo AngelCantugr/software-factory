@@ -89,10 +89,10 @@ def _run(operation, core, order_id, sealed_hash):
     elif operation == "cancel_order":
         core.cancel_order("operator", order_id)
     elif operation == "dispatch":
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     elif operation == "refused_dispatch":
         with pytest.raises(FactoryError):
-            core.dispatch("operator", order_id, {"request_hash": "sha256:" + "0" * 64})
+            core.dispatch("operator", order_id, {"request_hash": "sha256:" + "0" * 64, "source": "operator_signal"})
     elif operation == "resolve":
         core.resolve("core", order_id)
     elif operation == "clear_marker":
@@ -166,7 +166,7 @@ def test_kill_at_every_write_point_leaves_the_store_consistent(tmp_path, operati
         if operation == "dispatch" and order_id is not None:
             retry = _core(root, log, lambda name: None)
             try:
-                retry.dispatch("operator", order_id, {"request_hash": sealed_hash})
+                retry.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
             except FactoryError:
                 pass  # ALREADY_DISPATCHED once the attempt was consumed
             try:

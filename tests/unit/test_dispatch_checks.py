@@ -113,7 +113,7 @@ def test_unknown_order_writes_nothing(core, store_root, runner, bad_id):
     make_sealed(core)  # the store exists and holds one real order
     before = tree(store_root)
 
-    err = refusal(core, "operator", bad_id, {"request_hash": OTHER_HASH})
+    err = refusal(core, "operator", bad_id, {"request_hash": OTHER_HASH, "source": "operator_signal"})
 
     assert err.code == "ORDER_NOT_FOUND", (
         f"dispatch of unknown/malformed id {bad_id!r} must be ORDER_NOT_FOUND (FR-019), "
@@ -131,7 +131,7 @@ def test_non_operator_dispatch_audited(core, store, store_root, runner, bad_acto
     request_before = file_bytes(store_root, order_id, "request.json")
     events_before = store.read_events(order_id)
 
-    err = refusal(core, bad_actor, order_id, {"request_hash": sealed_hash})
+    err = refusal(core, bad_actor, order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert err.code == "INVALID_ACTOR", (
         f"dispatch by actor {bad_actor!r} must be INVALID_ACTOR (FR-020), got {err.code!r}"
@@ -153,7 +153,7 @@ def test_non_operator_dispatch_on_unknown_id_checks_actor_first(core, store_root
     make_sealed(core)
     before = tree(store_root)
 
-    err = refusal(core, "model", UNKNOWN_ID, {"request_hash": OTHER_HASH})
+    err = refusal(core, "model", UNKNOWN_ID, {"request_hash": OTHER_HASH, "source": "operator_signal"})
 
     assert err.code == "INVALID_ACTOR", (
         f"actor is checked before the order lookup, so model on an unknown id gets "
@@ -166,7 +166,7 @@ def test_cancelled_order_refused(core, store, store_root, runner):
     order_id, sealed_hash = make_sealed(core)
     seed(store, order_id, "cancelled")
 
-    err = refusal(core, "operator", order_id, {"request_hash": sealed_hash})
+    err = refusal(core, "operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert err.code == "ORDER_CANCELLED", (
         f"dispatch of a cancelled order must be ORDER_CANCELLED (FR-017), got {err.code!r}"
@@ -179,7 +179,7 @@ def test_cancelled_order_refused(core, store, store_root, runner):
 @pytest.mark.parametrize("approval", [None, "with-hash"])
 def test_draft_refused_not_sealed(core, store, store_root, runner, approval):
     order_id = make_draft(core)
-    signal = None if approval is None else {"request_hash": OTHER_HASH}
+    signal = None if approval is None else {"request_hash": OTHER_HASH, "source": "operator_signal"}
 
     err = refusal(core, "operator", order_id, signal)
 
@@ -196,7 +196,7 @@ def test_consumed_attempt_refused(core, store, store_root, runner, status):
     seed(store, order_id, status)
     launches_before = runner.launch_count(order_id)
 
-    err = refusal(core, "operator", order_id, {"request_hash": sealed_hash})
+    err = refusal(core, "operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert err.code == "ALREADY_DISPATCHED", (
         f"dispatch of an order in {status} must be ALREADY_DISPATCHED, never NOT_SEALED "
@@ -217,7 +217,7 @@ def test_unregistered_runner_refused_before_commit(
     # The same store, but the runner "stub" is no longer registered.
     bare = OrderCore(store_root, {}, clock=fixed_clock, ids=fixed_ids)
 
-    err = refusal(bare, "operator", order_id, {"request_hash": sealed_hash})
+    err = refusal(bare, "operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert err.code == "UNKNOWN_RUNNER", (
         f"a sealed order whose runner_id is unregistered must be UNKNOWN_RUNNER (FR-019), "
@@ -241,14 +241,14 @@ def test_unregistered_runner_refused_before_commit(
     [
         None,
         {},
-        {"request_hash": ""},
-        {"request_hash": None},
-        {"request_hash": 12345},
-        {"request_hash": ["x"]},
+        {"request_hash": "", "source": "operator_signal"},
+        {"request_hash": None, "source": "operator_signal"},
+        {"request_hash": 12345, "source": "operator_signal"},
+        {"request_hash": ["x"], "source": "operator_signal"},
         {"hash": "anything"},
         "not-a-dict",
         ["request_hash"],
-        {"request_hash": OTHER_HASH},
+        {"request_hash": OTHER_HASH, "source": "operator_signal"},
     ],
     ids=[
         "none", "empty", "empty-hash", "null-hash", "int-hash", "list-hash", "wrong-key",
@@ -295,9 +295,9 @@ def test_refused_dispatch_event_and_unchanged_state(
         if setup != "sealed":
             seed(store, order_id, setup)
     approval = {
-        "valid": {"request_hash": sealed_hash},
+        "valid": {"request_hash": sealed_hash, "source": "operator_signal"},
         "missing": None,
-        "different": {"request_hash": OTHER_HASH},
+        "different": {"request_hash": OTHER_HASH, "source": "operator_signal"},
     }[approval_kind]
     request_before = file_bytes(store_root, order_id, "request.json")
     order_before = file_bytes(store_root, order_id, "order.json")
@@ -353,7 +353,7 @@ def test_refusal_precedence_combinations(
             seed(store, order_id, setup)
     if tampered:
         tamper_request(store_root, order_id)
-    approval = {"valid": {"request_hash": sealed_hash}, "missing": None}[approval_kind]
+    approval = {"valid": {"request_hash": sealed_hash, "source": "operator_signal"}, "missing": None}[approval_kind]
 
     err = refusal(core, "operator", order_id, approval)
 
@@ -368,7 +368,7 @@ def test_refusal_precedence_actor_before_unknown_id(core, store_root, runner):
     make_sealed(core)
     before = tree(store_root)
 
-    err = refusal(core, "model", UNKNOWN_ID, {"request_hash": OTHER_HASH})
+    err = refusal(core, "model", UNKNOWN_ID, {"request_hash": OTHER_HASH, "source": "operator_signal"})
 
     assert err.code == "INVALID_ACTOR", (
         f"actor is checked before the order lookup, got {err.code!r} (FR-019, FR-020)"
@@ -423,7 +423,7 @@ def test_corrupt_stored_request_refused_and_audited(
     order_before = file_bytes(store_root, order_id, "order.json")
     events_before = store.read_events(order_id)
 
-    err = refusal(core, "operator", order_id, {"request_hash": sealed_hash})
+    err = refusal(core, "operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert err.code == code, (
         f"a corrupt stored request must be refused with {code} (FR-019 order), got {err.code!r}"
