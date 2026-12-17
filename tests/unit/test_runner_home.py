@@ -553,3 +553,59 @@ def test_setup_unsafe_home_names_location_and_writes_nothing(tmp_path, stub, loc
     assert location in _blob(result), f"RUNNER_HOME_UNSAFE must name {location}"
     assert _tree(home) == before, "setup must write nothing into an unsafe runner home"
     assert stub.calls == [], "setup must not probe an unsafe runner home"
+
+
+# --- T175: regression pins for behaviour setup/probe already have (FR-009) ------------------------
+
+
+@pytest.mark.parametrize(
+    "content", ["{not json", "", "[]", '"x"'], ids=["bad-json", "empty", "list", "string"]
+)
+def test_setup_refuses_malformed_claude_json_and_leaves_it_unchanged(
+    tmp_path, stub, content
+):
+    # A malformed or non-object .claude.json is refused as INVALID_FIELD (.claude.json), never rewritten.
+    data_dir, home = _ready_home(tmp_path)
+    path = home / ".claude.json"
+    path.write_text(content)
+    before = path.read_bytes()
+    result = _call("setup", data_dir, "test-model", IDENTITY)
+    assert _code(result) == "INVALID_FIELD", (
+        f"a .claude.json of {content!r} must be refused with INVALID_FIELD, got {result!r}"
+    )
+    assert getattr(result, "field", None) == ".claude.json", (
+        f"the refusal must name the field .claude.json, got {result!r}"
+    )
+    assert path.read_bytes() == before, "a refused .claude.json must be left byte-identical"
+    assert stub.calls == [], "setup must not probe after refusing .claude.json"
+
+
+def test_setup_trust_flag_keyed_by_realpath_of_runners_dir(tmp_path, stub):
+    # The trust flag is written under exactly realpath(<data dir>/runners), symlinks resolved.
+    real = tmp_path / "real-data"
+    real.mkdir()
+    link = tmp_path / "link-data"
+    link.symlink_to(real)
+    _call("setup", link, "test-model", IDENTITY)
+    state = json.loads((real / "runner-home" / ".claude.json").read_text())
+    expected = os.path.realpath(link / "runners")
+    assert expected != str(link / "runners"), "test setup: realpath must differ from the raw path"
+    trusted = [
+        p for p, v in state["projects"].items() if v.get("hasTrustDialogAccepted") is True
+    ]
+    assert trusted == [expected], (
+        f"trust flag must be under exactly {expected!r}, got {trusted!r}"
+    )
+
+
+def test_setup_probe_has_no_model_flag_without_any_model(tmp_path, stub):
+    # model=None and no configured default_model: the probe is run without --model.
+    data_dir, _home = _ready_home(tmp_path)
+    stub.scenario(stdout="READY\n")
+    result = _call("setup", data_dir, None, IDENTITY)
+    assert _code(result) is None, f"setup with a READY probe must succeed, got {result!r}"
+    calls = stub.calls
+    assert len(calls) == 1, f"setup must probe exactly once, probed {len(calls)} times"
+    assert "--model" not in calls[0]["argv"], (
+        f"no model known: probe argv must carry no --model, got {calls[0]['argv']!r}"
+    )
