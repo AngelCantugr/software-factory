@@ -54,6 +54,13 @@ def test_argv_has_isolation_flags_and_brief_after_separator(tmp_path):
     assert len(started) == 1, (
         f"launch must start exactly one --bg session, saw {len(started)}"
     )
+    # FR-011 adds one `--settings <file>` pair (its value is pinned in
+    # test_launch_env_marker_and_settings_file); every other argument stays as FR-005/006/007 pin it.
+    assert "--settings" in started[0]["argv"], (
+        "the start call must carry `--settings <order dir>/settings.json` (FR-011)"
+    )
+    at = started[0]["argv"].index("--settings")
+    without_settings = started[0]["argv"][:at] + started[0]["argv"][at + 2 :]
     expected_argv = [
         "--bg",
         "--model", MODEL,
@@ -64,11 +71,11 @@ def test_argv_has_isolation_flags_and_brief_after_separator(tmp_path):
         "--",
         BRIEF,
     ]  # fmt: skip
-    assert started[0]["argv"] == expected_argv, (
+    assert without_settings == expected_argv, (
         "the start call must carry the sealed model and permission mode, exclude settings and MCP "
         "config, name the session factory/<order_id>, and put the brief after `--`"
     )
-    assert started[0]["argv"].index("--") == len(expected_argv) - 2, (
+    assert without_settings.index("--") == len(expected_argv) - 2, (
         "the brief must be the single argument after the `--` separator, even when it looks like a flag"
     )
     assert not any("budget" in arg for arg in started[0]["argv"][:-1]), (
@@ -118,19 +125,143 @@ def test_sealed_model_beats_environment_and_env_is_allowlisted(tmp_path, monkeyp
     assert argv[argv.index("--model") + 1] == MODEL, (
         "the sealed model must be passed as --model even when ANTHROPIC_MODEL is set (FR-005)"
     )
+    runner_home = str(runner_home_kwargs(tmp_path)["runner_home"])
     assert started[0]["env"] == {
         "PATH": env["PATH"],
-        "HOME": env["HOME"],
+        "HOME": runner_home,
         "USER": "tester",
-    }, "the stub's recorded environment must hold exactly PATH, HOME, USER (FR-006)"
+    }, (
+        "the stub's recorded environment must hold PATH, USER and HOME=<runner home>, not the "
+        "operator's HOME (FR-006, FR-008)"
+    )
     received = json.loads(envfile.read_text())
     for interpreter_added in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING"):
         received.pop(
             interpreter_added, None
         )  # added by the Python wrapper's interpreter (locale coercion, macOS), not the runner
-    assert received == {"PATH": env["PATH"], "HOME": env["HOME"], "USER": "tester"}, (
-        "the process the runner starts must receive only PATH, HOME, USER; "
-        "ANTHROPIC_MODEL, ANTHROPIC_API_KEY and LOGNAME must be absent (FR-006)"
+    assert received == {
+        "PATH": env["PATH"],
+        "HOME": runner_home,
+        "USER": "tester",
+        "SF_RUNNER_CONTEXT": "1",
+    }, (
+        "the --bg process must receive exactly PATH, USER, HOME=<runner home> and "
+        "SF_RUNNER_CONTEXT=1; ANTHROPIC_MODEL, ANTHROPIC_API_KEY and LOGNAME must be absent "
+        "(FR-006, FR-008, FR-011; plan-sourced: contracts/runner-hardening.md step 3)"
+    )
+
+
+_RECORDING_CLAUDE = """#!{python}
+import json, os, sys
+settings = sys.argv[sys.argv.index("--settings") + 1] if "--settings" in sys.argv else None
+with open({out!r}, "a") as handle:
+    handle.write(json.dumps({{
+        "argv": sys.argv[1:],
+        "env": dict(os.environ),
+        "settings_present_at_call": settings is not None and os.path.exists(settings),
+    }}) + "\\n")
+os.execv({wrapper!r}, [{wrapper!r}] + sys.argv[1:])
+"""
+
+# Canonical JSON (sorted keys, compact separators, as software_factory.hashing writes it) of the
+# fixed constant, spelled out here so the expectation never comes from the runner.
+_SETTINGS_BYTES = b'{"permissions":{"deny":["Bash(sf:*)","Bash(git push:*)"]}}'
+
+
+def _recording_claude(base, wrapper):
+    """A `claude` that records argv and its full environment, then runs the shared stand-in."""
+    import sys
+
+    out = base / "claude-calls.jsonl"
+    path = base / "recording-bin" / "claude"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        _RECORDING_CLAUDE.format(python=sys.executable, out=str(out), wrapper=str(wrapper))
+    )
+    path.chmod(0o755)
+    return path, out
+
+
+def test_launch_env_marker_and_settings_file(tmp_path):
+    """FR-008, FR-011: --bg env, the --settings file and its bytes; plan-sourced details marked."""
+    from software_factory.runners.claude_local_args import ENV_ALLOWLIST
+
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    recorder, recorded = _recording_claude(tmp_path, wrapper)
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "USER": "tester",
+        "SF_RUNNER_CONTEXT": "operator-value",  # an operator's own value must never be passed on
+    }
+    runner = make_runner(tmp_path, recorder, env)
+    old_umask = os.umask(0)  # a permissive umask: the 0600 must be set explicitly
+    try:
+        runner.launch(ORDER_ID, launch_description(repo, sha))
+    finally:
+        os.umask(old_umask)
+
+    runner_home = str(runner_home_kwargs(tmp_path)["runner_home"])
+    order_dir = tmp_path / "runner-root" / ORDER_ID
+    worktree = order_dir / "work"
+    seen = [json.loads(line) for line in recorded.read_text().splitlines()]
+    bg = [c for c in seen if "--bg" in c["argv"]]
+    assert len(bg) == 1, f"launch must start exactly one --bg session, saw {len(bg)} (FR-011)"
+    environment = dict(bg[0]["env"])
+    for interpreter_added in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING"):
+        environment.pop(interpreter_added, None)  # added by the Python stand-in, not the runner
+    assert environment == {
+        "PATH": env["PATH"],
+        "USER": "tester",
+        "HOME": runner_home,
+        "SF_RUNNER_CONTEXT": "1",
+    }, (
+        "the --bg call's environment must be exactly PATH, USER, HOME=<runner home> and "
+        "SF_RUNNER_CONTEXT=1, the operator's own SF_RUNNER_CONTEXT replaced (FR-008, FR-011; "
+        "plan-sourced: contracts/runner-hardening.md launch step 3, research R11)"
+    )
+    listings = [c for c in seen if c["argv"][:1] == ["agents"]]
+    assert listings and all("SF_RUNNER_CONTEXT" not in c["env"] for c in listings), (
+        "the marker is set for the --bg call only: the listing call must not carry it "
+        "(plan-sourced: contracts/runner-hardening.md step 3, research R11)"
+    )
+    assert ENV_ALLOWLIST == ("PATH", "HOME", "USER"), (
+        "ENV_ALLOWLIST must stay PATH, HOME, USER (plan-sourced: tasks.md T053)"
+    )
+
+    argv = bg[0]["argv"]
+    assert "--settings" in argv, (
+        "the --bg argv must add `--settings <order dir>/settings.json` (FR-011)"
+    )
+    passed = argv[argv.index("--settings") + 1]
+    assert os.path.realpath(passed) == os.path.realpath(order_dir / "settings.json"), (
+        f"--settings must name <order dir>/settings.json, got {passed!r} (FR-011)"
+    )
+    assert bg[0]["settings_present_at_call"] is True, (
+        "the settings file must already exist when `claude --bg` starts (FR-011)"
+    )
+    at = argv.index("--setting-sources")
+    assert argv[at + 1] == "", (
+        '`--setting-sources ""` must stay in the --bg argv (FR-006; plan-sourced: contract step 4)'
+    )
+
+    settings = order_dir / "settings.json"
+    info = os.lstat(settings)
+    assert stat.S_ISREG(info.st_mode), "settings.json must be a regular file (FR-011)"
+    assert stat.S_IMODE(info.st_mode) == 0o600, (
+        f"settings.json must be mode 0600, got {stat.S_IMODE(info.st_mode):04o} "
+        "(plan-sourced: contracts/runner-hardening.md step 2)"
+    )
+    real_work = os.path.realpath(worktree)
+    real_settings = os.path.realpath(settings)
+    assert not (real_settings == real_work or real_settings.startswith(real_work + os.sep)), (
+        "settings.json must live outside the worktree (FR-011)"
+    )
+    assert settings.read_bytes() == _SETTINGS_BYTES, (
+        "settings.json must hold exactly the canonical JSON bytes of "
+        '{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}, denying every `sf` '
+        "command and `git push` (FR-011; plan-sourced: contract step 2 for the exact constant)"
     )
 
 

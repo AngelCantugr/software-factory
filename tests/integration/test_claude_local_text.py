@@ -376,7 +376,7 @@ _OPERATIONS = {
 # The commands each operation runs on a launched order (`lsof` on macOS only; Linux reads /proc).
 _COMMANDS = {
     "poll": {"agents"},
-    "cancel": {"agents", "stop", "rm"}
+    "cancel": {"agents", "stop"}  # stop only; `rm` runs in release (FR-013, research R10)
     | ({"lsof"} if sys.platform == "darwin" else set()),
     "collect": {
         f"git {name}"
@@ -425,17 +425,10 @@ _OBSERVED_OUTPUTS = [
     ("cancel", "relisting-non-zero-exit", {"relisting": "canary"}, {}, RunnerError),
     ("cancel", "relisting-hang", {"relisting": "hang"}, {}, RunnerError),
     ("cancel", "invalid-relisting", {"relisting": "badjson"}, {}, RunnerError),
-    # A failed `stop` or `rm` alone is not a failure: the other one leaves nothing running.
-    ("cancel", "stop-fails", {"stop": "canary"}, {}, None),
-    ("cancel", "rm-fails", {"rm": "canary"}, {}, None),
-    (
-        "cancel",
-        "stop-and-rm-fail",
-        {"stop": "canary", "rm": "canary"},
-        {"state": CANARY},
-        RunnerError,
-    ),
-    ("cancel", "stop-and-rm-hang", {"stop": "hang", "rm": "hang"}, {}, RunnerError),
+    # `cancel` runs `stop` only (FR-013, research R10; `rm` is release's, covered below): a failed
+    # `stop` leaves the listed session with its process, so the stop is unconfirmed.
+    ("cancel", "stop-fails", {"stop": "canary"}, {"state": CANARY}, RunnerError),
+    ("cancel", "stop-hang", {"stop": "hang"}, {}, RunnerError),
     ("cancel", "extra-field", {}, {"note": CANARY}, None),
     ("cancel", "scan-os-error", {"scan": "os-error"}, {}, RunnerError),
     ("cancel", "process-survives", {"scan": "survivor"}, {}, RunnerError),
@@ -732,6 +725,7 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
     for name, value in extra.items():  # also real, in case the runner reads them
         monkeypatch.setenv(name, value)
     handle, description = _launched_order(tmp_path, allowed)
+    runner_home = runner_home_kwargs(tmp_path)["runner_home"]
     runner = make_runner(
         tmp_path,
         tmp_path / "bin" / "claude",
@@ -769,8 +763,16 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         assert isinstance(args, list) and not kwargs.get("shell"), (
             f"commands take a list of arguments and no shell (FR-016): {args!r}"
         )
-        assert kwargs.get("env") == allowed, (
-            f"{args!r} must get exactly PATH, HOME, USER (FR-016)"
+        # FR-008 (plan-sourced: research R11): `claude` runs with HOME=<runner home>, everything
+        # else (the factory's git, the macOS scan) keeps the operator HOME; PATH and USER unchanged.
+        expected_env = (
+            {**allowed, "HOME": str(runner_home)}
+            if args[0] == str(tmp_path / "bin" / "claude")
+            else allowed
+        )
+        assert kwargs.get("env") == expected_env, (
+            f"{args!r} must get exactly PATH, HOME, USER, with HOME the runner home for `claude` "
+            "and the operator HOME for git (FR-016, FR-008)"
         )
         assert not any("budget" in str(arg) for arg in args), (
             f"no spend cap may be passed (FR-016): {args!r}"
@@ -781,7 +783,13 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         # added by the Python stand-in's own interpreter (locale coercion, macOS), not the runner
         environment.pop("LC_CTYPE", None)
         environment.pop("__CF_USER_TEXT_ENCODING", None)
-        assert environment == allowed
+        assert environment in (allowed, {**allowed, "HOME": str(runner_home)}), (
+            "every process must receive exactly PATH, HOME, USER, the HOME being the runner home "
+            f"(claude) or the operator home (git), got {environment} (FR-016, FR-008)"
+        )
+    assert operation == "collect" or {**allowed, "HOME": str(runner_home)} in received, (
+        "the `claude` stand-in must have received HOME=<runner home> (FR-008)"
+    )
 
 
 def _git_runs_configured_hooks():
