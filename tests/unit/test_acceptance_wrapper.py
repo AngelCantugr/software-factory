@@ -397,3 +397,117 @@ def test_target_selects_test_and_runs_file(tmp_path, target, test_file, runs_fil
         f"target {target!r}: the prompt must name the model and say the run is paid: {_out(proc)!r}"
     )
     assert_nothing_ran(e, runs, 2, proc, "answer other than `yes`")
+
+
+# 007 FR-008. Seam chosen by this test, not stated in the spec or plan (the plan only says the wrapper
+# "reads `runner_home` from `config.json`", contracts/runner-hardening.md): the wrapper hands the two
+# values to the acceptance pytest run as these environment variables, which the GREEN task (T068) must
+# honour and the acceptance tests then build the runner and verifier from.
+ENV_RUNNER_HOME = "SF_ACCEPTANCE_RUNNER_HOME"
+ENV_ARTEFACT_ROOT = "SF_ACCEPTANCE_ARTEFACT_ROOT"
+
+# A pytest stand-in that also records the two seam variables, then behaves like PYTEST_STUB.
+ENV_PYTEST_STUB = (
+    "import json, os\n"
+    'with open(os.environ["STUB_ENV_LOG"], "a") as _f:\n'
+    '    _f.write(json.dumps({k: os.environ.get(k) for k in '
+    f'["{ENV_RUNNER_HOME}", "{ENV_ARTEFACT_ROOT}"]}}) + "\\n")\n'
+) + PYTEST_STUB
+
+# A `claude` stand-in that records every call; the real CLI is never reachable from these tests.
+LOGGING_CLAUDE = """#!/bin/sh
+echo "$@" >> "$STUB_CLAUDE_LOG"
+echo '9.8.7-test (Claude Code)'
+"""
+
+
+def _config_env(tmp_path: Path) -> tuple[Env, Path, Path]:
+    e = Env(tmp_path)
+    stub = tmp_path / "pytest_env_stub.py"
+    stub.write_text(ENV_PYTEST_STUB)
+    e.base["SF_ACCEPTANCE_PYTEST"] = f"{sys.executable} {stub}"
+    e.base["STUB_ENV_LOG"] = str(tmp_path / "env-calls.jsonl")
+    e.base["STUB_CLAUDE_LOG"] = str(tmp_path / "claude-calls.log")
+    claude = e.bin / "claude"
+    claude.write_text(LOGGING_CLAUDE)
+    claude.chmod(0o755)
+    data_dir = tmp_path.resolve() / "data"
+    data_dir.mkdir()
+    return e, data_dir, tmp_path / "env-calls.jsonl"
+
+
+def test_wrapper_reads_runner_home_from_config(tmp_path):
+    """FR-008: the wrapper reads `runner_home` and `artefact_root` from `<data dir>/config.json` (data dir
+    from SF_HOME, else the password database, never $HOME) and passes them to the acceptance run; a missing
+    `runner_home` exits non-zero printing RUNNER_HOME_UNSET and makes no `claude` call.
+
+    plan-sourced (contracts/runner-hardening.md "The real auth probe"; tasks.md T067): reading `config.json`
+    and the data-dir rule. Not plan-sourced, chosen here: the two pass-through variables above, that
+    RUNNER_HOME_UNSET goes to stdout or stderr, and that the confirmation need not come first.
+    """
+    yes = {"SF_ACCEPTANCE": "1"}
+
+    # present: the values in config.json reach the run, whatever else is in the environment
+    e, data_dir, env_log = _config_env(tmp_path / "present")
+    runner_home = data_dir / "my-runner-home"
+    artefacts = data_dir / "my-artefacts"
+    runner_home.mkdir()
+    artefacts.mkdir()
+    (data_dir / "config.json").write_text(
+        json.dumps({"runner_home": str(runner_home), "artefact_root": str(artefacts)})
+    )
+    p = e.run_tty("yes\n", **yes, SF_HOME=str(data_dir))
+    assert p.returncode == 0, (
+        f"with runner_home configured the run must go ahead and exit 0, got {p.returncode}: {_out(p)!r}"
+    )
+    assert "RUNNER_HOME_UNSET" not in _out(p), (
+        f"a configured runner_home must not be reported unset: {_out(p)!r}"
+    )
+    seen = [json.loads(x) for x in env_log.read_text().splitlines()] if env_log.exists() else []
+    assert seen == [
+        {ENV_RUNNER_HOME: str(runner_home), ENV_ARTEFACT_ROOT: str(artefacts)}
+    ], (
+        "the wrapper must pass runner_home and artefact_root from <SF_HOME>/config.json to the "
+        f"acceptance run, exactly once, got {seen!r}"
+    )
+
+    # missing: no config file, or a file without runner_home, refuses before anything runs
+    for case, content in (
+        ("no-file", None),
+        ("no-key", json.dumps({"artefact_root": str(artefacts)})),
+    ):
+        e, data_dir, env_log = _config_env(tmp_path / case)
+        if content is not None:
+            (data_dir / "config.json").write_text(content)
+        p = e.run_tty("yes\n", **yes, SF_HOME=str(data_dir))
+        assert p.returncode != 0, (
+            f"({case}) a missing runner_home must exit non-zero, got {p.returncode}: {_out(p)!r}"
+        )
+        assert "RUNNER_HOME_UNSET" in _out(p), (
+            f"({case}) a missing runner_home must print RUNNER_HOME_UNSET: {_out(p)!r}"
+        )
+        assert e.pytest_calls() == [] and not env_log.exists(), (
+            f"({case}) a missing runner_home must start no acceptance pytest run"
+        )
+        assert not Path(e.base["STUB_CLAUDE_LOG"]).exists(), (
+            f"({case}) a missing runner_home must make no `claude` call"
+        )
+
+    # without SF_HOME the data dir is the password database's, never $HOME's
+    e, data_dir, env_log = _config_env(tmp_path / "decoy")
+    decoy_home = tmp_path.resolve() / "decoy" / "operator-home"
+    (decoy_home / ".software-factory").mkdir(parents=True)
+    (decoy_home / ".software-factory" / "config.json").write_text(
+        json.dumps(
+            {
+                "runner_home": str(decoy_home / "decoy-runner"),
+                "artefact_root": str(decoy_home / "decoy-artefacts"),
+            }
+        )
+    )
+    p = e.run_tty("yes\n", **yes, SF_HOME=None, HOME=str(decoy_home))
+    leaked = env_log.exists() and str(decoy_home) in env_log.read_text()
+    assert not leaked, (
+        "with SF_HOME unset the wrapper must find the data dir through the password database, "
+        f"not $HOME, but it used the config under $HOME: {_out(p)!r}"
+    )

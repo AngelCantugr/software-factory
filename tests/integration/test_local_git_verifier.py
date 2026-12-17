@@ -63,6 +63,11 @@ def _adapter(tmp_path: Path, behavior: str, **kwargs):
     assert cls is not None, (
         f"software_factory.verifiers.local_git must define LocalGitVerifier: {behavior}"
     )
+    # plan-sourced: contracts/runner-hardening.md "Construction" (`LocalGitVerifier(root, runner_home=...)`).
+    if "runner_home" not in kwargs:
+        default_home = tmp_path / "runner-home"
+        default_home.mkdir(exist_ok=True)
+        kwargs["runner_home"] = default_home
     try:
         return cls(root=tmp_path / "verify-root", **kwargs)
     except TypeError as exc:
@@ -430,8 +435,11 @@ def test_checkout_is_exact_and_always_removed(tmp_path, monkeypatch):
     (repo / "report.txt").write_text("after head\n")
     _commit(repo, "later")
 
-    # The environment keeps HOME, so the user's own configuration reaches the clone and checkout.
+    # The clone and checkout keep the operator's HOME, so the user's own configuration reaches them
+    # (plan-sourced: contracts/runner-hardening.md "Verification"); only commands get the runner home.
     home = _private_home(tmp_path, monkeypatch)
+    runner_home = tmp_path / "runner-home"
+    runner_home.mkdir()
     hooks = tmp_path / "user-hooks"
     hooks.mkdir()
     markers = {name: tmp_path / f"ran-{name}" for name in ("hooks-path", "configured")}
@@ -461,6 +469,7 @@ def test_checkout_is_exact_and_always_removed(tmp_path, monkeypatch):
         tmp_path,
         "it runs every argv in a shared clone at <root>/<order_id>/<token>, detached at "
         "head, and removes it on success, timeout and exception",
+        runner_home=runner_home,
     )
     order_dir = tmp_path / "verify-root" / "order-1"
     checkout = order_dir / "token-1"
@@ -471,6 +480,7 @@ alternates = ".git/objects/info/alternates"
 with open(sys.argv[1], "a") as handle:
     handle.write(json.dumps({
         "cwd": os.path.realpath(os.getcwd()),
+        "HOME": os.environ.get("HOME"),
         "HEAD": open(".git/HEAD").read().strip(),
         "report": open("report.txt").read(),
         "alternates": open(alternates).read().split() if os.path.exists(alternates) else [],
@@ -485,6 +495,9 @@ with open(sys.argv[1], "a") as handle:
     for record in records:
         assert record["cwd"] == os.path.realpath(checkout), (
             "a command's working directory must be <root>/<order_id>/<token>"
+        )
+        assert record["HOME"] == str(runner_home), (
+            "a verify command's HOME must be the runner home, not the operator's (FR-008a)"
         )
         assert record["HEAD"] == head, "the checkout must be detached at exactly head"
         assert record["report"] == "at head\n", "the working tree must be head's"
@@ -588,6 +601,8 @@ def test_environment_output_and_exit_codes(tmp_path, monkeypatch, capfd, caplog)
     caplog.set_level(logging.DEBUG)
     repo, head = _repo_with_work(tmp_path)
     home = _private_home(tmp_path, monkeypatch)
+    runner_home = tmp_path / "runner-home"
+    runner_home.mkdir()
     path_value = os.pathsep.join(
         ["", ".", "relative/bin", str(tmp_path / "abs-bin"), os.environ["PATH"]]
     )
@@ -601,6 +616,7 @@ def test_environment_output_and_exit_codes(tmp_path, monkeypatch, capfd, caplog)
         tmp_path,
         "a command sees only PATH, HOME and USER and no stdin, its output is discarded, "
         "and only state, exit code and duration come back",
+        runner_home=runner_home,
     )
     root = tmp_path / "verify-root"
 
@@ -679,9 +695,13 @@ with open(sys.argv[3], "w") as handle:
         "PATH": os.pathsep.join(
             entry for entry in path_value.split(os.pathsep) if os.path.isabs(entry)
         ),
-        "HOME": str(home),
+        "HOME": str(runner_home),
         "USER": "verify-user",
-    }, "a command must see exactly PATH (absolute entries only), HOME and USER"
+    }, (
+        "a command must see exactly PATH (absolute entries only), USER and HOME set to the "
+        "runner home, not the operator's home (FR-008a)"
+    )
+    assert str(home) != str(runner_home), "setup: the two homes must differ"
     assert stdin_out.read_bytes() == b"", "a command must get no stdin"
 
     assert json.loads(found_out.read_text()) == [], (
@@ -1470,4 +1490,70 @@ with open(sys.argv[1], "w") as handle:
     }, (
         "inside a verify command the checkout must list no remote, `git push` and "
         "`git push origin` must fail, and the source's branches and tags must not change"
+    )
+
+
+def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
+    """FR-008a: sealed verify commands run with HOME=<runner home>; the adapter's own git
+    calls (reads, clone, checkout) keep the operator's HOME.
+
+    The split itself is plan-sourced: contracts/runner-hardening.md "Verification".
+    """
+    operator_home = _private_home(tmp_path, monkeypatch)
+    runner_home = tmp_path / "runner-home"
+    runner_home.mkdir()
+    repo, head = _repo_with_work(tmp_path)
+
+    # A stand-in git first on PATH records the HOME of every git call the adapter makes.
+    real_git = shutil.which("git")
+    log = tmp_path / "git-calls.jsonl"
+    shim = tmp_path / "bin" / "git"
+    shim.parent.mkdir()
+    shim.write_text(
+        _GIT_SHIM.format(
+            python=sys.executable,
+            log=str(log),
+            stall=str(tmp_path / "never-stalls"),
+            git=real_git,
+        )
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
+
+    verifier = _runner(  # a TypeError for runner_home= becomes pytest.fail in _adapter
+        tmp_path,
+        "run_commands() gives verify commands HOME=<runner home> while its git reads, "
+        "clone and checkout keep the operator home",
+        runner_home=runner_home,
+    )
+
+    seen = tmp_path / "command-home.txt"
+    record_home = "import os, sys; open(sys.argv[1], 'w').write(os.environ.get('HOME', ''))"
+
+    assert verifier.head(str(repo), "main") == head, "setup: head() must still read the repository"
+    results = _run_commands(verifier, repo, head, [_py(record_home, seen)])
+
+    assert _outcomes(results) == [("ran", 0)], "setup: the verify command must run to its end"
+    assert seen.read_text() == str(runner_home), (
+        "a sealed verify command must run with HOME set to the runner home (FR-008a)"
+    )
+    assert seen.read_text() != str(operator_home), (
+        "a sealed verify command must not see the operator's home (FR-008a)"
+    )
+
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    subcommands = {_split_git_argv(call["argv"])[1] for call in calls}
+    assert {"for-each-ref", "clone", "checkout"} <= subcommands, (
+        f"setup: the read, the clone and the checkout must all reach the stand-in git: {sorted(subcommands)}"
+    )
+    wrong = sorted(
+        {
+            _split_git_argv(call["argv"])[1]
+            for call in calls
+            if call["env"].get("HOME") != str(operator_home)
+        }
+    )
+    assert wrong == [], (
+        "the adapter's own git reads, the throwaway clone and the checkout must keep the "
+        f"operator's HOME, but these git calls ran elsewhere: {wrong}"
     )
