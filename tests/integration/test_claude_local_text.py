@@ -984,3 +984,63 @@ def test_release_waits_for_the_order_and_repository_locks(tmp_path, lock):
     # Control: with the lock free the same release goes through.
     runner.release(ORDER_ID, handle, description)
     assert not checkout.exists()
+
+
+# What was done to `<order dir>/settings.json` after the launch. The four tamper kinds are
+# plan-sourced: contracts/runner-hardening.md "Collect" and tasks.md T061; the spec (FR-011) states
+# only "still present with exactly the constant's SHA-256; a missing file counts as changed".
+def _tamper_edit(settings):
+    settings.write_bytes(b'{"permissions":{"deny":[]}}')
+
+
+def _tamper_symlink(settings):
+    # The target holds the very bytes of the constant, so only refusing the link can say "changed".
+    target = settings.with_name("elsewhere.json")
+    target.write_bytes(settings.read_bytes())
+    settings.unlink()
+    settings.symlink_to(target)
+
+
+def _tamper_unreadable(settings):
+    settings.chmod(0)
+    try:
+        settings.read_bytes()
+    except OSError:
+        return
+    # Root reads through mode 0, so make the path unreadable by being no file at all.
+    settings.chmod(0o600)
+    settings.unlink()
+    settings.mkdir()
+
+
+_SETTINGS_CASES = [
+    pytest.param(None, True, id="untouched"),
+    pytest.param(_tamper_edit, False, id="edited"),
+    pytest.param(_tamper_symlink, False, id="symlink"),
+    pytest.param(_tamper_unreadable, False, id="unreadable"),
+    pytest.param(lambda settings: settings.unlink(), False, id="deleted"),
+]
+
+
+@pytest.mark.parametrize(("tamper", "expected"), _SETTINGS_CASES)
+def test_collect_reports_settings_unchanged(tmp_path, tamper, expected):
+    """007 FR-011: collect reports whether the settings file still has the constant's SHA-256."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    handle, description = _launched_order(tmp_path, env)
+    runner = make_runner(tmp_path, tmp_path / "bin" / "claude", env)
+    _leave_work(tmp_path)
+    settings = tmp_path / "runner-root" / ORDER_ID / "settings.json"
+    assert settings.is_file(), "setup: the launch must have written settings.json"
+    if tamper is not None:
+        tamper(settings)
+
+    try:
+        result = runner.collect(ORDER_ID, handle, description)
+    except RunnerError as exc:
+        pytest.fail(f"collect must report a changed settings file, not refuse (FR-011): {exc!r}")
+
+    reported = getattr(result, "settings_unchanged", "<no such field>")
+    assert reported is expected, (
+        f"collect must report Outputs.settings_unchanged={expected!r} "
+        f"({'untouched' if tamper is None else 'tampered'} settings file), got {reported!r} (FR-011)"
+    )
