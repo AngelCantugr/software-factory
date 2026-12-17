@@ -76,16 +76,16 @@
 
 ### Reason codes and configuration
 
-- [ ] T029 [RED] Write failing test: the exact `ReasonCode` set equals the PR 2 set plus `RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE`, `RUNNER_AUTH_MISSING` — `tests/unit/test_errors.py::test_reason_codes_include_runner_refusals` (FR-008, FR-010)
-- [ ] T030 [GREEN] Add the three codes — `src/software_factory/errors.py` (FR-008) (pairs: T029)
-- [ ] T031 [RED] Write failing test: `cli_codes.CLI_CODES` contains `RUNNER_PROBE_FAILED` and no CLI-only code is a `ReasonCode` value — `tests/unit/test_errors.py::test_cli_only_codes_kept_out_of_reason_code` (FR-004, FR-009)
-- [ ] T032 [GREEN] Create `cli_codes.py` with `RUNNER_PROBE_FAILED` (the probe and setup return it from PR 3 on) — `src/software_factory/cli_codes.py` (FR-009) (pairs: T031)
-- [ ] T033 [RED] Write failing test: `config.data_dir(env)` is `$SF_HOME` when set, else `<pw_dir>/.software-factory` with `pw_dir` from `pwd.getpwuid(os.getuid())`; a `HOME` pointing elsewhere changes nothing — `tests/unit/test_config.py::test_data_dir_from_password_database` (FR-004, FR-008)
-- [ ] T034 [GREEN] Add `data_dir` — `src/software_factory/config.py` (FR-008) (pairs: T033)
-- [ ] T035 [RED] Write failing test: `config.load(data_dir)` returns `runner_home`, `default_model`, `artefact_root` from `<data dir>/config.json`, each `None` when the file or key is absent; a non-object or unparseable file raises a fixed-code error with no file content in its text — `tests/unit/test_config.py::test_load_missing_file_and_keys` (FR-003, FR-008)
-- [ ] T036 [GREEN] Add `load` — `src/software_factory/config.py` (FR-008) (pairs: T035)
-- [ ] T037 [RED] Write failing test: `config.write_missing(data_dir, model=None|name)` writes only absent keys with defaults `runner_home = <data dir>/runner-home` and `artefact_root = <data dir>/artefacts`, sets `default_model` only when a model is given, keeps every existing key and value, writes the file owner-only (0600) through a temp file and rename, and reports whether anything changed — `tests/unit/test_config.py::test_write_missing_keys_only` (FR-009)
-- [ ] T038 [GREEN] Add `write_missing` — `src/software_factory/config.py` (FR-009) (pairs: T037)
+- [x] T029 [RED] Write failing test: the exact `ReasonCode` set equals the PR 2 set plus `RUNNER_HOME_UNSET`, `RUNNER_HOME_UNSAFE`, `RUNNER_AUTH_MISSING` — `tests/unit/test_errors.py::test_reason_codes_include_runner_refusals` (FR-008, FR-010)
+- [x] T030 [GREEN] Add the three codes — `src/software_factory/errors.py` (FR-008) (pairs: T029)
+- [x] T031 [RED] Write failing test: `cli_codes.CLI_CODES` contains `RUNNER_PROBE_FAILED` and no CLI-only code is a `ReasonCode` value — `tests/unit/test_errors.py::test_cli_only_codes_kept_out_of_reason_code` (FR-004, FR-009)
+- [x] T032 [GREEN] Create `cli_codes.py` with `RUNNER_PROBE_FAILED` (the probe and setup return it from PR 3 on) — `src/software_factory/cli_codes.py` (FR-009) (pairs: T031)
+- [x] T033 [RED] Write failing test: `config.data_dir(env)` is `$SF_HOME` when set, else `<pw_dir>/.software-factory` with `pw_dir` from `pwd.getpwuid(os.getuid())`; a `HOME` pointing elsewhere changes nothing — `tests/unit/test_config.py::test_data_dir_from_password_database` (FR-004, FR-008)
+- [x] T034 [GREEN] Add `data_dir` — `src/software_factory/config.py` (FR-008) (pairs: T033)
+- [x] T035 [RED] Write failing test: `config.load(data_dir)` returns `runner_home`, `default_model`, `artefact_root` from `<data dir>/config.json`, each `None` when the file or key is absent; a non-object or unparseable file raises a fixed-code error with no file content in its text — `tests/unit/test_config.py::test_load_missing_file_and_keys` (FR-003, FR-008)
+- [x] T036 [GREEN] Add `load` — `src/software_factory/config.py` (FR-008) (pairs: T035)
+- [x] T037 [RED] Write failing test: `config.write_missing(data_dir, model=None|name)` writes only absent keys with defaults `runner_home = <data dir>/runner-home` and `artefact_root = <data dir>/artefacts`, sets `default_model` only when a model is given, keeps every existing key and value, writes the file owner-only (0600) through a temp file and rename, and reports whether anything changed — `tests/unit/test_config.py::test_write_missing_keys_only` (FR-009)
+- [x] T038 [GREEN] Add `write_missing` — `src/software_factory/config.py` (FR-009) (pairs: T037)
 
 ### Runner home checks, probe and setup
 
