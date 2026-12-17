@@ -11,16 +11,22 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 
-# Pre-existing writes that do not come from a transition result, pinned so a new one is flagged and
-# a fixed one forces this list to shrink. Each is (file, enclosing function, rendered value).
+# The only status write exempt from the transition rule: the store reading a stored row back.
+# Each is (file, enclosing function, rendered value). Everything else, including create_order's
+# first status, must come from lifecycle.
 KNOWN_EXISTING = {
-    ("software_factory/core.py", "create_order", "'draft'"),  # creation: there is no prior status
-    ("software_factory/core.py", "_seal_order", "'sealed'"),  # transition() is checked, result unused
-    ("software_factory/core.py", "_commit_launching", "'launching'"),  # no transition() call
-    ("software_factory/core.py", "_commit_resolution", "target"),  # transition() only in the event
-    ("software_factory/core.py", "_store_handle", "new_status"),  # event to_status or unchanged
-    ("software_factory/sqlite_store.py", "_load_order", "row[2]"),  # reading a stored row back
+    ("software_factory/sqlite_store.py", "_load_order", "row[2]"),
 }
+
+
+def _is_initial_status_ref(value):
+    """lifecycle's named initial status: ``INITIAL_STATUS`` or ``lifecycle.INITIAL_STATUS``."""
+    if isinstance(value, ast.Name):
+        return value.id == "INITIAL_STATUS"
+    return (
+        isinstance(value, ast.Attribute) and value.attr == "INITIAL_STATUS"
+        and isinstance(value.value, ast.Name) and value.value.id == "lifecycle"
+    )
 
 
 def _is_transition_call(node):
@@ -41,6 +47,9 @@ def _bindings(func, name):
 
 def _from_transition(value, func):
     if _is_transition_call(value):
+        return True
+    # Creation has no prior status to transition from: it takes lifecycle's initial status.
+    if _is_initial_status_ref(value) and func is not None and func.name == "create_order":
         return True
     if isinstance(value, ast.Name) and func is not None:
         bound = _bindings(func, value.id)
@@ -102,6 +111,28 @@ def test_scanner_reports_seeded_violations():
         "    return {'updated_at': 1, 'status': transition(order['status'], 'sealed')}\n"
     )
     assert scan(clean) == [], "a transition result, direct or through a name, is not a violation"
+    initial = ast.parse(
+        "def create_order(fields):\n"
+        "    return {'status': INITIAL_STATUS, 'updated_at': 1}\n"
+        "def other(order):\n"
+        "    return {**order, 'status': INITIAL_STATUS}\n"
+        "def literal(fields):\n"
+        "    return {'status': 'draft', 'updated_at': 1}\n"
+    )
+    assert [(f, v) for f, v, _ in scan(initial)] == [("other", "INITIAL_STATUS"), ("literal", "'draft'")]
+
+
+def test_lifecycle_names_its_initial_status():
+    # create_order must take its first status from lifecycle, so lifecycle must name it. The initial
+    # status is the one status in the FR-011 table that no row can transition into.
+    from software_factory import lifecycle
+
+    targets = set().union(*lifecycle.TRANSITIONS.values())
+    roots = set(lifecycle.TRANSITIONS) - targets
+    assert hasattr(lifecycle, "INITIAL_STATUS"), (
+        "FR-002: lifecycle must expose a named INITIAL_STATUS for create_order's first status"
+    )
+    assert {lifecycle.INITIAL_STATUS} == roots, "INITIAL_STATUS must be the table's only unreachable status"
 
 
 def test_status_assigned_only_from_transition():
