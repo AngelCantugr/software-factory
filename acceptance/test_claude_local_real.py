@@ -29,6 +29,7 @@ from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
 from software_factory.sqlite_store import SqliteStore
+from tests.integration._claude_local_helpers import runner_home_kwargs
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 CANARY = "CANARY-acceptance-7f3a9c1e-never-leak"
@@ -241,7 +242,12 @@ def test_real_claude_local_launch(tmp_path):
     next_ids = [suffix]
 
     def build_core():
-        runner = ClaudeLocalRunner(root=runner_root, claude=claude, env=env)
+        runner = ClaudeLocalRunner(
+            root=runner_root,
+            claude=claude,
+            env=env,
+            **runner_home_kwargs(runner_root.parent),
+        )
         core = OrderCore(store_root, {RUNNER_ID: runner}, ids=lambda: next_ids.pop(0))
         return runner, core
 

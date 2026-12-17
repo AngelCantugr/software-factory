@@ -21,6 +21,8 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from software_factory import runner_home as runner_home_checks
+from software_factory.runner import RunnerRefused
 from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
@@ -63,6 +65,8 @@ class ClaudeLocalRunner(ClaudeLocalControl):
     def __init__(
         self,
         *,
+        runner_home: str | os.PathLike[str],
+        artefact_root: str | os.PathLike[str],
         root: str | os.PathLike[str] | None = None,
         claude: str = "claude",
         git: str = "git",
@@ -75,6 +79,8 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                 Path.home() / ".software-factory" / "runners"
             )
         self._root = Path(os.path.abspath(root))
+        self._runner_home = Path(runner_home)
+        self._artefact_root = Path(artefact_root)
         self._claude = claude
         self._git = git
         self._env = build_env(os.environ if env is None else env)
@@ -86,12 +92,20 @@ class ClaudeLocalRunner(ClaudeLocalControl):
         failed = False
         try:
             return self._launch(order_id, launch_description)
+        except RunnerRefused:
+            raise
         except Exception:  # noqa: BLE001 - no OS or runner text may escape (FR-009)
             failed = True
         assert failed
         raise RunnerError()
 
     def _launch(self, order_id: str, launch_description: dict) -> str:
+        # The refusals come first: nothing may start, and no git call may run, before them.
+        refusal = runner_home_checks.check(self._runner_home)
+        if refusal is None:
+            refusal = runner_home_checks.check_credentials(self._runner_home)
+        if refusal is not None:
+            raise RunnerRefused(str(refusal.code))
         args = parse_launch_args(order_id, launch_description)
         order_dir = self._root / order_id
         worktree = order_dir / CHECKOUT_DIR

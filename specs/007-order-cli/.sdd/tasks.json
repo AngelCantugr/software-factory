@@ -1439,6 +1439,15 @@
       "expected_files": [
         "tests/unit/test_runner_home.py"
       ]
+    },
+    "T176": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_launch_refused.py"
+      ]
     }
   }
 }

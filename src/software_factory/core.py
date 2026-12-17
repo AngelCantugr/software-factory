@@ -12,6 +12,7 @@ from software_factory.events import _event
 from software_factory.hashing import check_sealed_values, request_hash
 from software_factory.lifecycle import INITIAL_STATUS, TRANSITIONS, check_actor, transition
 from software_factory.run_control import RunControl
+from software_factory.runner import REFUSAL_CODES, RunnerRefused
 from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 from software_factory.verification import Verification
@@ -298,15 +299,22 @@ class OrderCore(RunControl, Verification):
         # ALREADY_DISPATCHED meanwhile, and the in-flight marker tells resolve a launch is live.
         # The token was registered in `_commit_launching`, before the commit became visible, and
         # stays live until the second phase has cleared the marker (so resolve never sees a gap).
-        handle, unknown = None, False
+        handle, unknown, refusal = None, False, None
         try:
             try:
                 handle = runner.launch(order_id, request["launch_description"])
+            except RunnerRefused as refused:
+                if refused.code in REFUSAL_CODES:
+                    refusal = refused.code
+                else:
+                    unknown = True
             except Exception:  # noqa: BLE001 - any runner failure is an unknown outcome (R6)
                 # Record only that it happened; the runner's exception is never stored or chained.
                 unknown = True
             try:
-                if unknown:
+                if refusal is not None:
+                    status = self._retrying(lambda: self._record_refusal(order_id, refusal))
+                elif unknown:
                     status = self._retrying(lambda: self._record_unknown_outcome(order_id))
                 else:
                     status = self._retrying(lambda: self._store_handle(order_id, handle, actor))
@@ -558,6 +566,25 @@ class OrderCore(RunControl, Verification):
             event = _event("late_handle", "core", status, status, now)
         self._store.commit(order_id, record, event, order["version"])
         return record["status"]
+
+    def _record_refusal(self, order_id, code):
+        """Second phase after a refused launch: commit launching -> failed with the code."""
+        order = self._store.read_order(order_id)
+        if order["status"] != "launching":
+            self._clear_marker(order_id, order)
+            return order["status"]
+        now = self._clock().isoformat()
+        new_status = transition("launching", "failed")
+        event = _event("failed", "core", "launching", new_status, now, reason=code)
+        record = {
+            **order,
+            "status": new_status,
+            "reason": code,
+            "launch_attempt": None,
+            "updated_at": now,
+        }
+        self._store.commit(order_id, record, event, order["version"])
+        return new_status
 
     def _record_unknown_outcome(self, order_id):
         """Second phase after a launch that raised: the order stays launching."""

@@ -35,6 +35,7 @@ from tests.integration._claude_local_helpers import (
     make_git_logger,
     make_repo,
     make_wrapper,
+    runner_home_kwargs,
     start_calls,
 )
 from tests.support import signal_guard
@@ -144,7 +145,12 @@ def _timeouts(**bounds):
 def _runner(base, claude, **extra):
     from software_factory.runners.claude_local import ClaudeLocalRunner
 
-    kwargs = {"root": base / "runner-root", "env": _env(base), "claude": str(claude)}
+    kwargs = {
+        "root": base / "runner-root",
+        "env": _env(base),
+        "claude": str(claude),
+        **runner_home_kwargs(base),
+    }
     return ClaudeLocalRunner(**{**kwargs, **extra})
 
 
@@ -407,7 +413,13 @@ from tests.support import signal_guard
 
 config = json.loads(sys.argv[1])
 guard = signal_guard.install(pytest.MonkeyPatch(), killable=config["killable"])
-runner = ClaudeLocalRunner(root=config["root"], env=config["env"], claude=config["claude"])
+runner = ClaudeLocalRunner(
+    root=config["root"],
+    env=config["env"],
+    claude=config["claude"],
+    runner_home=config["runner_home"],
+    artefact_root=config["artefact_root"],
+)
 try:
     runner.cancel(config["order_id"], config["handle"])
     error = None
@@ -440,6 +452,8 @@ def test_cancel_spares_its_own_ancestors(tmp_path, spawn):
         "root": str(tmp_path / "runner-root"),
         "env": _env(tmp_path),
         "claude": str(wrapper),
+        "runner_home": str(runner_home_kwargs(tmp_path)["runner_home"]),
+        "artefact_root": str(runner_home_kwargs(tmp_path)["artefact_root"]),
         "order_id": ORDER_ID,
         "handle": handle,
         "report": str(report),

@@ -24,6 +24,7 @@ from tests.integration._claude_local_helpers import (
     make_repo,
     make_runner,
     make_wrapper,
+    runner_home_kwargs,
 )
 
 _AGENTS_MODE_CLAUDE = """#!{python}
@@ -98,7 +99,11 @@ def _launched(base, home=None, root_name="runner-root"):
 
     repo, sha = make_repo(base)
     wrapper, log, _ = make_wrapper(base)
-    kwargs = {"root": base / root_name, "env": _env(home or base)}
+    kwargs = {
+        "root": base / root_name,
+        "env": _env(home or base),
+        **runner_home_kwargs(base),
+    }
     handle = ClaudeLocalRunner(claude=str(wrapper), **kwargs).launch(
         ORDER_ID, launch_description(repo, sha)
     )

@@ -5,6 +5,17 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 
+REFUSAL_CODES = frozenset({"RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING"})
+
+
+class RunnerRefused(Exception):  # noqa: N818 - the plan names it RunnerRefused
+    """A launch refused before any process started; ``code`` is validated by the core."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 @dataclass(frozen=True)
 class Poll:
     """What a runner reports about a run; the core treats it as untrusted."""
@@ -25,7 +36,8 @@ class Runner(Protocol):
     def launch(self, order_id: str, launch_description: dict) -> str:
         """Start the order and return a handle.
 
-        The core treats any Exception raised here as an unknown outcome.
+        The core treats any Exception raised here as an unknown outcome, except a
+        ``RunnerRefused`` whose code is in ``REFUSAL_CODES``: that ends the order failed.
         """
         ...
 

@@ -13,6 +13,7 @@ from tests.integration._claude_local_helpers import (
     make_repo,
     make_runner,
     make_wrapper,
+    runner_home_kwargs,
     start_calls,
 )
 
@@ -60,6 +61,7 @@ def _lookup_runner(base, claude, sleeps, **extra):
         claude=str(claude),
         env=_env(base),
         sleep=sleeps.append,
+        **runner_home_kwargs(base),
         **extra,
     )
 

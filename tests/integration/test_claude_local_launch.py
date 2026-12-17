@@ -34,6 +34,7 @@ from tests.integration._claude_local_helpers import (
     make_runner,
     make_wrapper,
     mutating_git_calls,
+    runner_home_kwargs,
     source_repo_state,
     start_calls,
     try_launch,
@@ -780,6 +781,7 @@ def test_cli_failure_after_start_keeps_the_checkout(tmp_path):
             claude=str(claude),
             env=_env(base),
             timeouts=Timeouts(start=1.5),
+            **runner_home_kwargs(base),
         )
 
         handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
@@ -812,7 +814,10 @@ def test_core_dispatch_records_handle(tmp_path):
     repo, sha = make_repo(tmp_path)
     wrapper, log, _ = make_wrapper(tmp_path)
     runner = ClaudeLocalRunner(
-        root=tmp_path / "runner-root", claude=str(wrapper), env=_env(tmp_path)
+        root=tmp_path / "runner-root",
+        claude=str(wrapper),
+        env=_env(tmp_path),
+        **runner_home_kwargs(tmp_path),
     )
     store_root = tmp_path / "store"
     counter = iter(range(1, 100))

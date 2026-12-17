@@ -32,6 +32,7 @@ from acceptance.test_claude_local_real import (
 from software_factory.core import OrderCore
 from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
 from software_factory.verifiers.local_git import LocalGitVerifier
+from tests.integration._claude_local_helpers import runner_home_kwargs
 
 WRITE_BRIEF = (
     "Create one file named hello.txt in the current directory containing the single line "
@@ -100,7 +101,9 @@ def test_real_observe_cancel_timeout(tmp_path):
     repo, sha = _source_repo()
     runner_root = tmp_path / "runner-root"
     next_ids: list[str] = []
-    runner = ClaudeLocalRunner(root=runner_root, claude=claude, env=env)
+    runner = ClaudeLocalRunner(
+        root=runner_root, claude=claude, env=env, **runner_home_kwargs(tmp_path)
+    )
     core = OrderCore(
         tmp_path / "store",
         {RUNNER_ID: runner},

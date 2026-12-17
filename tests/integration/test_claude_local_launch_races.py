@@ -13,6 +13,7 @@ from tests.integration._claude_local_helpers import (
     make_repo,
     make_runner,
     make_wrapper,
+    runner_home_kwargs,
     start_calls,
     try_launch,
 )
@@ -122,7 +123,10 @@ def test_relative_runner_root_is_made_absolute(tmp_path, monkeypatch):
     work_dir.mkdir()
     monkeypatch.chdir(work_dir)
     runner = ClaudeLocalRunner(
-        root="relative-root", claude=str(wrapper), env=_env(tmp_path)
+        root="relative-root",
+        claude=str(wrapper),
+        env=_env(tmp_path),
+        **runner_home_kwargs(tmp_path),
     )
 
     handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
@@ -189,7 +193,10 @@ def test_relative_claude_is_resolved_before_the_worktree_cwd(tmp_path, monkeypat
 
     monkeypatch.chdir(tmp_path)
     runner = ClaudeLocalRunner(
-        root=tmp_path / "runner-root", claude="bin/claude", env=_env(tmp_path)
+        root=tmp_path / "runner-root",
+        claude="bin/claude",
+        env=_env(tmp_path),
+        **runner_home_kwargs(tmp_path),
     )
 
     handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
@@ -209,6 +216,7 @@ def test_runner_root_inside_the_source_checkout_is_refused(tmp_path):
         root=os.path.join(repo, "factory-runs"),
         claude=str(wrapper),
         env=_env(tmp_path),
+        **runner_home_kwargs(tmp_path),
     )
 
     handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
@@ -258,7 +266,10 @@ def test_runner_root_beneath_a_symlink_is_refused(tmp_path):
     from software_factory.runners.claude_local import ClaudeLocalRunner
 
     runner = ClaudeLocalRunner(
-        root=tmp_path / "link" / "runners", claude=str(wrapper), env=_env(tmp_path)
+        root=tmp_path / "link" / "runners",
+        claude=str(wrapper),
+        env=_env(tmp_path),
+        **runner_home_kwargs(tmp_path),
     )
 
     handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
@@ -281,6 +292,7 @@ def test_runner_root_inside_the_checkout_root_is_refused_for_a_subdirectory_repo
         root=os.path.join(repo, "factory-runs"),
         claude=str(wrapper),
         env=_env(tmp_path),
+        **runner_home_kwargs(tmp_path),
     )
 
     handle, exc = try_launch(

@@ -28,6 +28,7 @@ from tests.integration._claude_local_helpers import (
     make_repo,
     make_runner,
     make_wrapper,
+    runner_home_kwargs,
     git_out,
     try_launch,
 )
@@ -144,6 +145,7 @@ def _case_setup(base, case):
             env=env,
             git=str(git),
             timeouts=Timeouts(start=1.5),
+            **runner_home_kwargs(base),
         )
     else:
         runner = make_runner(base, claude, env, git=git)
@@ -240,6 +242,7 @@ def test_lookup_failures_never_carry_runner_text(tmp_path):
             claude=str(_lookup_claude(base, log, mode)),
             env=env,
             sleep=lambda _seconds: None,
+            **runner_home_kwargs(base),
         )
 
         try:
@@ -631,6 +634,7 @@ def test_observation_failures_never_carry_runner_text(
         claude=str(claude),
         git=str(git),
         env=env,
+        **runner_home_kwargs(tmp_path),
         timeouts=Timeouts(
             start=1.5, stop=1.5, git=1.5 if "hang" in faults.values() else 20.0
         ),
@@ -947,6 +951,7 @@ def test_release_waits_for_the_order_and_repository_locks(tmp_path, lock):
         git=str(tmp_path / "bin" / "git"),
         env=env,
         timeouts=Timeouts(lock=0.2),
+        **runner_home_kwargs(tmp_path),
     )
     held = (
         holder._order_lock(ORDER_ID)

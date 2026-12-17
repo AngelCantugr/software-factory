@@ -29,6 +29,7 @@ from tests.integration._claude_local_helpers import (
     launch_description,
     make_repo,
     make_wrapper,
+    runner_home_kwargs,
     start_calls,
 )
 
@@ -50,7 +51,12 @@ def dispatch_then_die(
     """Spawn-child target: dispatch for real, ending the process right after `launch` returned."""
     from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
 
-    runner = ClaudeLocalRunner(root=runner_root, claude=claude, env=env)
+    runner = ClaudeLocalRunner(
+        root=runner_root,
+        claude=claude,
+        env=env,
+        **runner_home_kwargs(Path(runner_root).parent),
+    )
     real_launch = runner.launch
 
     def launch_then_die(oid, description):
@@ -78,7 +84,10 @@ class _Order:
         self.runner_root = base / "runner-root"
         self.store_root = base / "store"
         self.runner = ClaudeLocalRunner(
-            root=self.runner_root, claude=str(self.claude), env=self.env
+            root=self.runner_root,
+            claude=str(self.claude),
+            env=self.env,
+            **runner_home_kwargs(base),
         )
         self.skew = timedelta(0)
         self.core = OrderCore(
