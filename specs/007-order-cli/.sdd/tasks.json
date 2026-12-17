@@ -1448,6 +1448,17 @@
       "expected_files": [
         "tests/integration/test_launch_refused.py"
       ]
+    },
+    "T177": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_text.py",
+        "tests/integration/test_observation_poll.py",
+        "tests/integration/test_claude_local_launch_races.py"
+      ]
     }
   }
 }

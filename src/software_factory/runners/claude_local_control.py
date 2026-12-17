@@ -7,11 +7,13 @@ import contextlib
 import ctypes
 import errno
 import fcntl
+import json
 import os
 import re
 import signal
 import stat
 import sys
+import tempfile
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,7 +70,18 @@ _MAXPATHLEN = 1024
 # What Linux appends to the /proc cwd of a directory that has been removed.
 _DELETED = " (deleted)"
 # Added to the host's hook and fsmonitor settings for the factory's own commit (research.md R4).
-_COMMIT_CONFIG = ("-c", "commit.gpgsign=false", "-c", "diff.ignoreSubmodules=all")
+# The identity is explicit because the operator's home may hold none (research R11).
+_COMMIT_CONFIG = (
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "diff.ignoreSubmodules=all",
+    "-c",
+    "user.name=Software Factory",
+    "-c",
+    "user.email=software-factory@localhost",
+)
+_CLAUDE_JSON = ".claude.json"
 # Bound on git listings that must be read whole; a longer one is refused, never cut.
 _GIT_LISTING_MAX_BYTES = 1024 * 1024
 
@@ -300,7 +313,10 @@ class ClaudeLocalControl:
     """``poll``, ``cancel``, ``collect`` and ``release`` for a stored handle."""
 
     _root: Path
+    _runner_home: Path
     _env: dict[str, str]
+    _claude_env: dict[str, str]  # the allowlisted environment with HOME=<runner home>
+    _runner_home_lock: Callable[[], contextlib.AbstractContextManager[None]]
     _listed_sessions: Callable[[str, Path], list[dict]]
     _order_lock: Callable[[str], contextlib.AbstractContextManager[None]]
     _repo_lock: Callable[[str], contextlib.AbstractContextManager[None]]
@@ -320,9 +336,9 @@ class ClaudeLocalControl:
         raise RunnerError()
 
     def cancel(self, order_id: str, handle: str) -> None:
-        """Stop and remove the order's sessions and kill what still works in its checkout.
+        """Stop the order's sessions and kill what still works in its checkout.
 
-        Returns only once both are confirmed; anything else is a bare RunnerError (FR-004).
+        Sessions are removed only by ``release``. Returns only once both are confirmed; anything else is a bare RunnerError (FR-004).
         """
         try:
             self._cancel(order_id, handle)
@@ -376,7 +392,7 @@ class ClaudeLocalControl:
         checkout = self._root / order_id / CHECKOUT_DIR
         with self._order_lock(order_id):
             for session in self._listed_sessions(order_id, checkout):
-                self._stop_and_remove(session["id"])
+                self._run_claude("stop", session["id"])
             self._kill_processes_in(checkout)
             if not all(map(_is_stopped, self._listed_sessions(order_id, checkout))):
                 raise RunnerError()
@@ -426,10 +442,74 @@ class ClaudeLocalControl:
             if not all(s.get("state") in _STOPPED_STATES for s in sessions):
                 raise RunnerError()
             for session in sessions:
-                self._stop_and_remove(session["id"])
+                self._run_claude("stop", session["id"])
+                self._run_claude("rm", session["id"])
             if self._listed_sessions(order_id, checkout):
                 raise RunnerError()  # a listed session keeps its checkout
             self._remove_checkout(args.repo, checkout)
+            self._untrust_worktree(checkout)
+
+    def _update_claude_json(self, change: Callable[[dict], None]) -> dict:
+        """Read-modify-write ``<runner home>/.claude.json`` under the runner-home lock.
+
+        Temp file and rename, so a reader never sees a half-written document; returns the
+        document as re-read from disk.
+        """
+        path = self._runner_home / _CLAUDE_JSON
+        with self._runner_home_lock():
+            try:
+                data = json.loads(path.read_text())
+            except FileNotFoundError:
+                data = {}
+            if not isinstance(data, dict):
+                raise RunnerError()
+            change(data)
+            fd, tmp = tempfile.mkstemp(dir=self._runner_home, prefix=".claude-json-")
+            try:
+                with os.fdopen(fd, "w") as fh:
+                    os.fchmod(fh.fileno(), 0o600)
+                    json.dump(data, fh)
+                os.replace(tmp, path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                raise
+            reread = json.loads(path.read_text())
+        if not isinstance(reread, dict):
+            raise RunnerError()
+        return reread
+
+    def _trust_worktree(self, worktree: Path) -> None:
+        """Mark ``worktree`` trusted for the runner home's CLI; a flag not found after is an error."""
+        key = os.path.realpath(worktree)
+
+        def mark(data: dict) -> None:
+            projects = data.get("projects")
+            if not isinstance(projects, dict):
+                projects = data["projects"] = {}
+            entry = projects.get(key)
+            if not isinstance(entry, dict):
+                entry = projects[key] = {}
+            entry["hasTrustDialogAccepted"] = True
+
+        document = self._update_claude_json(mark)
+        projects = document.get("projects")
+        entry = projects.get(key) if isinstance(projects, dict) else None
+        if not (isinstance(entry, dict) and entry.get("hasTrustDialogAccepted") is True):
+            raise RunnerError()
+
+    def _untrust_worktree(self, worktree: Path) -> None:
+        """Drop the worktree's entry from the runner home's ``.claude.json``, if it has one."""
+        key = os.path.realpath(worktree)
+        if not (self._runner_home / _CLAUDE_JSON).exists():
+            return
+
+        def drop(data: dict) -> None:
+            projects = data.get("projects")
+            if isinstance(projects, dict):
+                projects.pop(key, None)
+
+        self._update_claude_json(drop)
 
     def _remove_checkout(self, repo: str, checkout: Path) -> None:
         """Remove this one worktree: no ``prune``, which would reach the user's other entries."""
@@ -474,15 +554,14 @@ class ClaudeLocalControl:
             raise RunnerError()
         return out
 
-    def _stop_and_remove(self, session_id: str) -> None:
-        for command in ("stop", "rm"):
-            # The exit status proves nothing either way: the next listing decides.
-            with contextlib.suppress(RunnerError):
-                run_bounded(
-                    [self._claude_exe(), command, session_id],
-                    timeout=self._timeouts.stop,
-                    env=self._env,
-                )
+    def _run_claude(self, command: str, session_id: str) -> None:
+        # The exit status proves nothing either way: the next listing decides.
+        with contextlib.suppress(RunnerError):
+            run_bounded(
+                [self._claude_exe(), command, session_id],
+                timeout=self._timeouts.stop,
+                env=self._claude_env,
+            )
 
     def _kill_processes_in(self, checkout: Path) -> None:
         """SIGKILL the user's processes working in ``checkout`` until a scan finds none.
@@ -527,7 +606,7 @@ class ClaudeLocalControl:
             return None
         try:
             transcript = (
-                Path(self._env["HOME"])
+                Path(self._claude_env["HOME"])
                 / ".claude"
                 / "projects"
                 / _MANGLED.sub("-", os.path.realpath(checkout))
