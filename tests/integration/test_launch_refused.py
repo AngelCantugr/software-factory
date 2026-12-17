@@ -208,3 +208,17 @@ def test_claude_local_requires_runner_home_and_artefact_root(tmp_path):
             f"omitting {missing} must be a TypeError naming it: runner_home and artefact_root are "
             "required keyword arguments (plan-sourced: tasks.md T052)"
         )
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_refused_dispatch_returns_failed_never_launching(core, runner, code):
+    refused = _refused_class()
+    order_id, sealed_hash = _sealed(core)
+    runner.raise_on_launch(refused(code))
+
+    returned = core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
+
+    assert returned == "failed", (
+        f"dispatch of a launch refused with {code} reports the order failed, got {returned!r} (FR-008)"
+    )
+    assert returned != "launching", "a known refusal is never reported as a launch in flight (FR-008)"
