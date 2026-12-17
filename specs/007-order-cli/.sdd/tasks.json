@@ -1424,6 +1424,15 @@
         "src/software_factory/core.py",
         "src/software_factory/lifecycle.py"
       ]
+    },
+    "T175": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
+      ]
     }
   }
 }
