@@ -7,6 +7,7 @@ import contextlib
 import ctypes
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -25,6 +26,8 @@ from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
     SESSION_ID,
+    SETTINGS_BYTES,
+    SETTINGS_FILE,
     LaunchArgs,
     is_safe_order_id,
     parse_launch_args,
@@ -112,6 +115,20 @@ def _is_real_directory(path: Path) -> bool:
     except FileNotFoundError:
         return False
     return stat.S_ISDIR(mode)
+
+
+def _settings_unchanged(path: Path) -> bool:
+    """True only for a regular file (never a link) whose bytes hash to the constant's (FR-011)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return False
+            # One byte past the constant's length is enough to tell a longer file apart.
+            found = fh.read(len(SETTINGS_BYTES) + 1)
+    except OSError:  # missing, a link, unreadable: all changed
+        return False
+    return hashlib.sha256(found).digest() == hashlib.sha256(SETTINGS_BYTES).digest()
 
 
 def _raise(error: OSError) -> None:
@@ -405,10 +422,11 @@ class ClaudeLocalControl:
         # Before the lock, which would otherwise write through a linked root.
         _require_no_symlink(order_dir)
         with self._order_lock(order_id):
+            settings_unchanged = _settings_unchanged(order_dir / SETTINGS_FILE)
             if not _is_real_directory(checkout):
-                return Outputs(args.branch, None)
+                return Outputs(args.branch, None, settings_unchanged)
             self._commit_leftovers(args, checkout)
-        return Outputs(args.branch, str(checkout))
+        return Outputs(args.branch, str(checkout), settings_unchanged)
 
     def _commit_leftovers(self, args: LaunchArgs, checkout: Path) -> None:
         _require_no_nested_git(checkout)

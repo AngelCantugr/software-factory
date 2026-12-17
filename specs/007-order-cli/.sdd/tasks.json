@@ -1468,6 +1468,16 @@
       "expected_files": [
         "tests/fakes/claude_stub.py"
       ]
+    },
+    "T179": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_text.py",
+        "tests/integration/test_observation_commit.py"
+      ]
     }
   }
 }

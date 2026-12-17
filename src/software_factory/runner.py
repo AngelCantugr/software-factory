@@ -28,6 +28,8 @@ class Poll:
 class Outputs:
     branch: str
     checkout: str | None  # None when the checkout is absent
+    # Whether the settings file still has the constant's SHA-256; None when not reported.
+    settings_unchanged: bool | None = None
 
 
 class Runner(Protocol):

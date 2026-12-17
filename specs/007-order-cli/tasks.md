@@ -124,10 +124,11 @@
 
 ### Settings check
 
-- [ ] T061 [RED] Write failing test (parametrized): `collect` reports `Outputs.settings_unchanged` `True` for the untouched file and `False` when it was edited, replaced by a symlink, made unreadable or deleted after launch — `tests/integration/test_claude_local_text.py::test_collect_reports_settings_unchanged` (FR-011)
-- [ ] T062 [GREEN] Add `settings_unchanged: bool | None = None` to `Outputs` and compute it at collect against the constant's SHA-256 — `src/software_factory/runner.py`, `src/software_factory/runners/claude_local_control.py`, `tests/fakes/runner.py` (FR-011) (pairs: T061)
-- [ ] T063 [RED] Write failing test: `evaluate(..., outputs)` appends a `settings` row last: `pass` (reason NULL) for `True`, `fail` with reason `SETTINGS_CHANGED` for `False`, and no row for `None`; through the core with the fake runner and fake verifier, `False` makes an otherwise passing order `partial`, never `delivered` — `tests/unit/test_verification_checks.py::test_settings_row_last_and_failure_makes_partial` (FR-012)
-- [ ] T064 [GREEN] Add the `outputs` argument and the settings row; `Verification._judge` passes `outputs` — `src/software_factory/verification_checks.py`, `src/software_factory/verification.py` (FR-012) (pairs: T063)
+- [x] T061 [RED] Write failing test (parametrized): `collect` reports `Outputs.settings_unchanged` `True` for the untouched file and `False` when it was edited, replaced by a symlink, made unreadable or deleted after launch — `tests/integration/test_claude_local_text.py::test_collect_reports_settings_unchanged` (FR-011)
+- [x] T062 [GREEN] Add `settings_unchanged: bool | None = None` to `Outputs` and compute it at collect against the constant's SHA-256 — `src/software_factory/runner.py`, `src/software_factory/runners/claude_local_control.py`, `tests/fakes/runner.py` (FR-011) (pairs: T061)
+- [x] T063 [RED] Write failing test: `evaluate(..., outputs)` appends a `settings` row last: `pass` (reason NULL) for `True`, `fail` with reason `SETTINGS_CHANGED` for `False`, and no row for `None`; through the core with the fake runner and fake verifier, `False` makes an otherwise passing order `partial`, never `delivered` — `tests/unit/test_verification_checks.py::test_settings_row_last_and_failure_makes_partial` (FR-012)
+- [x] T064 [GREEN] Add the `outputs` argument and the settings row; `Verification._judge` passes `outputs` — `src/software_factory/verification_checks.py`, `src/software_factory/verification.py` (FR-012) (pairs: T063)
+- [ ] T179 [SKIP-TDD: test updates only: collect now reports the settings check, as the contract requires; these pins predate the field] Update the tests that compare a real-runner `collect` result to `Outputs(branch, checkout)` in `tests/integration/test_claude_local_text.py` and `tests/integration/test_observation_commit.py` so they expect `settings_unchanged=True` for the untouched settings file, keeping each test's intent (FR-011) (from: T062)
 
 ### Verifier environment and acceptance wrapper
 
