@@ -1421,7 +1421,8 @@
         "."
       ],
       "expected_files": [
-        "src/software_factory/core.py"
+        "src/software_factory/core.py",
+        "src/software_factory/lifecycle.py"
       ]
     }
   }
