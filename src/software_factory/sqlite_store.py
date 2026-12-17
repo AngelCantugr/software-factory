@@ -883,6 +883,18 @@ class SqliteStore:
             raise FactoryError(ReasonCode.HASH_MISMATCH)
         return request
 
+    def read_artefacts(self, order_id):
+        """The order's artefacts as (seq, kind, sha256, bytes, saved_at) tuples in seq order."""
+        self._check_id(order_id)
+        with self._read() as conn:
+            self._load_version(conn, order_id)
+            rows = conn.execute(
+                "SELECT seq, kind, sha256, bytes, saved_at FROM artefacts"
+                " WHERE order_id = ? ORDER BY seq",
+                (order_id,),
+            ).fetchall()
+        return tuple(tuple(row) for row in rows)
+
     @staticmethod
     def _load_version(conn, order_id: str) -> int:
         row = conn.execute("SELECT version FROM orders WHERE order_id = ?", (order_id,)).fetchone()

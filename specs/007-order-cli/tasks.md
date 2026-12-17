@@ -61,10 +61,10 @@
 
 ### New core reads
 
-- [ ] T024 [RED] Write failing test: `sealed_hash("operator", id)` returns the sealed request hash for a `sealed` order and `None` for `draft`, `launching`, `running`, `delivered`, `partial`, `failed` and `cancelled` with no refusal of its own; an unknown id is `ORDER_NOT_FOUND`; actor `core` or `runner` is refused as `list`/`get` refuse a wrong actor today — `tests/unit/test_order_book.py::test_sealed_hash_read` (FR-002, FR-004)
-- [ ] T025 [GREEN] Add `sealed_hash`, its `ALLOWED_ACTORS` row (`operator` only), and update `tests/unit/test_actors.py` and the SEAM reads in `tests/contract/test_store_seam.py` — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-002) (pairs: T024)
-- [ ] T026 [RED] Write failing test: `list_artefacts("operator", id)` returns `(seq, kind, sha256, bytes, saved_at)` tuples in `seq` order for rows seeded through `tests/support/raw_db.py`, an empty tuple for an order with none, never a path; unknown id `ORDER_NOT_FOUND`; actor `core` refused — `tests/unit/test_order_book.py::test_list_artefacts_read` (FR-002)
-- [ ] T027 [GREEN] Add the store read `read_artefacts` and the core read `list_artefacts` with its `ALLOWED_ACTORS` row; SEAM gains it — `src/software_factory/sqlite_store.py`, `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-002) (pairs: T026)
+- [x] T024 [RED] Write failing test: `sealed_hash("operator", id)` returns the sealed request hash for a `sealed` order and `None` for `draft`, `launching`, `running`, `delivered`, `partial`, `failed` and `cancelled` with no refusal of its own; an unknown id is `ORDER_NOT_FOUND`; actor `core` or `runner` is refused as `list`/`get` refuse a wrong actor today — `tests/unit/test_order_book.py::test_sealed_hash_read` (FR-002, FR-004)
+- [x] T025 [GREEN] Add `sealed_hash`, its `ALLOWED_ACTORS` row (`operator` only), and update `tests/unit/test_actors.py` and the SEAM reads in `tests/contract/test_store_seam.py` — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-002) (pairs: T024)
+- [x] T026 [RED] Write failing test: `list_artefacts("operator", id)` returns `(seq, kind, sha256, bytes, saved_at)` tuples in `seq` order for rows seeded through `tests/support/raw_db.py`, an empty tuple for an order with none, never a path; unknown id `ORDER_NOT_FOUND`; actor `core` refused — `tests/unit/test_order_book.py::test_list_artefacts_read` (FR-002)
+- [x] T027 [GREEN] Add the store read `read_artefacts` and the core read `list_artefacts` with its `ALLOWED_ACTORS` row; SEAM gains it — `src/software_factory/sqlite_store.py`, `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-002) (pairs: T026)
 - [ ] T028 [VERIFY: check] The layer is green with 0 skipped (FR-019)
       check: `uv run pytest -q`
 

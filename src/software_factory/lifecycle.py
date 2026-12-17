@@ -37,6 +37,8 @@ ALLOWED_ACTORS: dict[str, frozenset[str]] = {
     "get_order": ACTORS,
     "get_events": ACTORS,
     "list_orders": ACTORS,
+    "sealed_hash": frozenset({"operator"}),
+    "list_artefacts": frozenset({"operator"}),
 }
 
 

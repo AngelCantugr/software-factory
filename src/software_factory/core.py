@@ -432,6 +432,18 @@ class OrderCore(RunControl, Verification):
             listed.append({name: order.get(name) for name in _LIST_FIELDS})
         return listed
 
+    def sealed_hash(self, actor, order_id):
+        """The sealed request hash of a `sealed` order, else None; read-only (FR-002, FR-004)."""
+        check_actor("sealed_hash", actor)
+        if self._store.read_order(order_id)["status"] != "sealed":
+            return None
+        return self._store.read_request(order_id).get("request_hash")
+
+    def list_artefacts(self, actor, order_id):
+        """The order's artefacts as (seq, kind, sha256, bytes, saved_at), no paths; read-only (FR-002)."""
+        check_actor("list_artefacts", actor)
+        return self._store.read_artefacts(order_id)
+
     def _launch_in_flight(self, marker):
         """True while a marker may belong to a launch that is still running or too young to doubt."""
         if marker is None:

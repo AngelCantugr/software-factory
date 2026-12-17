@@ -22,6 +22,9 @@ ALLOWED = {
     # 006 contracts/core-operations.md (006 FR-001, FR-012).
     "verify_order": {"core", "operator"},
     "get_verification": {"core", "operator", "model"},
+    # 007 FR-002: operator-only core reads for the order CLI.
+    "sealed_hash": {"operator"},
+    "list_artefacts": {"operator"},
 }
 ACTORS = {"model", "operator", "core"}
 
