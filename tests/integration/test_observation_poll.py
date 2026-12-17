@@ -284,7 +284,8 @@ def test_last_activity_from_transcript_mtime(tmp_path, case):
     session_id = json.loads(_sessions_file(log).read_text())[0]["sessionId"]
 
     checkout = os.path.realpath(tmp_path / "run.ner_root" / ORDER_ID / "work")
-    project = home / ".claude" / "projects" / re.sub(r"[/._]", "-", checkout)
+    runner_home = runner_home_kwargs(tmp_path)["runner_home"]  # the runner reads HOME from here
+    project = runner_home / ".claude" / "projects" / re.sub(r"[/._]", "-", checkout)
     project.mkdir(parents=True)
     transcript = project / f"{session_id}.jsonl"
     if case == "symlink":

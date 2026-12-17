@@ -563,3 +563,29 @@ def ClaudeLocalRunner_with_home(base, claude, home):  # noqa: N802 - a builder, 
         runner_home=home,
         artefact_root=runner_home_kwargs(base)["artefact_root"],
     )
+
+
+def test_non_object_claude_json_fails_launch_untouched(tmp_path):
+    """FR-008: a `.claude.json` that is not a JSON object fails the launch, unchanged, starting nothing."""
+    from software_factory.runners._proc import RunnerError
+
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    home = runner_home_kwargs(tmp_path)["runner_home"]
+    document = home / ".claude.json"
+    document.write_text("[]")
+    before = set(home.iterdir())
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path))
+
+    handle, exc = try_launch(runner, ORDER_ID, launch_description(repo, sha))
+
+    assert handle is None and type(exc) is RunnerError, (
+        f"a non-object .claude.json must fail the launch with a bare RunnerError, got {exc!r}"
+    )
+    assert exc.args == () and exc.__cause__ is None and exc.__context__ is None, (
+        "the failure must be a bare RunnerError with no args and no exception chain "
+        f"(cause={exc.__cause__!r}, context={exc.__context__!r})"
+    )
+    assert start_calls(log) == [], "no `claude --bg` may run when .claude.json is not an object"
+    assert document.read_text() == "[]", "the non-object .claude.json must be left as it was"
+    assert set(home.iterdir()) == before, "no temporary file may be left in the runner home"

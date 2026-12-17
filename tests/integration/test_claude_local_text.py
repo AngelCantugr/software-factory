@@ -299,8 +299,9 @@ with open({envs!r}, "a") as handle:
 command = sys.argv[1]
 modes = {modes!r}
 mode = modes.get(command, "ok")
-# "relisting" is the mode of a listing made after the sessions were removed.
-if command == "agents" and os.path.exists({log!r}) and '["rm",' in open({log!r}).read():
+# "relisting" is the mode of a listing made after the sessions were stopped (cancel) or removed
+# (release): `after` names the command whose log entry marks that point.
+if command == "agents" and os.path.exists({log!r}) and '["{after}",' in open({log!r}).read():
     mode = modes.get("relisting", mode)
 print({canary!r}, file=sys.stderr)
 if mode != "ok":
@@ -508,7 +509,7 @@ _OBSERVED_OUTPUTS = [
 ]
 
 
-def _observed_claude(base, modes):
+def _observed_claude(base, modes, after="rm"):
     path = base / "bin" / "claude"
     path.parent.mkdir(exist_ok=True)
     path.write_text(
@@ -516,6 +517,7 @@ def _observed_claude(base, modes):
             python=sys.executable,
             envs=str(base / "envs.jsonl"),
             modes=modes,
+            after=after,
             log=str(base / "stub.log"),
             stub=str(STUB),
             canary=CANARY,
@@ -616,7 +618,9 @@ def test_observation_failures_never_carry_runner_text(
     sessions_file = tmp_path / "stub.log.sessions"
     sessions = [{**s, **session_fields} for s in json.loads(sessions_file.read_text())]
     sessions_file.write_text(json.dumps(sessions))
-    claude = _observed_claude(tmp_path, faults)
+    claude = _observed_claude(
+        tmp_path, faults, after="stop" if operation == "cancel" else "rm"
+    )
     if case == "missing-executable":
         claude = tmp_path / "bin" / f"absent-{CANARY}"
     git = _observed_git(tmp_path, faults)

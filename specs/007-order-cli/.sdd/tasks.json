@@ -1459,6 +1459,15 @@
         "tests/integration/test_observation_poll.py",
         "tests/integration/test_claude_local_launch_races.py"
       ]
+    },
+    "T178": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/fakes/claude_stub.py"
+      ]
     }
   }
 }
