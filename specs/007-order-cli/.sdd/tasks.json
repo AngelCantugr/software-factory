@@ -1478,6 +1478,21 @@
         "tests/integration/test_claude_local_text.py",
         "tests/integration/test_observation_commit.py"
       ]
+    },
+    "T180": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_verify_concurrency.py",
+        "tests/integration/test_verify_order.py",
+        "tests/integration/test_verify_real_git.py",
+        "acceptance/test_claude_local_observe_real.py",
+        "acceptance/test_claude_local_real.py",
+        "tests/unit/test_acceptance_wrapper.py",
+        "tests/integration/test_local_git_verifier.py"
+      ]
     }
   }
 }
