@@ -420,7 +420,13 @@
         "src/software_factory/runners/claude_local.py",
         "tests/integration/test_claude_local_crash.py",
         "acceptance/test_claude_local_real.py",
-        "acceptance/test_claude_local_observe_real.py"
+        "acceptance/test_claude_local_observe_real.py",
+        "tests/integration/test_claude_local_launch.py",
+        "tests/integration/test_claude_local_launch_races.py",
+        "tests/integration/test_claude_local_lookup.py",
+        "tests/integration/test_claude_local_text.py",
+        "tests/integration/test_observation_poll.py",
+        "tests/integration/test_observation_release.py"
       ]
     },
     "T053": {
