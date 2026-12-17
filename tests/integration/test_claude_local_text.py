@@ -642,7 +642,7 @@ def test_observation_failures_never_carry_runner_text(
         if faults.get("work") == "absent":
             checkout.rename(tmp_path / "moved-away")
         if expected is _COLLECTED:
-            expected = Outputs(f"factory/{ORDER_ID}", str(checkout))
+            expected = Outputs(f"factory/{ORDER_ID}", str(checkout), settings_unchanged=True)
         if faults.get("work") == "nested-git":
             (checkout / f"{CANARY}-nested" / ".git").mkdir(parents=True)
         if faults.get("work") == "unreadable":
@@ -842,7 +842,7 @@ def test_collect_runs_no_configured_hook(tmp_path, hook_name):
         assert _exception_text(exc).count(CANARY) == 0
         assert commits == 0, "a refused collect must commit nothing"
     else:
-        assert exc is None and result == Outputs(f"factory/{ORDER_ID}", str(checkout))
+        assert exc is None and result == Outputs(f"factory/{ORDER_ID}", str(checkout), settings_unchanged=True)
         assert commits == 1, "collect must commit what the run left"
 
     # Control: the same configuration does run its hook under plain git. An older git ignores

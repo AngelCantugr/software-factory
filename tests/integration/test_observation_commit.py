@@ -129,7 +129,7 @@ def test_collect_commits_leftover_work_once(tmp_path):
     assert error is None, (
         "collect must commit the work left in the checkout and return, not raise (FR-005)"
     )
-    assert outputs == Outputs(_BRANCH, str(checkout)), (
+    assert outputs == Outputs(_BRANCH, str(checkout), settings_unchanged=True), (
         "collect must return the order's branch and <root>/<order_id>/work (FR-005)"
     )
     assert _commits_since(repo, sha) == 1, (
@@ -159,7 +159,7 @@ def test_collect_commits_leftover_work_once(tmp_path):
     clean, error = _try_collect(runner, clean_handle, clean_description, _OTHER_ORDER)
 
     assert error is None and clean == Outputs(
-        f"factory/{_OTHER_ORDER}", str(clean_checkout)
+        f"factory/{_OTHER_ORDER}", str(clean_checkout), settings_unchanged=True
     ), "collect of a clean checkout must succeed and return its outputs (FR-005)"
     assert _commits_since(repo, sha, f"factory/{_OTHER_ORDER}") == 0, (
         "a clean checkout must gain 0 commits (SC-007)"
@@ -217,7 +217,7 @@ def test_collect_runs_no_hook_and_ignores_rewritten_gitfile(tmp_path):
         "collect must run no hook, fsmonitor, signing program or filter planted in the "
         "repository or behind the checkout's .git file (FR-005, SC-007)"
     )
-    assert error is None and outputs == Outputs(_BRANCH, str(checkout)), (
+    assert error is None and outputs == Outputs(_BRANCH, str(checkout), settings_unchanged=True), (
         "collect must still succeed when the checkout's .git file was rewritten (FR-005)"
     )
     assert _commits_since(repo, sha) == 1, (
@@ -348,7 +348,7 @@ def test_collect_refuses_unsafe_checkout(tmp_path, case):
     undo()
     outputs, error = _try_collect(runner, handle, description)
 
-    assert error is None and outputs == Outputs(_BRANCH, str(checkout)), (
+    assert error is None and outputs == Outputs(_BRANCH, str(checkout), settings_unchanged=True), (
         f"with {case} undone, collect must succeed and return the outputs (FR-005)"
     )
     assert _commits_since(repo, sha) == 1, (
@@ -425,7 +425,7 @@ def test_collect_absent_checkout_and_symlinks(tmp_path, case):
     outputs, error = _try_collect(runner, handle, given)
 
     if absent:
-        assert error is None and outputs == Outputs(_BRANCH, None), (
+        assert error is None and outputs == Outputs(_BRANCH, None, settings_unchanged=True), (
             f"{case} must be reported absent (checkout=None), not raise (FR-005)"
         )
     else:
@@ -447,7 +447,7 @@ def test_collect_absent_checkout_and_symlinks(tmp_path, case):
         undo()
     outputs, error = _try_collect(runner, handle, description)
 
-    assert error is None and outputs == Outputs(_BRANCH, str(checkout)), (
+    assert error is None and outputs == Outputs(_BRANCH, str(checkout), settings_unchanged=True), (
         f"without {case}, collect must succeed and return the outputs (FR-005)"
     )
     assert _commits_since(repo, sha) == 1, (
