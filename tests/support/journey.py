@@ -73,7 +73,7 @@ class Journey:
 
     def dispatch(self, order_id, request_hash):
         try:
-            return self._current().dispatch("operator", order_id, {"request_hash": request_hash})
+            return self._current().dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
         except FactoryError as refusal:
             return refusal
 

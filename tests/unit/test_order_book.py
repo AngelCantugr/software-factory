@@ -78,7 +78,7 @@ def make_sealed(core, repo="example/a"):
 
 def make_running(core, repo="example/a"):
     order_id, sealed_hash = make_sealed(core, repo)
-    assert core.dispatch("operator", order_id, {"request_hash": sealed_hash}) == "running"
+    assert core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"}) == "running"
     return order_id
 
 
@@ -124,7 +124,7 @@ def test_get_order_fixed_fields(core, fixed_clock, store_root, fixed_ids):
         store_root, {"stub": FailingRunner()}, clock=fixed_clock, ids=fixed_ids, launch_grace=0
     )
     failed_id, sealed_hash = make_sealed(failing)
-    assert refusal_code(failing.dispatch, "operator", failed_id, {"request_hash": sealed_hash}) == (
+    assert refusal_code(failing.dispatch, "operator", failed_id, {"request_hash": sealed_hash, "source": "operator_signal"}) == (
         "LAUNCH_OUTCOME_UNKNOWN"
     )
     assert failing.resolve("core", failed_id) == "failed"
@@ -144,7 +144,7 @@ def test_get_events_ordered_and_append_only(core):
     assert first is not None, "get_events must return the order's events in seq order (FR-012)"
     assert [(e["seq"], e["type"]) for e in first] == [(1, "created"), (2, "sealed")]
 
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     later = core.get_events("core", order_id)
     assert later is not None, "get_events must return the order's events in seq order (FR-012)"
     assert [(e["seq"], e["type"]) for e in later] == [
@@ -424,3 +424,100 @@ def test_refused_cancel_appends_no_event(core, store_root):
     assert store_tree(store_root) == tree_before, (
         "a refused cancel must leave the store unchanged (FR-017)"
     )
+
+
+def require_read(core, name):
+    """The core's read `name`, or an explicit failure naming the missing operation."""
+    read = getattr(core, name, None)
+    if read is None:
+        pytest.fail(f"OrderCore must offer the public read `{name}(actor, order_id)` (FR-002)")
+    return read
+
+
+def test_sealed_hash_read(core, store_root):
+    # FR-002, FR-004: the sealed request hash is a core read, so the CLI never touches the store.
+    sealed_hash = require_read(core, "sealed_hash")
+
+    # A sealed order returns exactly the hash seal_order returned (derived from the seal, not the read).
+    order_id, expected_hash = make_sealed(core)
+    assert isinstance(expected_hash, str) and len(expected_hash) > 0
+    assert sealed_hash("operator", order_id) == expected_hash, (
+        "sealed_hash must return the sealed request hash of a sealed order (FR-002)"
+    )
+
+    # Plan-sourced (contracts/cli.md, tasks.md T024): every other status is None, with no refusal.
+    draft_id = make_draft(core, "example/a")
+    assert sealed_hash("operator", draft_id) is None, "a draft order has no sealed hash: None"
+    running_id = make_running(core, "example/b")
+    assert sealed_hash("operator", running_id) is None, "a running order reads None, not its hash"
+    store = Store(store_root)
+    for status in ("launching", "delivered", "partial", "failed", "cancelled"):
+        seeded_id, _ = make_sealed(core, "example/c")
+        record = store.read_order(seeded_id)
+        record["status"] = status
+        seed_commit(
+            store,
+            seeded_id,
+            record,
+            {"type": status, "actor": "core", "reason": None, "from_status": "sealed", "to_status": status},
+        )
+        assert core.get_order("core", seeded_id)["status"] == status
+        assert sealed_hash("operator", seeded_id) is None, (
+            f"a {status} order must read None from sealed_hash, with no refusal of its own (FR-004)"
+        )
+
+    # Plan-sourced (contracts/cli.md, tasks.md T024): unknown id and actor checks.
+    assert refusal_code(sealed_hash, "operator", UNKNOWN_ID) == "ORDER_NOT_FOUND"
+    for bad_actor in ("core", "runner", "model", None, "stranger"):
+        assert refusal_code(sealed_hash, bad_actor, order_id) == "INVALID_ACTOR", (
+            f"sealed_hash is operator-only; actor {bad_actor!r} must be refused (FR-002)"
+        )
+
+    # FR-002: the read writes nothing.
+    before = store_tree(store_root)
+    sealed_hash("operator", order_id)
+    assert store_tree(store_root) == before, "sealed_hash must not change any stored row"
+
+
+def test_list_artefacts_read(core, store_root):
+    # FR-002: the artefact list is a core read, so the CLI never reads the store directly.
+    list_artefacts = require_read(core, "list_artefacts")
+
+    # Plan-sourced (data-model.md artefacts table, tasks.md T026): rows seeded raw, out of seq order.
+    order_id = make_draft(core)
+    other_id = make_draft(core, "example/b")
+    empty_id = make_draft(core, "example/c")
+    rows = [
+        (order_id, 3, "transcript", "s/c.jsonl", "c" * 64, 30, "2026-01-01T12:03:00+00:00"),
+        (order_id, 1, "transcript", "s/a.jsonl", "a" * 64, 0, "2026-01-01T12:01:00+00:00"),
+        (order_id, 2, "transcript", "s/b.jsonl", "b" * 64, 20, "2026-01-01T12:02:00+00:00"),
+        (other_id, 1, "transcript", "s/z.jsonl", "d" * 64, 99, "2026-01-01T12:09:00+00:00"),
+    ]
+    with raw_db.raw(store_root) as conn:
+        for row in rows:
+            conn.execute(
+                "INSERT INTO artefacts (order_id, seq, kind, rel_path, sha256, bytes, saved_at)"
+                " VALUES (?,?,?,?,?,?,?)",
+                row,
+            )
+
+    result = list_artefacts("operator", order_id)
+    assert result == (
+        (1, "transcript", "a" * 64, 0, "2026-01-01T12:01:00+00:00"),
+        (2, "transcript", "b" * 64, 20, "2026-01-01T12:02:00+00:00"),
+        (3, "transcript", "c" * 64, 30, "2026-01-01T12:03:00+00:00"),
+    ), "list_artefacts must return (seq, kind, sha256, bytes, saved_at) tuples in seq order, this order only"
+    assert "jsonl" not in repr(result), "list_artefacts must never return a path (FR-002)"
+
+    assert list_artefacts("operator", empty_id) == (), "an order with no artefacts gives an empty tuple"
+
+    assert refusal_code(list_artefacts, "operator", UNKNOWN_ID) == "ORDER_NOT_FOUND"
+    for bad_actor in ("core", "runner", "model", None):
+        assert refusal_code(list_artefacts, bad_actor, order_id) == "INVALID_ACTOR", (
+            f"list_artefacts is operator-only; actor {bad_actor!r} must be refused (FR-002)"
+        )
+
+    # FR-002: the read writes nothing.
+    before = store_tree(store_root)
+    list_artefacts("operator", order_id)
+    assert store_tree(store_root) == before, "list_artefacts must not change any stored row"

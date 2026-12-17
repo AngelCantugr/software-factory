@@ -81,7 +81,7 @@ def make_sealed(core):
 
 def dispatch_ignoring_unknown_outcome(core, order_id, request_hash):
     try:
-        core.dispatch("operator", order_id, {"request_hash": request_hash})
+        core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
     except FactoryError as err:
         assert err.code == "LAUNCH_OUTCOME_UNKNOWN", f"unexpected refusal {err.code!r}"
 
@@ -93,7 +93,7 @@ def types(events):
 def test_successful_dispatch(core, store, runner):
     order_id, sealed_hash = make_sealed(core)
 
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     order = store.read_order(order_id)
     assert order["status"] == "running", "a returned handle moves the order to running (FR-010)"
@@ -128,7 +128,7 @@ def test_successful_dispatch(core, store, runner):
     ), "launched is by actor operator, launching -> running (FR-020, FR-010)"
 
     with pytest.raises(FactoryError) as again:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     assert again.value.code == "ALREADY_DISPATCHED", "the attempt is consumed (FR-007, FR-008)"
     assert runner.launch_count(order_id) == 1
 
@@ -142,7 +142,7 @@ def test_in_flight_marker_lifecycle(core, store, runner):
 
     runner.mid_launch_hook = hook
 
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert "order" in seen, "dispatch must call the runner once the order is launching (FR-007)"
     during = seen["order"]
@@ -193,7 +193,7 @@ def test_launch_exception_leaves_launching(core, store, runner):
     assert "SECRET-MARKER-xyz" not in repr(events) + repr(order), "runner text is never stored"
 
     with pytest.raises(FactoryError) as again:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     assert again.value.code == "ALREADY_DISPATCHED", "the attempt stays consumed (FR-010, FR-008)"
     assert runner.launch_count(order_id) == 1, "no relaunch"
 
@@ -226,7 +226,7 @@ def test_same_handle_already_stored_is_noop(core, store, runner):
 
     runner.mid_launch_hook = hook
 
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     order = store.read_order(order_id)
     assert "order" in seen, "dispatch must call the runner (FR-007)"
@@ -260,7 +260,7 @@ def test_late_handle_recorded_without_transition(core, store, runner, status, st
 
     runner.mid_launch_hook = hook
 
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     order = store.read_order(order_id)
     assert order["status"] == status, "a late handle causes no transition (FR-010)"
@@ -278,7 +278,7 @@ def test_late_handle_recorded_without_transition(core, store, runner, status, st
 def test_dispatch_returns_running_status(core):
     order_id, sealed_hash = make_sealed(core)
 
-    result = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    result = core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert result == "running", f"a successful dispatch returns the status 'running', got {result!r}"
 
@@ -289,7 +289,7 @@ def test_unknown_outcome_error_is_clean_and_covers_non_launching(core, store, ru
     runner.raise_on_launch(RuntimeError(marker))
 
     with pytest.raises(FactoryError) as caught:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     err = caught.value
     assert err.code == "LAUNCH_OUTCOME_UNKNOWN"
@@ -311,7 +311,7 @@ def test_unknown_outcome_error_is_clean_and_covers_non_launching(core, store, ru
     runner.mid_launch_hook = hook
 
     with pytest.raises(FactoryError) as again:
-        core.dispatch("operator", cancelled_id, {"request_hash": cancelled_hash})
+        core.dispatch("operator", cancelled_id, {"request_hash": cancelled_hash, "source": "operator_signal"})
 
     assert again.value.code == "LAUNCH_OUTCOME_UNKNOWN", "the same error is still raised"
     order = store.read_order(cancelled_id)
@@ -339,7 +339,7 @@ def test_phase_two_busy_reports_unknown_and_resolve_recovers(
     core._store.commit = busy_for_launched
 
     with pytest.raises(FactoryError) as caught:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     assert caught.value.code == "LAUNCH_OUTCOME_UNKNOWN", (
         f"a busy store in phase two reports an unknown outcome, got {caught.value.code!r}"

@@ -40,7 +40,7 @@ def _step(core, step):
     calls = {
         "seal": lambda: core.seal_order("operator", order_id),
         "dispatch": lambda: core.dispatch(
-            "operator", order_id, {"request_hash": step["request_hash"]}
+            "operator", order_id, {"request_hash": step["request_hash"], "source": "operator_signal"}
         ),
         "cancel": lambda: core.cancel_order("operator", order_id),
         "resolve": lambda: core.resolve("core", order_id),

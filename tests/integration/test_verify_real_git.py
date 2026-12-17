@@ -137,7 +137,7 @@ def test_story_one_on_a_real_repository(
             },
         )
         sealed_hash = core.seal_order("operator", order_id)
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
         core.observe_order("core", order_id)
         return order_id
 

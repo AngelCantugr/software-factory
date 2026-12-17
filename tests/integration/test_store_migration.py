@@ -17,7 +17,7 @@ STATUSES = (
     "partial", "failed", "cancelled", "landed", "closed",
 )
 V1_TABLES = ("orders", "requests", "approvals", "attempts", "responses", "events")
-NEW_TABLES = ("verifications", "verification_checks", "verify_claims")
+NEW_TABLES = ("verifications", "verification_checks", "verify_claims", "artefacts")
 AT = "2026-01-01T00:00:00+00:00"
 
 
@@ -86,13 +86,13 @@ def whole_store(root):
 
 
 def assert_complete_v2(root):
-    """The version 2 schema of data-model.md, with the three new tables empty."""
+    """A migrated store: the version 2 schema of data-model.md plus 007's `artefacts`, new tables empty."""
     with raw(root) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == 2, f"the store must be at schema version 2, got {version}"
+        assert version == 3, f"the store must be at schema version 3, got {version}"
         objects = conn.execute("SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall()
         tables = {name for kind, name, _, _ in objects if kind == "table"}
-        assert tables == set(V1_TABLES) | set(NEW_TABLES), "version 2 adds exactly the three new tables"
+        assert tables == set(V1_TABLES) | set(NEW_TABLES), "migration adds exactly the version 2 and version 3 tables"
         indexed = {
             (table, tuple(c[2] for c in conn.execute(f"PRAGMA index_info({name})")))
             for kind, name, table, sql in objects

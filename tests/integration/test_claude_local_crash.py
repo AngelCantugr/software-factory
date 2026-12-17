@@ -60,7 +60,7 @@ def dispatch_then_die(
 
     runner.launch = launch_then_die
     core = OrderCore(store_root, {RUNNER_ID: runner})
-    core.dispatch("operator", order_id, {"request_hash": request_hash})
+    core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
 
 
 class _Order:
@@ -173,7 +173,7 @@ def test_crash_between_launch_and_commit_finds_the_session(tmp_path):
         else:
             assert (
                 order.core.dispatch(
-                    "operator", order.order_id, {"request_hash": order.request_hash}
+                    "operator", order.order_id, {"request_hash": order.request_hash, "source": "operator_signal"}
                 )
                 == "running"
             )
@@ -230,7 +230,7 @@ def test_late_handle_race_ends_with_the_listed_id(tmp_path):
     order.runner.launch = racing_launch
 
     status = order.core.dispatch(
-        "operator", order.order_id, {"request_hash": order.request_hash}
+        "operator", order.order_id, {"request_hash": order.request_hash, "source": "operator_signal"}
     )
 
     listed = [s["id"] for s in _sessions(order.base)]
@@ -281,7 +281,7 @@ def test_absent_base_sha_launch_ends_failed_launch_not_found(tmp_path):
 
     with pytest.raises(FactoryError) as refused:
         order.core.dispatch(
-            "operator", order.order_id, {"request_hash": order.request_hash}
+            "operator", order.order_id, {"request_hash": order.request_hash, "source": "operator_signal"}
         )
     assert refused.value.code.value == "LAUNCH_OUTCOME_UNKNOWN", (
         "the refused launch must reach the core as an unknown outcome (FR-007, US2 scenario 5)"

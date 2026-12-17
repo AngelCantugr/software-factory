@@ -25,7 +25,7 @@ def dispatch_many(store_root, log_path, targets, results_path):
     lines = []
     for order_id, request_hash in targets:
         try:
-            core.dispatch("operator", order_id, {"request_hash": request_hash})
+            core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
             lines.append(f"{order_id} ok")
         except FactoryError as err:
             lines.append(f"{order_id} {err.code}")

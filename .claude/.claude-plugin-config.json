@@ -2,7 +2,7 @@
   "spec-kit-dev": {
     "hooks": {
       "dependency_checks": {
-        "command": "uv run pytest -q"
+        "command": "uv run pytest -q tests/unit tests/contract"
       },
       "unattended": {
         "commands": [

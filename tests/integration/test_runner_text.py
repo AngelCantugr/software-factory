@@ -84,7 +84,7 @@ def test_launch_exception_text_never_stored(core, runner, store_root):
     runner.raise_on_launch(raising(marker))
 
     with pytest.raises(FactoryError) as caught:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
     err = caught.value
     assert runner.launch_count(order_id) == 1, "precondition: the runner's launch was reached"
@@ -102,7 +102,7 @@ def test_lookup_exception_text_never_stored(core, store, runner, store_root):
     order_id, sealed_hash = make_sealed(core)
     runner.raise_on_launch(RuntimeError("launch failed"))
     with pytest.raises(FactoryError) as first:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     assert first.value.code == "LAUNCH_OUTCOME_UNKNOWN", "precondition: order is launching"
     runner.raise_on_lookup(raising(marker))
 
