@@ -76,6 +76,16 @@ def _adapter(tmp_path: Path, behavior: str, **kwargs):
         )
 
 
+def test_constructing_without_runner_home_is_a_type_error(tmp_path):
+    """FR-008: the runner home is required; there is no default, so omitting it is a TypeError."""
+    from software_factory.verifiers.local_git import LocalGitVerifier
+
+    with pytest.raises(TypeError, match="runner_home"):
+        LocalGitVerifier(tmp_path / "verify-root")  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="runner_home"):
+        LocalGitVerifier(root=tmp_path / "verify-root")  # type: ignore[call-arg]
+
+
 def test_head_ancestry_and_counts(tmp_path):
     repo = _new_repo(tmp_path)
     base = _commit(repo, "base")

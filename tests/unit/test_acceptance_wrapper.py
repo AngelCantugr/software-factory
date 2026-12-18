@@ -85,6 +85,13 @@ class Env:
             "SF_ACCEPTANCE_MODEL": MODEL,
             "STUB_PYTEST_LOG": str(self.log),
         }
+        # 007 FR-008: a confirmed run needs a runner home in the factory config.
+        sf_home = tmp_path / "sf-home"
+        sf_home.mkdir()
+        (sf_home / "config.json").write_text(
+            json.dumps({"runner_home": str(tmp_path / "runner-home")})
+        )
+        self.base["SF_HOME"] = str(sf_home)
 
     def _env(self, env: dict) -> dict:
         full = {**self.base, **env}
@@ -336,6 +343,8 @@ def _fake_repo_env(tmp_path: Path) -> tuple[Env, Path, dict[str, Path]]:
     e.wrapper = repo / "scripts" / WRAPPER.name
     e.wrapper.parent.mkdir(parents=True)
     e.wrapper.write_text(WRAPPER.read_text())
+    # The copied wrapper puts <repo>/src on sys.path to import the config; make the package visible there.
+    (repo / "src").symlink_to(REPO / "src", target_is_directory=True)
     runs = {name: repo / name for name in (RUNS_004, RUNS_005)}
     for path in runs.values():
         path.parent.mkdir(parents=True)

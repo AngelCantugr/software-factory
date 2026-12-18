@@ -27,12 +27,12 @@ from acceptance.test_claude_local_real import (
     _fields,
     _git,
     _listed,
+    _acceptance_runner_paths,
     _source_repo,
 )
 from software_factory.core import OrderCore
 from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
 from software_factory.verifiers.local_git import LocalGitVerifier
-from tests.integration._claude_local_helpers import runner_home_kwargs
 
 WRITE_BRIEF = (
     "Create one file named hello.txt in the current directory containing the single line "
@@ -98,17 +98,20 @@ def test_real_observe_cancel_timeout(tmp_path):
     )
     started = time.monotonic()
 
+    runner_paths = _acceptance_runner_paths(tmp_path)
     repo, sha = _source_repo()
     runner_root = tmp_path / "runner-root"
     next_ids: list[str] = []
     runner = ClaudeLocalRunner(
-        root=runner_root, claude=claude, env=env, **runner_home_kwargs(tmp_path)
+        root=runner_root, claude=claude, env=env, **runner_paths
     )
     core = OrderCore(
         tmp_path / "store",
         {RUNNER_ID: runner},
         ids=lambda: next_ids.pop(0),
-        verifier=LocalGitVerifier(tmp_path / "verify-root"),
+        verifier=LocalGitVerifier(
+            tmp_path / "verify-root", runner_home=runner_paths["runner_home"]
+        ),
     )
     order_ids: list[str] = []
 

@@ -29,7 +29,6 @@ from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
 from software_factory.sqlite_store import SqliteStore
-from tests.integration._claude_local_helpers import runner_home_kwargs
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 CANARY = "CANARY-acceptance-7f3a9c1e-never-leak"
@@ -44,6 +43,19 @@ USAGE_KEYS = (
     "cache_read_input_tokens",
     "output_tokens",
 )
+
+
+def _acceptance_runner_paths(tmp_path: Path) -> dict[str, Path]:
+    """The ``runner_home``/``artefact_root`` the wrapper passes in the environment (007 FR-008).
+
+    Fails, never skips, when run without the wrapper's variables.
+    """
+    home = os.environ.get("SF_ACCEPTANCE_RUNNER_HOME")
+    assert home, (
+        "SF_ACCEPTANCE_RUNNER_HOME must name the runner home (run via scripts/acceptance_claude_local.py)"
+    )
+    artefacts = os.environ.get("SF_ACCEPTANCE_ARTEFACT_ROOT") or str(tmp_path / "artefacts")
+    return {"runner_home": Path(home), "artefact_root": Path(artefacts)}
 
 
 def _claude(env: dict[str, str]) -> tuple[str, str]:
@@ -232,6 +244,7 @@ def test_real_claude_local_launch(tmp_path):
     )
     started = time.monotonic()
 
+    runner_paths = _acceptance_runner_paths(tmp_path)
     repo, sha = _source_repo()
     status_before = _git(repo, "status", "--porcelain")
     runner_root = tmp_path / "runner-root"
@@ -246,7 +259,7 @@ def test_real_claude_local_launch(tmp_path):
             root=runner_root,
             claude=claude,
             env=env,
-            **runner_home_kwargs(runner_root.parent),
+            **runner_paths,
         )
         core = OrderCore(store_root, {RUNNER_ID: runner}, ids=lambda: next_ids.pop(0))
         return runner, core
