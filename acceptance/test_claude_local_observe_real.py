@@ -23,10 +23,13 @@ from acceptance.test_claude_local_real import (
     DEFAULT_MODEL,
     SESSION_WAIT_SECONDS,
     USAGE_KEYS,
+    _acceptance_runner_paths,
     _claude,
     _fields,
     _git,
     _listed,
+    _runner_env,
+    _runner_home,
     _source_repo,
 )
 from software_factory.core import OrderCore
@@ -49,7 +52,7 @@ def _tokens_so_far(claude: str, repo: str, order_id: str) -> int:
     """
     sessions = _listed(claude, repo, f"factory/{order_id}")
     assert len(sessions) == 1, f"expected one session for {order_id}, saw {sessions}"
-    projects = Path.home() / ".claude" / "projects"
+    projects = _runner_home() / ".claude" / "projects"
     per_message: dict[str, int] = {}
     for transcript in projects.glob(f"*/{sessions[0]['sessionId']}.jsonl"):
         for index, line in enumerate(
@@ -84,11 +87,7 @@ def _observe_until_finished(core: OrderCore, order_id: str) -> None:
 
 
 def test_real_observe_cancel_timeout(tmp_path):
-    env = {
-        "PATH": os.environ["PATH"],
-        "HOME": os.environ.get("HOME", str(Path.home())),
-        "USER": os.environ.get("USER", "acceptance"),
-    }
+    env = _runner_env()
     claude, cli_version = _claude(env)
     model = os.environ.get("SF_ACCEPTANCE_MODEL", DEFAULT_MODEL)
     result_path = os.environ.get("SF_ACCEPTANCE_RESULT")
@@ -97,15 +96,20 @@ def test_real_observe_cancel_timeout(tmp_path):
     )
     started = time.monotonic()
 
+    runner_paths = _acceptance_runner_paths(tmp_path)
     repo, sha = _source_repo()
     runner_root = tmp_path / "runner-root"
     next_ids: list[str] = []
-    runner = ClaudeLocalRunner(root=runner_root, claude=claude, env=env)
+    runner = ClaudeLocalRunner(
+        root=runner_root, claude=claude, env=env, **runner_paths
+    )
     core = OrderCore(
         tmp_path / "store",
         {RUNNER_ID: runner},
         ids=lambda: next_ids.pop(0),
-        verifier=LocalGitVerifier(tmp_path / "verify-root"),
+        verifier=LocalGitVerifier(
+            tmp_path / "verify-root", runner_home=runner_paths["runner_home"]
+        ),
     )
     order_ids: list[str] = []
 
@@ -189,4 +193,6 @@ def test_real_observe_cancel_timeout(tmp_path):
                 f"git must not list a checkout of {order_id}"
             )
     finally:
-        teardown(claude=claude, order_ids=order_ids, root=runner_root, repo=repo)
+        teardown(
+            claude=claude, order_ids=order_ids, root=runner_root, repo=repo, env=env
+        )

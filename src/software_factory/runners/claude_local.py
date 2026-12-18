@@ -21,12 +21,18 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from software_factory import runner_home as runner_home_checks
+from software_factory.runner import RunnerRefused
 from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
     SESSION_ID,
+    SETTINGS_BYTES,
+    SETTINGS_FILE,
     LaunchArgs,
     build_env,
+    build_launch_env,
+    build_runner_env,
     is_safe_order_id,
     parse_launch_args,
 )
@@ -63,6 +69,8 @@ class ClaudeLocalRunner(ClaudeLocalControl):
     def __init__(
         self,
         *,
+        runner_home: str | os.PathLike[str],
+        artefact_root: str | os.PathLike[str],
         root: str | os.PathLike[str] | None = None,
         claude: str = "claude",
         git: str = "git",
@@ -75,9 +83,12 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                 Path.home() / ".software-factory" / "runners"
             )
         self._root = Path(os.path.abspath(root))
+        self._runner_home = Path(runner_home)
+        self._artefact_root = Path(artefact_root)
         self._claude = claude
         self._git = git
         self._env = build_env(os.environ if env is None else env)
+        self._claude_env = build_runner_env(self._env, str(self._runner_home))
         self._sleep = sleep
         self._timeouts = timeouts
 
@@ -86,12 +97,20 @@ class ClaudeLocalRunner(ClaudeLocalControl):
         failed = False
         try:
             return self._launch(order_id, launch_description)
+        except RunnerRefused:
+            raise
         except Exception:  # noqa: BLE001 - no OS or runner text may escape (FR-009)
             failed = True
         assert failed
         raise RunnerError()
 
     def _launch(self, order_id: str, launch_description: dict) -> str:
+        # The refusals come first: nothing may start, and no git call may run, before them.
+        refusal = runner_home_checks.check(self._runner_home)
+        if refusal is None:
+            refusal = runner_home_checks.check_credentials(self._runner_home)
+        if refusal is not None:
+            raise RunnerRefused(str(refusal.code))
         args = parse_launch_args(order_id, launch_description)
         order_dir = self._root / order_id
         worktree = order_dir / CHECKOUT_DIR
@@ -140,7 +159,14 @@ class ClaudeLocalRunner(ClaudeLocalControl):
             if created:
                 self._remove_worktree(args, worktree)
             raise RunnerError()
-        handle = self._start(args, order_id, worktree)
+        try:
+            settings = self._write_settings(order_dir)
+            self._trust_worktree(worktree)
+        except Exception:  # noqa: BLE001 - nothing was started: undo, then fail bare
+            if created:
+                self._remove_worktree(args, worktree)
+            raise RunnerError() from None
+        handle = self._start(args, order_id, worktree, settings)
         self._write_receipt(order_dir, order_id, handle, args.base_sha)
         return handle
 
@@ -214,6 +240,22 @@ class ClaudeLocalRunner(ClaudeLocalControl):
             raise RunnerError()
 
     @staticmethod
+    def _write_settings(order_dir: Path) -> Path:
+        """Write ``settings.json`` (mode 0600, canonical bytes) beside the receipt, atomically."""
+        target = order_dir / SETTINGS_FILE
+        fd, tmp = tempfile.mkstemp(dir=order_dir, prefix=".settings-")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                os.fchmod(fh.fileno(), 0o600)
+                fh.write(SETTINGS_BYTES)
+            os.replace(tmp, target)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+        return target
+
+    @staticmethod
     def _write_receipt(
         order_dir: Path, order_id: str, handle: str, base_sha: str
     ) -> None:
@@ -242,6 +284,10 @@ class ClaudeLocalRunner(ClaudeLocalControl):
         .git/worktrees/<name>/commondir"). Keyed by the hash of realpath(repo).
         """
         return self._lock("repo", os.path.realpath(repo))
+
+    def _runner_home_lock(self) -> contextlib.AbstractContextManager[None]:
+        """Exclusive lock for read-modify-write of the runner home's ``.claude.json`` (R11)."""
+        return self._lock("runner-home", os.path.realpath(self._runner_home))
 
     def _order_lock(self, order_id: str) -> contextlib.AbstractContextManager[None]:
         """Exclusive lock held across one order's whole launch decision (one session per order)."""
@@ -317,7 +363,7 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                 str(worktree),
             ],
             timeout=self._timeouts.start,
-            env=self._env,
+            env=self._claude_env,
             max_bytes=_LISTING_MAX_BYTES,
         )
         try:
@@ -465,7 +511,9 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                 with contextlib.suppress(RunnerError):
                     self._git_run("-C", args.repo, *argv)
 
-    def _start(self, args: LaunchArgs, order_id: str, worktree: Path) -> str:
+    def _start(
+        self, args: LaunchArgs, order_id: str, worktree: Path, settings: Path
+    ) -> str:
         out = run_bounded(
             [
                 self._claude_exe(),
@@ -476,6 +524,8 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                 args.permission_mode,
                 "--setting-sources",
                 "",
+                "--settings",
+                str(settings),
                 "--strict-mcp-config",
                 "-n",
                 f"factory/{order_id}",
@@ -483,7 +533,7 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                 args.brief,
             ],
             timeout=self._timeouts.start,
-            env=self._env,
+            env=build_launch_env(self._env, str(self._runner_home)),
             cwd=worktree,
         )
         match = _HANDLE.search(out.decode("utf-8", errors="replace"))

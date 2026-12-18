@@ -19,6 +19,7 @@ def evaluate(
     base_sha: str,
     verifier: Verifier,
     budget: Any,
+    outputs: Any = None,
 ) -> dict[str, Any]:
     """Judge `predicate` against the repository facts of `branch`.
 
@@ -60,6 +61,14 @@ def evaluate(
         else:
             verdict = _check_report(predicate, repo, head_sha, verifier)
         checks.append(_check_row(seq, kind, ref, verdict))
+    settings_unchanged = getattr(outputs, "settings_unchanged", None)
+    if settings_unchanged is not None:
+        verdict = (
+            _verdict("pass")
+            if settings_unchanged
+            else _verdict("fail", "SETTINGS_CHANGED")
+        )
+        checks.append(_check_row(len(checks) + 1, "settings", None, verdict))
     blocked = any(check["outcome"] in _BLOCKING_OUTCOMES for check in checks)
     return {
         "head_sha": head_sha,

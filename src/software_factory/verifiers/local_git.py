@@ -58,11 +58,15 @@ class LocalGitVerifier:
     def __init__(
         self,
         root: Path,
+        *,
+        runner_home: Path,
         read_timeout: float = 30,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         # Absolute because git would resolve a relative clone target against the repository.
         self._root = Path(root).absolute()
+        # Sealed verify commands get this as HOME; the adapter's own git calls keep the operator's.
+        self._runner_home = str(runner_home)
         self._read_timeout = read_timeout
         self._clock = clock
 
@@ -134,7 +138,7 @@ class LocalGitVerifier:
     ) -> list[CommandResult]:
         """Run each argv in a shared clone detached at `head`; see the `Verifier` port."""
         deadline = self._clock() + timedelta(seconds=seconds_left)
-        env = _base_environment()
+        env = _command_environment(self._runner_home)
         with self._throwaway_checkout(repo, head, order_id, token) as checkout:
             return [
                 self._run_command(
@@ -402,7 +406,7 @@ class LocalGitVerifier:
 
 
 def _base_environment() -> dict[str, str]:
-    """PATH, HOME and USER: all that a command or a git call inherits.
+    """PATH and USER, with the operator's HOME when there is one.
 
     Relative PATH entries are dropped so a file in a checkout cannot stand in for a program.
     """
@@ -412,8 +416,13 @@ def _base_environment() -> dict[str, str]:
     return env
 
 
+def _command_environment(runner_home: str) -> dict[str, str]:
+    """The whole environment of a verify command: its HOME is the runner home, not the operator's."""
+    return {**_base_environment(), "HOME": runner_home}
+
+
 def _git_environment() -> dict[str, str]:
-    """The whole environment of a git call; nothing else is inherited."""
+    """The whole environment of a git call, which keeps the operator's HOME."""
     return {
         **_base_environment(),
         "GIT_TERMINAL_PROMPT": "0",

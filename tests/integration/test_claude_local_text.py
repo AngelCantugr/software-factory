@@ -28,6 +28,7 @@ from tests.integration._claude_local_helpers import (
     make_repo,
     make_runner,
     make_wrapper,
+    runner_home_kwargs,
     git_out,
     try_launch,
 )
@@ -144,6 +145,7 @@ def _case_setup(base, case):
             env=env,
             git=str(git),
             timeouts=Timeouts(start=1.5),
+            **runner_home_kwargs(base),
         )
     else:
         runner = make_runner(base, claude, env, git=git)
@@ -240,6 +242,7 @@ def test_lookup_failures_never_carry_runner_text(tmp_path):
             claude=str(_lookup_claude(base, log, mode)),
             env=env,
             sleep=lambda _seconds: None,
+            **runner_home_kwargs(base),
         )
 
         try:
@@ -296,8 +299,9 @@ with open({envs!r}, "a") as handle:
 command = sys.argv[1]
 modes = {modes!r}
 mode = modes.get(command, "ok")
-# "relisting" is the mode of a listing made after the sessions were removed.
-if command == "agents" and os.path.exists({log!r}) and '["rm",' in open({log!r}).read():
+# "relisting" is the mode of a listing made after the sessions were stopped (cancel) or removed
+# (release): `after` names the command whose log entry marks that point.
+if command == "agents" and os.path.exists({log!r}) and '["{after}",' in open({log!r}).read():
     mode = modes.get("relisting", mode)
 print({canary!r}, file=sys.stderr)
 if mode != "ok":
@@ -373,7 +377,7 @@ _OPERATIONS = {
 # The commands each operation runs on a launched order (`lsof` on macOS only; Linux reads /proc).
 _COMMANDS = {
     "poll": {"agents"},
-    "cancel": {"agents", "stop", "rm"}
+    "cancel": {"agents", "stop"}  # stop only; `rm` runs in release (FR-013, research R10)
     | ({"lsof"} if sys.platform == "darwin" else set()),
     "collect": {
         f"git {name}"
@@ -422,17 +426,10 @@ _OBSERVED_OUTPUTS = [
     ("cancel", "relisting-non-zero-exit", {"relisting": "canary"}, {}, RunnerError),
     ("cancel", "relisting-hang", {"relisting": "hang"}, {}, RunnerError),
     ("cancel", "invalid-relisting", {"relisting": "badjson"}, {}, RunnerError),
-    # A failed `stop` or `rm` alone is not a failure: the other one leaves nothing running.
-    ("cancel", "stop-fails", {"stop": "canary"}, {}, None),
-    ("cancel", "rm-fails", {"rm": "canary"}, {}, None),
-    (
-        "cancel",
-        "stop-and-rm-fail",
-        {"stop": "canary", "rm": "canary"},
-        {"state": CANARY},
-        RunnerError,
-    ),
-    ("cancel", "stop-and-rm-hang", {"stop": "hang", "rm": "hang"}, {}, RunnerError),
+    # `cancel` runs `stop` only (FR-013, research R10; `rm` is release's, covered below): a failed
+    # `stop` leaves the listed session with its process, so the stop is unconfirmed.
+    ("cancel", "stop-fails", {"stop": "canary"}, {"state": CANARY}, RunnerError),
+    ("cancel", "stop-hang", {"stop": "hang"}, {}, RunnerError),
     ("cancel", "extra-field", {}, {"note": CANARY}, None),
     ("cancel", "scan-os-error", {"scan": "os-error"}, {}, RunnerError),
     ("cancel", "process-survives", {"scan": "survivor"}, {}, RunnerError),
@@ -512,7 +509,7 @@ _OBSERVED_OUTPUTS = [
 ]
 
 
-def _observed_claude(base, modes):
+def _observed_claude(base, modes, after="rm"):
     path = base / "bin" / "claude"
     path.parent.mkdir(exist_ok=True)
     path.write_text(
@@ -520,6 +517,7 @@ def _observed_claude(base, modes):
             python=sys.executable,
             envs=str(base / "envs.jsonl"),
             modes=modes,
+            after=after,
             log=str(base / "stub.log"),
             stub=str(STUB),
             canary=CANARY,
@@ -620,7 +618,9 @@ def test_observation_failures_never_carry_runner_text(
     sessions_file = tmp_path / "stub.log.sessions"
     sessions = [{**s, **session_fields} for s in json.loads(sessions_file.read_text())]
     sessions_file.write_text(json.dumps(sessions))
-    claude = _observed_claude(tmp_path, faults)
+    claude = _observed_claude(
+        tmp_path, faults, after="stop" if operation == "cancel" else "rm"
+    )
     if case == "missing-executable":
         claude = tmp_path / "bin" / f"absent-{CANARY}"
     git = _observed_git(tmp_path, faults)
@@ -631,6 +631,7 @@ def test_observation_failures_never_carry_runner_text(
         claude=str(claude),
         git=str(git),
         env=env,
+        **runner_home_kwargs(tmp_path),
         timeouts=Timeouts(
             start=1.5, stop=1.5, git=1.5 if "hang" in faults.values() else 20.0
         ),
@@ -641,7 +642,7 @@ def test_observation_failures_never_carry_runner_text(
         if faults.get("work") == "absent":
             checkout.rename(tmp_path / "moved-away")
         if expected is _COLLECTED:
-            expected = Outputs(f"factory/{ORDER_ID}", str(checkout))
+            expected = Outputs(f"factory/{ORDER_ID}", str(checkout), settings_unchanged=True)
         if faults.get("work") == "nested-git":
             (checkout / f"{CANARY}-nested" / ".git").mkdir(parents=True)
         if faults.get("work") == "unreadable":
@@ -728,6 +729,7 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
     for name, value in extra.items():  # also real, in case the runner reads them
         monkeypatch.setenv(name, value)
     handle, description = _launched_order(tmp_path, allowed)
+    runner_home = runner_home_kwargs(tmp_path)["runner_home"]
     runner = make_runner(
         tmp_path,
         tmp_path / "bin" / "claude",
@@ -765,8 +767,16 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         assert isinstance(args, list) and not kwargs.get("shell"), (
             f"commands take a list of arguments and no shell (FR-016): {args!r}"
         )
-        assert kwargs.get("env") == allowed, (
-            f"{args!r} must get exactly PATH, HOME, USER (FR-016)"
+        # FR-008 (plan-sourced: research R11): `claude` runs with HOME=<runner home>, everything
+        # else (the factory's git, the macOS scan) keeps the operator HOME; PATH and USER unchanged.
+        expected_env = (
+            {**allowed, "HOME": str(runner_home)}
+            if args[0] == str(tmp_path / "bin" / "claude")
+            else allowed
+        )
+        assert kwargs.get("env") == expected_env, (
+            f"{args!r} must get exactly PATH, HOME, USER, with HOME the runner home for `claude` "
+            "and the operator HOME for git (FR-016, FR-008)"
         )
         assert not any("budget" in str(arg) for arg in args), (
             f"no spend cap may be passed (FR-016): {args!r}"
@@ -777,7 +787,13 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         # added by the Python stand-in's own interpreter (locale coercion, macOS), not the runner
         environment.pop("LC_CTYPE", None)
         environment.pop("__CF_USER_TEXT_ENCODING", None)
-        assert environment == allowed
+        assert environment in (allowed, {**allowed, "HOME": str(runner_home)}), (
+            "every process must receive exactly PATH, HOME, USER, the HOME being the runner home "
+            f"(claude) or the operator home (git), got {environment} (FR-016, FR-008)"
+        )
+    assert operation == "collect" or {**allowed, "HOME": str(runner_home)} in received, (
+        "the `claude` stand-in must have received HOME=<runner home> (FR-008)"
+    )
 
 
 def _git_runs_configured_hooks():
@@ -826,7 +842,7 @@ def test_collect_runs_no_configured_hook(tmp_path, hook_name):
         assert _exception_text(exc).count(CANARY) == 0
         assert commits == 0, "a refused collect must commit nothing"
     else:
-        assert exc is None and result == Outputs(f"factory/{ORDER_ID}", str(checkout))
+        assert exc is None and result == Outputs(f"factory/{ORDER_ID}", str(checkout), settings_unchanged=True)
         assert commits == 1, "collect must commit what the run left"
 
     # Control: the same configuration does run its hook under plain git. An older git ignores
@@ -947,6 +963,7 @@ def test_release_waits_for_the_order_and_repository_locks(tmp_path, lock):
         git=str(tmp_path / "bin" / "git"),
         env=env,
         timeouts=Timeouts(lock=0.2),
+        **runner_home_kwargs(tmp_path),
     )
     held = (
         holder._order_lock(ORDER_ID)
@@ -967,3 +984,63 @@ def test_release_waits_for_the_order_and_repository_locks(tmp_path, lock):
     # Control: with the lock free the same release goes through.
     runner.release(ORDER_ID, handle, description)
     assert not checkout.exists()
+
+
+# What was done to `<order dir>/settings.json` after the launch. The four tamper kinds are
+# plan-sourced: contracts/runner-hardening.md "Collect" and tasks.md T061; the spec (FR-011) states
+# only "still present with exactly the constant's SHA-256; a missing file counts as changed".
+def _tamper_edit(settings):
+    settings.write_bytes(b'{"permissions":{"deny":[]}}')
+
+
+def _tamper_symlink(settings):
+    # The target holds the very bytes of the constant, so only refusing the link can say "changed".
+    target = settings.with_name("elsewhere.json")
+    target.write_bytes(settings.read_bytes())
+    settings.unlink()
+    settings.symlink_to(target)
+
+
+def _tamper_unreadable(settings):
+    settings.chmod(0)
+    try:
+        settings.read_bytes()
+    except OSError:
+        return
+    # Root reads through mode 0, so make the path unreadable by being no file at all.
+    settings.chmod(0o600)
+    settings.unlink()
+    settings.mkdir()
+
+
+_SETTINGS_CASES = [
+    pytest.param(None, True, id="untouched"),
+    pytest.param(_tamper_edit, False, id="edited"),
+    pytest.param(_tamper_symlink, False, id="symlink"),
+    pytest.param(_tamper_unreadable, False, id="unreadable"),
+    pytest.param(lambda settings: settings.unlink(), False, id="deleted"),
+]
+
+
+@pytest.mark.parametrize(("tamper", "expected"), _SETTINGS_CASES)
+def test_collect_reports_settings_unchanged(tmp_path, tamper, expected):
+    """007 FR-011: collect reports whether the settings file still has the constant's SHA-256."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "USER": "tester"}
+    handle, description = _launched_order(tmp_path, env)
+    runner = make_runner(tmp_path, tmp_path / "bin" / "claude", env)
+    _leave_work(tmp_path)
+    settings = tmp_path / "runner-root" / ORDER_ID / "settings.json"
+    assert settings.is_file(), "setup: the launch must have written settings.json"
+    if tamper is not None:
+        tamper(settings)
+
+    try:
+        result = runner.collect(ORDER_ID, handle, description)
+    except RunnerError as exc:
+        pytest.fail(f"collect must report a changed settings file, not refuse (FR-011): {exc!r}")
+
+    reported = getattr(result, "settings_unchanged", "<no such field>")
+    assert reported is expected, (
+        f"collect must report Outputs.settings_unchanged={expected!r} "
+        f"({'untouched' if tamper is None else 'tampered'} settings file), got {reported!r} (FR-011)"
+    )

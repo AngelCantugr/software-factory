@@ -24,6 +24,7 @@ from tests.integration._claude_local_helpers import (
     make_repo,
     make_runner,
     make_wrapper,
+    runner_home_kwargs,
 )
 
 _AGENTS_MODE_CLAUDE = """#!{python}
@@ -98,7 +99,11 @@ def _launched(base, home=None, root_name="runner-root"):
 
     repo, sha = make_repo(base)
     wrapper, log, _ = make_wrapper(base)
-    kwargs = {"root": base / root_name, "env": _env(home or base)}
+    kwargs = {
+        "root": base / root_name,
+        "env": _env(home or base),
+        **runner_home_kwargs(base),
+    }
     handle = ClaudeLocalRunner(claude=str(wrapper), **kwargs).launch(
         ORDER_ID, launch_description(repo, sha)
     )
@@ -279,7 +284,8 @@ def test_last_activity_from_transcript_mtime(tmp_path, case):
     session_id = json.loads(_sessions_file(log).read_text())[0]["sessionId"]
 
     checkout = os.path.realpath(tmp_path / "run.ner_root" / ORDER_ID / "work")
-    project = home / ".claude" / "projects" / re.sub(r"[/._]", "-", checkout)
+    runner_home = runner_home_kwargs(tmp_path)["runner_home"]  # the runner reads HOME from here
+    project = runner_home / ".claude" / "projects" / re.sub(r"[/._]", "-", checkout)
     project.mkdir(parents=True)
     transcript = project / f"{session_id}.jsonl"
     if case == "symlink":

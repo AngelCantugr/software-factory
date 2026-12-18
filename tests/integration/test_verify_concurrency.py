@@ -83,7 +83,9 @@ class _ProcessVerifier(FakeVerifier):
 
     def __init__(self, log_path):
         super().__init__(log_path)
-        self._processes = LocalGitVerifier(log_path.parent / "verify-root")
+        self._processes = LocalGitVerifier(
+            log_path.parent / "verify-root", runner_home=log_path.parent / "verify-home"
+        )
 
     def holder_alive(self, pid, started_at):
         return self._processes.holder_alive(pid, started_at)

@@ -420,7 +420,13 @@
         "src/software_factory/runners/claude_local.py",
         "tests/integration/test_claude_local_crash.py",
         "acceptance/test_claude_local_real.py",
-        "acceptance/test_claude_local_observe_real.py"
+        "acceptance/test_claude_local_observe_real.py",
+        "tests/integration/test_claude_local_launch.py",
+        "tests/integration/test_claude_local_launch_races.py",
+        "tests/integration/test_claude_local_lookup.py",
+        "tests/integration/test_claude_local_text.py",
+        "tests/integration/test_observation_poll.py",
+        "tests/integration/test_observation_release.py"
       ]
     },
     "T053": {
@@ -1423,6 +1429,98 @@
       "expected_files": [
         "src/software_factory/core.py",
         "src/software_factory/lifecycle.py"
+      ]
+    },
+    "T175": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
+      ]
+    },
+    "T176": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_launch_refused.py"
+      ]
+    },
+    "T177": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_text.py",
+        "tests/integration/test_observation_poll.py",
+        "tests/integration/test_claude_local_launch_races.py"
+      ]
+    },
+    "T178": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/fakes/claude_stub.py"
+      ]
+    },
+    "T179": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_text.py",
+        "tests/integration/test_observation_commit.py"
+      ]
+    },
+    "T180": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_verify_concurrency.py",
+        "tests/integration/test_verify_order.py",
+        "tests/integration/test_verify_real_git.py",
+        "acceptance/test_claude_local_observe_real.py",
+        "acceptance/test_claude_local_real.py",
+        "tests/unit/test_acceptance_wrapper.py",
+        "tests/integration/test_local_git_verifier.py"
+      ]
+    },
+    "T181": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
+      ]
+    },
+    "T182": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/runner_home.py"
+      ]
+    },
+    "T183": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "acceptance/test_claude_local_real.py",
+        "acceptance/test_claude_local_observe_real.py",
+        "acceptance/teardown.py"
       ]
     }
   }

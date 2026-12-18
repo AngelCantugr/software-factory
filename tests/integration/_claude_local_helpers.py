@@ -101,7 +101,13 @@ def make_runner(
         "software_factory.runners.claude_local must define ClaudeLocalRunner"
     )
     extra = {} if git is None else {"git": str(git)}
-    return cls(root=tmp_path / "runner-root", claude=str(claude), env=env, **extra)
+    return cls(
+        root=tmp_path / "runner-root",
+        claude=str(claude),
+        env=env,
+        **runner_home_kwargs(tmp_path),
+        **extra,
+    )
 
 
 def calls(log: Path) -> list[dict]:
@@ -263,3 +269,20 @@ def mutating_git_calls(log: Path) -> list[list[str]]:
         if mutating:
             found.append(argv)
     return found
+
+
+def runner_home_kwargs(base: Path) -> dict[str, Path]:
+    """The ``runner_home``/``artefact_root`` a ClaudeLocalRunner now requires (007 FR-008..010).
+
+    The home holds a 0600 credentials file and none of the forbidden locations; both directories
+    are created on first use and reused after.
+    """
+    from software_factory.runner_home import CREDENTIALS_RELATIVE
+
+    home = Path(base) / "launch-runner-home"
+    creds = home / CREDENTIALS_RELATIVE
+    if not creds.exists():
+        creds.parent.mkdir(parents=True, exist_ok=True)
+        creds.write_text("{}")
+        creds.chmod(0o600)
+    return {"runner_home": home, "artefact_root": Path(base) / "launch-artefacts"}
