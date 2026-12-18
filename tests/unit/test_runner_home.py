@@ -598,6 +598,60 @@ def test_setup_trust_flag_keyed_by_realpath_of_runners_dir(tmp_path, stub):
     )
 
 
+def test_setup_uses_the_configured_runner_home(tmp_path, stub):
+    # FR-009 / data-model.md config.json: a runner_home already in config.json is the home setup acts on.
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    custom = tmp_path / "elsewhere" / "my-home"
+    custom.mkdir(parents=True)
+    custom.chmod(0o755)
+    (data_dir / "config.json").write_text(json.dumps({"runner_home": str(custom)}))
+    default = data_dir / "runner-home"
+
+    # An FR-010 location in the configured home is refused, naming it (FR-009/FR-010).
+    _plant(custom, ".ssh", "dir")
+    unsafe = _call("setup", data_dir, "test-model", IDENTITY)
+    assert _code(unsafe) == "RUNNER_HOME_UNSAFE", (
+        f"an unsafe configured home must be refused, got {unsafe!r}"
+    )
+    assert ".ssh" in _blob(unsafe), "the refusal must name the location in the configured home"
+    assert not (custom / ".gitconfig").exists(), "nothing may be written into an unsafe configured home"
+    assert not default.exists(), "setup must not create <data dir>/runner-home"
+    (custom / ".ssh").rmdir()
+
+    result = _call("setup", data_dir, "test-model", IDENTITY)
+
+    assert _code(result) == "RUNNER_AUTH_MISSING", (
+        f"no credentials in the configured home must give RUNNER_AUTH_MISSING, got {result!r}"
+    )
+    assert f"HOME={custom} " in _blob(result) or f"HOME={custom}\n" in _blob(result), (
+        f"the sign-in step must name the configured home {custom}, got {_blob(result)!r}"
+    )
+    assert not default.exists(), (
+        "setup must not create <data dir>/runner-home when config.json names another home"
+    )
+    assert stat.S_IMODE(custom.stat().st_mode) == 0o700, (
+        "setup must make the configured runner home 0700"
+    )
+    listed = subprocess.run(
+        ["git", "config", "--file", str(custom / ".gitconfig"), "--list"],
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    assert sorted(listed) == ["user.email=ada@example.test", "user.name=Ada Tester"], (
+        f"the configured home must get the .gitconfig, got {listed!r}"
+    )
+    state = json.loads((custom / ".claude.json").read_text())
+    assert state.get("hasCompletedOnboarding") is True, (
+        "first-run state must be written in the configured home"
+    )
+    config = json.loads((data_dir / "config.json").read_text())
+    assert config.get("runner_home") == str(custom), (
+        "setup must keep the configured runner_home in config.json"
+    )
+    assert stub.calls == [], "no credentials: setup must not start claude"
+
+
 def test_setup_probe_has_no_model_flag_without_any_model(tmp_path, stub):
     # model=None and no configured default_model: the probe is run without --model.
     data_dir, _home = _ready_home(tmp_path)
