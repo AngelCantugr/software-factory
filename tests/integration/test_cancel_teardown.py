@@ -15,6 +15,7 @@ import pytest
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError
 from software_factory.runner import Outputs, Poll
+from software_factory.runners._proc import RunnerError
 from software_factory.sqlite_store import SqliteStore
 from software_factory.verifier import CommandResult
 from tests.fakes.runner import FakeRunner
@@ -630,3 +631,47 @@ def test_teardown_of_a_terminal_order(core, store, store_root, runner, build, st
     assert added == [("released", None, status, status)], (
         f"a completed teardown adds one released event, added {added} (FR-013)"
     )
+
+
+def test_teardown_incomplete_dedupes_per_type_and_reason(core, store, runner):
+    """FR-014: a teardown_incomplete is recorded once per (type, reason), not once per type."""
+    order_id = _run_failed(core, store, runner)
+    teardown = _teardown_order(core)
+
+    def incomplete():
+        return [
+            e["reason"] for e in store.read_events(order_id) if e["type"] == "teardown_incomplete"
+        ]
+
+    runner.raise_on_release(RuntimeError(CANARY))
+    _refused_teardown(core, "operator", order_id, "TEARDOWN_INCOMPLETE", "a release that fails")
+    assert incomplete() == ["TEARDOWN_INCOMPLETE"], (
+        f"setup: one teardown_incomplete with reason TEARDOWN_INCOMPLETE, got {incomplete()}"
+    )
+
+    runner.stop_raising()
+    runner.raise_on_save_transcripts(RunnerError())
+    _refused_teardown(core, "operator", order_id, "TRANSCRIPT_NOT_SAVED", "a save that fails")
+    assert incomplete() == ["TEARDOWN_INCOMPLETE", "TRANSCRIPT_NOT_SAVED"], (
+        "an earlier TEARDOWN_INCOMPLETE must not hide a later TRANSCRIPT_NOT_SAVED: each reason "
+        f"is recorded once, got {incomplete()} (FR-014)"
+    )
+
+    before = len(_types(store, order_id))
+    runner.raise_on_save_transcripts(RunnerError())
+    _refused_teardown(core, "operator", order_id, "TRANSCRIPT_NOT_SAVED", "a second failed save")
+    assert incomplete() == ["TEARDOWN_INCOMPLETE", "TRANSCRIPT_NOT_SAVED"], (
+        f"a second TRANSCRIPT_NOT_SAVED failure adds no event, got {incomplete()} (FR-014)"
+    )
+    added = _added(store, order_id, before)
+    assert added == [], f"a repeated failure adds no event of any kind, added {added} (FR-014)"
+
+    runner.raise_on_release(RuntimeError(CANARY))
+    _refused_teardown(core, "operator", order_id, "TEARDOWN_INCOMPLETE", "a repeated bad release")
+    assert incomplete() == ["TEARDOWN_INCOMPLETE", "TRANSCRIPT_NOT_SAVED"], (
+        f"a repeated TEARDOWN_INCOMPLETE still adds no event, got {incomplete()} (FR-014)"
+    )
+
+    runner.stop_raising()
+    assert teardown("operator", order_id) == "failed", "once the causes are fixed teardown finishes"
+    assert _types(store, order_id).count("released") == 1, "the order is released exactly once"
