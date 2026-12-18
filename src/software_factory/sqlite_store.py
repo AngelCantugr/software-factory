@@ -1130,6 +1130,64 @@ class SqliteStore:
                 raise StoreConflict
             conn.execute("UPDATE attempts SET marker = NULL WHERE order_id = ?", (order_id,))
 
+    def commit_artefacts(self, order_id, files, problems, version):
+        """Record saved transcript files and unrecorded problems in one transaction.
+
+        Each file gets one write-once artefact row (``seq`` allocated here) and a
+        ``transcript_saved`` event; each problem not yet recorded for (order, reason, index) gets
+        a ``usage_missing`` event whose ``extra.ref`` is ``path-<n>``, never a path. The order's
+        status and version do not change. A file whose ``rel_path`` is already saved with another
+        ``sha256`` refuses with ``TRANSCRIPT_NOT_SAVED`` and writes nothing.
+        """
+        self._check_id(order_id)
+        with self._write("commit_artefacts") as conn:
+            if self._load_version(conn, order_id) != version:
+                raise StoreConflict
+            at = (self._clock() if self._clock is not None else datetime.now(UTC)).isoformat()
+            for saved in files:
+                self._save_artefact(conn, order_id, version, saved, at)
+            self._record_problems(conn, order_id, version, problems, at)
+
+    def _save_artefact(self, conn, order_id, version, saved, at) -> None:
+        seq = conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM artefacts WHERE order_id = ?", (order_id,)
+        ).fetchone()[0]
+        inserted = conn.execute(
+            "INSERT INTO artefacts (order_id, seq, kind, rel_path, sha256, bytes, saved_at)"
+            " VALUES (?, ?, 'transcript', ?, ?, ?, ?)"
+            " ON CONFLICT (order_id, kind, rel_path) DO NOTHING",
+            (order_id, seq, saved.rel_path, saved.sha256, saved.bytes, at),
+        ).rowcount
+        if not inserted:
+            # The path is already saved: the same hash is a repeat, another hash is refused.
+            (existing,) = conn.execute(
+                "SELECT sha256 FROM artefacts WHERE order_id = ? AND kind = 'transcript'"
+                " AND rel_path = ?",
+                (order_id, saved.rel_path),
+            ).fetchone()
+            if existing != saved.sha256:
+                raise FactoryError(ReasonCode.TRANSCRIPT_NOT_SAVED)
+            return
+        event = {"type": "transcript_saved", "actor": "core", "at": at}
+        extra = {"seq": seq, "sha256": saved.sha256, "bytes": saved.bytes}
+        self._insert_event(conn, order_id, version, event, extra)
+
+    def _record_problems(self, conn, order_id, version, problems, at) -> None:
+        seen: dict[str, int] = {}
+        for reason in problems:
+            seen[reason] = index = seen.get(reason, 0) + 1
+            ref = f"path-{index}"
+            recorded = conn.execute(
+                "SELECT 1 FROM events WHERE order_id = ? AND type = 'usage_missing'"
+                " AND reason = ? AND COALESCE(json_extract(extra, '$.ref'), '') = ?",
+                (order_id, reason, "" if reason == "TRANSCRIPT_ABSENT" else ref),
+            ).fetchone()
+            if recorded:
+                continue
+            event = {"type": "usage_missing", "actor": "core", "reason": reason, "at": at}
+            extra = None if reason == "TRANSCRIPT_ABSENT" else {"ref": ref}
+            self._insert_event(conn, order_id, version, event, extra)
+
     # -- verify claim ----------------------------------------------------------------------
 
     _CLAIM_COLUMNS = (

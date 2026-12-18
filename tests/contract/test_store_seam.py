@@ -24,6 +24,7 @@ SEAM = frozenset(
         "read_events",
         "read_request",
         "read_artefacts",
+        "commit_artefacts",
         "claim_verification",
         "release_claim",
         "read_verification",

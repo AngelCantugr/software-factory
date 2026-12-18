@@ -9,6 +9,7 @@ import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
+from software_factory.runner import Saved
 from software_factory.sqlite_store import SqliteStore as Store
 from tests.support import raw_db
 from tests.support.seed import seed_commit
@@ -49,6 +50,9 @@ class HandleRunner:
 
     def release(self, order_id, handle, launch_description):
         return None
+
+    def save_transcripts(self, order_id, handle, launch_description):
+        return Saved((), ("TRANSCRIPT_ABSENT",))
 
 
 class FailingRunner:

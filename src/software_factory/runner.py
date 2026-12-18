@@ -32,6 +32,27 @@ class Outputs:
     settings_unchanged: bool | None = None
 
 
+Problem = Literal["TRANSCRIPT_UNSAFE", "TRANSCRIPT_ABSENT"]
+PROBLEM_CODES = frozenset({"TRANSCRIPT_UNSAFE", "TRANSCRIPT_ABSENT"})
+
+
+@dataclass(frozen=True)
+class SavedFile:
+    """One transcript file a runner saved under the order's artefacts."""
+
+    rel_path: str  # relative to the artefact root; never absolute
+    sha256: str  # lowercase hex digest of the saved bytes
+    bytes: int
+
+
+@dataclass(frozen=True)
+class Saved:
+    """What ``save_transcripts`` saved, and the problem codes (TRANSCRIPT_*) it ran into."""
+
+    files: tuple[SavedFile, ...]
+    problems: tuple[Problem, ...]
+
+
 class Runner(Protocol):
     """Interface declaration only; implementations live outside the core."""
 
@@ -75,5 +96,12 @@ class Runner(Protocol):
         """Tear down what the run holds.
 
         The core treats any Exception raised here as an incomplete teardown.
+        """
+        ...
+
+    def save_transcripts(self, order_id: str, handle: str, launch_description: dict) -> Saved:
+        """Save the run's transcripts and return what was saved and any problem codes.
+
+        The core treats any Exception raised here as transcripts not saved.
         """
         ...
