@@ -1493,6 +1493,35 @@
         "tests/unit/test_acceptance_wrapper.py",
         "tests/integration/test_local_git_verifier.py"
       ]
+    },
+    "T181": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
+      ]
+    },
+    "T182": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/runner_home.py"
+      ]
+    },
+    "T183": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "acceptance/test_claude_local_real.py",
+        "acceptance/test_claude_local_observe_real.py",
+        "acceptance/teardown.py"
+      ]
     }
   }
 }
