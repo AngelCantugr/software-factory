@@ -218,7 +218,8 @@ def setup(
 ) -> SetupResult:
     """Create and populate the runner home, then prove sign-in with the real probe (FR-009)."""
     data_dir = Path(data_dir)
-    home = data_dir / RUNNER_HOME_NAME
+    configured = config.load(data_dir).runner_home
+    home = Path(configured) if configured else data_dir / RUNNER_HOME_NAME
     if home.exists() or home.is_symlink():
         refusal = check(home)
         if refusal is not None and refusal.code == ReasonCode.RUNNER_HOME_UNSAFE:

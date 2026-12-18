@@ -58,6 +58,24 @@ def _acceptance_runner_paths(tmp_path: Path) -> dict[str, Path]:
     return {"runner_home": Path(home), "artefact_root": Path(artefacts)}
 
 
+def _runner_home() -> Path:
+    """The runner home the wrapper names; the runner's sessions and transcripts live under it."""
+    home = os.environ.get("SF_ACCEPTANCE_RUNNER_HOME")
+    assert home, (
+        "SF_ACCEPTANCE_RUNNER_HOME must name the runner home (run via scripts/acceptance_claude_local.py)"
+    )
+    return Path(home)
+
+
+def _runner_env() -> dict[str, str]:
+    """The environment ``claude`` runs under, as the runner launches it: ``HOME`` is the runner home."""
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME": str(_runner_home()),
+        "USER": os.environ.get("USER", "acceptance"),
+    }
+
+
 def _claude(env: dict[str, str]) -> tuple[str, str]:
     """The ``claude`` on PATH and its version; a missing or logged-out CLI is a failure, not a skip."""
     claude = shutil.which("claude")
@@ -89,6 +107,7 @@ def _listed(claude: str, repo: str, name: str) -> list[dict]:
     out = subprocess.run(
         [claude, "agents", "--json", "--all"],
         cwd=repo,
+        env=_runner_env(),
         capture_output=True,
         text=True,
         timeout=60,
@@ -111,8 +130,8 @@ def _wait_done(claude: str, repo: str, name: str) -> dict:
 
 
 def _transcript(session: dict) -> Path:
-    """The ``--bg`` transcript (S4 rows 35-36): ``~/.claude/projects/<cwd, / and . as ->/<sessionId>.jsonl``."""
-    projects = Path.home() / ".claude" / "projects"
+    """The ``--bg`` transcript (S4 rows 35-36): ``<runner home>/.claude/projects/<cwd, / and . as ->/<sessionId>.jsonl``."""
+    projects = _runner_home() / ".claude" / "projects"
     mangled = session["cwd"].replace("/", "-").replace(".", "-")
     expected = projects / mangled / f"{session['sessionId']}.jsonl"
     if expected.is_file():
@@ -231,11 +250,7 @@ def _leaks(runner_root: Path, order_ids: list[str]) -> list[str]:
 
 
 def test_real_claude_local_launch(tmp_path):
-    env = {
-        "PATH": os.environ["PATH"],
-        "HOME": os.environ.get("HOME", str(Path.home())),
-        "USER": os.environ.get("USER", "acceptance"),
-    }
+    env = _runner_env()
     claude, cli_version = _claude(env)
     model = os.environ.get("SF_ACCEPTANCE_MODEL", DEFAULT_MODEL)
     result_path = os.environ.get("SF_ACCEPTANCE_RESULT")
@@ -397,7 +412,9 @@ def test_real_claude_local_launch(tmp_path):
             )
         )
     finally:
-        teardown(claude=claude, order_ids=order_ids, root=runner_root, repo=repo)
+        teardown(
+            claude=claude, order_ids=order_ids, root=runner_root, repo=repo, env=env
+        )
 
     for oid in order_ids:
         assert _listed(claude, repo, f"factory/{oid}") == [], (
