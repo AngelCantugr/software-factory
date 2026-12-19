@@ -1136,3 +1136,75 @@ def test_adapter_review_followups(tmp_path, monkeypatch, open_umask, case):
         _case_symlinked_directory(tmp_path)
     else:
         _case_retry_fsyncs_reused_target_directory(tmp_path, monkeypatch)
+
+
+# -- T191 ----------------------------------------------------------------------------------------
+# Plan-sourced: tasks.md T089/T093 ("fsync file and directory"), research.md R6, contracts/transcripts.md.
+
+
+def _created_directories(adapter, before):
+    """Every directory the capture created: the new entries under the artefact root, and the root itself."""
+    created = [p for p in adapter.artefact_root.rglob("*") if p.is_dir() and p not in before]
+    if adapter.artefact_root not in before:
+        created.append(adapter.artefact_root)
+    return created
+
+
+def test_adapter_fsyncs_new_directory_parents(tmp_path, monkeypatch, open_umask):
+    """FR-013, FR-014: a directory's entry is durable only once its parent is fsynced; a failure is bare."""
+    adapter = _Adapter(tmp_path / "first")
+    adapter.write_session()
+    assert not adapter.artefact_root.exists(), "setup: a first capture, the artefact root does not exist"
+    before = set()
+    real_fsync = os.fsync
+    synced = set()
+
+    def recording_fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            synced.add(os.fstat(fd).st_ino)
+        return real_fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", recording_fsync)
+        saved = adapter.save()
+
+    assert saved.problems == () and _saved_pairs(saved) == _expected(*_BODIES), (
+        f"setup: the first capture saves the main and both subagent transcripts, got {saved} (FR-013)"
+    )
+    created = _created_directories(adapter, before)
+    names = {str(d.relative_to(adapter.base)) for d in created}
+    assert {"launch-artefacts", f"launch-artefacts/{ORDER_ID}", f"launch-artefacts/{ORDER_ID}/transcripts"} <= names, (
+        f"setup: the capture creates the artefact root, the order directory and transcripts, got {sorted(names)}"
+    )
+    assert len(names) >= 4, f"setup: a subagent transcript needs a nested directory too, got {sorted(names)}"
+    unsynced = sorted(
+        str(d.parent.relative_to(adapter.base)) or "."
+        for d in created
+        if os.stat(d.parent).st_ino not in synced
+    )
+    assert not unsynced, (
+        "every directory created on the first capture must have its parent directory fsynced before the "
+        f"call returns (a new entry is not durable until then); parents never fsynced: {unsynced} "
+        "(FR-013, FR-014)"
+    )
+
+    holding_files = {(adapter.order_artefacts / f.rel_path).parent for f in saved.files}
+    only_parents = {d.parent for d in created} - holding_files
+    assert adapter.base in only_parents, "setup: the artefact root's parent is a parent of a new directory"
+    for index, parent in enumerate(sorted(only_parents)):
+        relative = parent.relative_to(adapter.base)
+        case = _Adapter(tmp_path / f"fail-{index}")
+        case.write_session()
+        target = case.base / relative
+        assert not case.artefact_root.exists(), "setup: a first capture"
+
+        def failing_parent_fsync(fd, target=target):
+            if stat.S_ISDIR(os.fstat(fd).st_mode) and os.fstat(fd).st_ino == os.stat(target).st_ino:
+                raise OSError(errno.EIO, "injected failure")
+            return real_fsync(fd)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "fsync", failing_parent_fsync)
+            with pytest.raises(RunnerError) as raised:
+                case.save()
+        _assert_bare(raised.value, f"fsync of {relative} (the parent of a new directory) failing")
