@@ -1590,6 +1590,24 @@
       "expected_files": [
         "src/software_factory/runners/claude_local_control.py"
       ]
+    },
+    "T191": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
+      ]
+    },
+    "T192": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
+      ]
     }
   }
 }
