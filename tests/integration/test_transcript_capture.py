@@ -6,10 +6,19 @@ written out from spec.md (User Story 3, FR-013 to FR-016, SC-004) and contracts/
 digests are computed here from literal bytes, never by the code under test.
 """
 
+import builtins
+import errno
 import hashlib
 import io
 import json
+import os
+import re
+import signal
+import stat
+import sys
 import traceback
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 
@@ -19,8 +28,17 @@ from software_factory.runner import Poll, Saved, SavedFile
 from software_factory.runners._proc import RunnerError
 from software_factory.sqlite_store import SqliteStore
 from tests.fakes.runner import FakeRunner
+from tests.fakes.claude_stub import set_state
 from tests.fakes.verifier import FakeVerifier
-from tests.support import raw_db
+from tests.integration._claude_local_helpers import (
+    BRIEF,
+    ORDER_ID,
+    launch_description,
+    make_repo,
+    make_wrapper,
+    runner_home_kwargs,
+)
+from tests.support import raw_db, signal_guard
 
 FIELDS = {
     "intent": "Add a health endpoint",
@@ -479,3 +497,506 @@ def test_a_saved_path_with_another_hash_refuses_and_releases_nothing(
     assert added == [("teardown_incomplete", "TRANSCRIPT_NOT_SAVED")], (
         f"{why}: only one teardown_incomplete is recorded, no transcript_saved or released, got {added}"
     )
+
+
+# -- PR 4, the claude-local adapter: T088, T090, T092, T094 ---------------------------------------
+# `ClaudeLocalRunner.save_transcripts` against the stand-in `claude`. Transcript files are written under
+# the runner home in the layout of research.md R6: `<runner home>/.claude/projects/<mangled checkout
+# path>/<session id>.jsonl`, and subagent files under `<session id>/subagents/` (R6 says the code saves
+# every regular file under the session's file and directory). The relative names the adapter gives
+# the saved files are not pinned, only that they sit under `transcripts/` (contracts/transcripts.md).
+
+_MAIN_BYTES = b'{"role":"main"}\r\n\x00\xff\xfe not utf-8 \n'
+_SUB_A_BYTES = b'{"role":"sub-a"}\n' + bytes(range(256))
+_SUB_B_BYTES = b'{"role":"sub-b"}\n'
+_OTHER_BYTES = b'{"role":"another session"}\n'
+_OTHER_SUB_BYTES = b'{"role":"another session subagent"}\n'
+_BODIES = (_MAIN_BYTES, _SUB_A_BYTES, _SUB_B_BYTES)
+
+
+def _digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _expected(*bodies):
+    """The (sha256, size) pairs of literal bodies, sorted: derived here, never by the adapter."""
+    return sorted((_digest(b), len(b)) for b in bodies)
+
+
+@pytest.fixture
+def open_umask():
+    """A umask that hides nothing, so a mode that is not set explicitly shows up as wrong."""
+    previous = os.umask(0)
+    yield
+    os.umask(previous)
+
+
+@contextmanager
+def _within(seconds, what):
+    """Fail instead of hanging when the code under test blocks, as opening a FIFO would."""
+
+    def expired(*_):
+        pytest.fail(f"{what} blocked for {seconds}s: a path that is not a regular file was opened")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+class _Adapter:
+    """A real ClaudeLocalRunner with one launched order and its session's transcript directory."""
+
+    def __init__(self, base, order_id=ORDER_ID, artefact_root=None):
+        from software_factory.runners.claude_local import ClaudeLocalRunner
+
+        base.mkdir(exist_ok=True)
+        self.base = base
+        self.order_id = order_id
+        repo, sha = make_repo(base)
+        wrapper, self.log, _ = make_wrapper(base)
+        kwargs = runner_home_kwargs(base)
+        if artefact_root is not None:
+            kwargs["artefact_root"] = artefact_root
+        self.home = kwargs["runner_home"]
+        self.artefact_root = kwargs["artefact_root"]
+        env = {"PATH": os.environ["PATH"], "HOME": str(base), "USER": "tester"}
+        self.runner = ClaudeLocalRunner(
+            root=base / "runner-root", claude=str(wrapper), env=env, **kwargs
+        )
+        self.description = launch_description(repo, sha, order_id)
+        self.handle = self.runner.launch(order_id, self.description)
+        set_state(self.log, self.handle, "done", keep_process=False)
+        _sessions = json.loads((base / "stub.log.sessions").read_text())
+        self.session_id = _sessions[0]["sessionId"]
+        checkout = base / "runner-root" / order_id / "work"
+        self.project = (
+            self.home / ".claude" / "projects" / re.sub(r"[/._]", "-", os.path.realpath(checkout))
+        )
+        self.subagents = self.project / self.session_id / "subagents"
+        self.order_artefacts = self.artefact_root / order_id
+
+    def write(self, path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def write_session(self, sub_a="agent-a.jsonl", sub_b="agent-b.jsonl"):
+        self.write(self.project / f"{self.session_id}.jsonl", _MAIN_BYTES)
+        self.write(self.subagents / sub_a, _SUB_A_BYTES)
+        self.write(self.subagents / sub_b, _SUB_B_BYTES)
+
+    def write_another_session(self):
+        other = "00000000-0000-4000-8000-000000000000"
+        self.write(self.project / f"{other}.jsonl", _OTHER_BYTES)
+        self.write(self.project / other / "subagents" / "agent-x.jsonl", _OTHER_SUB_BYTES)
+
+    def save(self):
+        save = getattr(self.runner, "save_transcripts", None)
+        assert save is not None, (
+            "ClaudeLocalRunner must define save_transcripts(order_id, handle, launch_description) "
+            "(FR-013; contracts/transcripts.md)"
+        )
+        return save(self.order_id, self.handle, self.description)
+
+    def tree(self, root=None):
+        """{relative path: (kind, bytes of a regular file)} of everything under the order's artefacts."""
+        root = root or self.order_artefacts
+        found = {}
+        for path in sorted(root.rglob("*")) if root.exists() else []:
+            mode = os.lstat(path).st_mode
+            kind = "file" if stat.S_ISREG(mode) else "dir" if stat.S_ISDIR(mode) else "other"
+            found[str(path.relative_to(root))] = (kind, path.read_bytes() if kind == "file" else None)
+        return found
+
+    def files(self, root=None):
+        return {p: v[1] for p, v in self.tree(root).items() if v[0] == "file"}
+
+
+def _saved_pairs(saved):
+    return sorted((f.sha256, f.bytes) for f in saved.files)
+
+
+# -- T088 ----------------------------------------------------------------------------------------
+
+
+def test_adapter_saves_session_files_byte_for_byte(tmp_path, open_umask):
+    """FR-013 (US3 scenario 1): the session's main and subagent transcripts are copied once, privately."""
+    adapter = _Adapter(tmp_path)
+    adapter.write_session()
+    adapter.write_another_session()
+
+    saved = adapter.save()
+
+    assert saved.problems == (), f"a session with safe files has no problem, got {saved.problems} (FR-013)"
+    assert _saved_pairs(saved) == _expected(*_BODIES), (
+        "exactly the main transcript and both subagent transcripts are returned, with the SHA-256 and "
+        f"byte size of their bytes and nothing of another session, got {saved.files} (FR-013)"
+    )
+    copies = adapter.files()
+    assert sorted(copies) == sorted(f.rel_path for f in saved.files), (
+        "the order's artefact directory holds exactly the returned files, once each: nothing of "
+        f"another session and no temporary name, got {sorted(copies)} (FR-013)"
+    )
+    for saved_file in saved.files:
+        assert saved_file.rel_path.startswith("transcripts/") and ".." not in saved_file.rel_path, (
+            f"{saved_file.rel_path!r} must be a relative path under transcripts/ (contracts/transcripts.md)"
+        )
+        body = copies[saved_file.rel_path]
+        assert (_digest(body), len(body)) == (saved_file.sha256, saved_file.bytes), (
+            f"{saved_file.rel_path}: the returned digest and size describe the saved bytes (FR-013)"
+        )
+        assert body in _BODIES, f"{saved_file.rel_path}: saved byte for byte (FR-013)"
+    assert {copies[f.rel_path] for f in saved.files} == set(_BODIES)
+    transcripts = adapter.order_artefacts / "transcripts"
+    for name, (kind, _) in adapter.tree().items():
+        mode = stat.S_IMODE(os.lstat(adapter.order_artefacts / name).st_mode)
+        if kind == "file":
+            assert mode == 0o600, f"{name}: saved files are owner-only 0600, got {oct(mode)} (FR-013)"
+        elif (adapter.order_artefacts / name).is_relative_to(transcripts) or name == "transcripts":
+            assert mode == 0o700, f"{name}: directories are 0700, got {oct(mode)} (FR-013)"
+
+    inodes = {n: os.lstat(adapter.order_artefacts / n).st_ino for n in copies}
+    again = adapter.save()
+
+    assert sorted(again.files, key=lambda f: f.rel_path) == sorted(
+        saved.files, key=lambda f: f.rel_path
+    ) and again.problems == (), (
+        f"a second call returns the same files again and no problem, got {again} (FR-013)"
+    )
+    assert adapter.files() == copies, "a second call saves nothing a second time (FR-013, once each)"
+    assert {n: os.lstat(adapter.order_artefacts / n).st_ino for n in copies} == inodes, (
+        "a second call keeps the existing same-hash files rather than replacing them (FR-013)"
+    )
+
+
+# -- T090 ----------------------------------------------------------------------------------------
+
+_SECRET = b"content behind a symlink that must never be read\n"
+
+
+def _symlink(adapter):
+    target = adapter.base / "outside" / "secret.txt"
+    adapter.write(target, _SECRET)
+    os.symlink(target, adapter.subagents / "link.jsonl")
+    return target
+
+
+def _fifo(adapter):
+    os.mkfifo(adapter.subagents / "pipe.jsonl")
+
+
+def _directory(adapter):
+    (adapter.subagents / "folder.jsonl").mkdir()
+
+
+def _two_unsafe(adapter):
+    _fifo(adapter)
+    _directory(adapter)
+
+
+UNSAFE = {
+    "symlink": (_symlink, 1),
+    "fifo": (_fifo, 1),
+    "directory": (_directory, 1),
+    "two-unsafe-paths": (_two_unsafe, 2),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNSAFE))
+def test_adapter_unsafe_and_absent(tmp_path, monkeypatch, open_umask, case):
+    """FR-015 (US3 scenario 3): an unsafe path is reported, never followed or copied; the rest is saved."""
+    mutate, problems = UNSAFE[case]
+    adapter = _Adapter(tmp_path)
+    adapter.write_session()
+    opened = []
+    real_os_open, real_open = os.open, builtins.open
+
+    def recording_os_open(path, flags, *rest, **kw):
+        opened.append((os.fspath(path), flags))
+        return real_os_open(path, flags, *rest, **kw)
+
+    def recording_open(path, *rest, **kw):
+        if isinstance(path, (str, bytes, os.PathLike)):
+            opened.append((os.fsdecode(path), 0))
+        return real_open(path, *rest, **kw)
+
+    target = mutate(adapter)
+    monkeypatch.setattr(os, "open", recording_os_open)
+    monkeypatch.setattr(builtins, "open", recording_open)
+    with _within(20, f"save_transcripts with a {case}"):
+        saved = adapter.save()
+    monkeypatch.undo()
+
+    assert saved.problems == ("TRANSCRIPT_UNSAFE",) * problems, (
+        f"{case}: one TRANSCRIPT_UNSAFE per unsafe path, as bare codes and no path, got {saved.problems} "
+        "(FR-015)"
+    )
+    assert _saved_pairs(saved) == _expected(*_BODIES), (
+        f"{case}: the three regular files are still saved, got {saved.files} (FR-015)"
+    )
+    assert sorted(adapter.files()) == sorted(f.rel_path for f in saved.files), (
+        f"{case}: only the regular files are copied (FR-015)"
+    )
+    if target is not None:
+        link = os.fspath(adapter.subagents / "link.jsonl")
+        followed = [
+            p
+            for p, flags in opened
+            if p == os.fspath(target) or (p == link and not flags & os.O_NOFOLLOW)
+        ]
+        assert followed == [], f"{case}: a symlink's target is never opened, opened {followed} (FR-015)"
+        assert _SECRET not in adapter.files().values(), f"{case}: the target's bytes are not copied"
+
+
+def test_adapter_unsafe_existing_target_with_other_hash(tmp_path, open_umask):
+    """FR-015 (US3 scenario 3): a saved name that now holds other bytes is unsafe and is not replaced."""
+    adapter = _Adapter(tmp_path)
+    adapter.write_session()
+    first = adapter.save()
+    tampered = next(f for f in first.files if f.sha256 == _digest(_SUB_A_BYTES))
+    (adapter.order_artefacts / tampered.rel_path).write_bytes(b"not what the session wrote")
+
+    saved = adapter.save()
+
+    assert saved.problems == ("TRANSCRIPT_UNSAFE",), (
+        f"an existing target with a different hash is one TRANSCRIPT_UNSAFE, got {saved.problems} (FR-015)"
+    )
+    assert _saved_pairs(saved) == _expected(_MAIN_BYTES, _SUB_B_BYTES), (
+        f"the other regular files are still returned, the tampered one is not, got {saved.files} (FR-015)"
+    )
+    assert (adapter.order_artefacts / tampered.rel_path).read_bytes() == b"not what the session wrote", (
+        "the existing file is never replaced (FR-015)"
+    )
+
+
+@pytest.mark.parametrize("layout", ["no-project-directory", "only-another-session"])
+def test_adapter_absent(tmp_path, layout):
+    """FR-015 (US3 scenario 4): a session with no transcript is `Saved((), ("TRANSCRIPT_ABSENT",))`."""
+    adapter = _Adapter(tmp_path)
+    if layout == "only-another-session":
+        adapter.write_another_session()
+
+    saved = adapter.save()
+
+    assert saved == Saved((), ("TRANSCRIPT_ABSENT",)), (
+        f"{layout}: a session with no transcript returns no file and one TRANSCRIPT_ABSENT, got {saved} "
+        "(FR-015)"
+    )
+    assert adapter.files() == {}, f"{layout}: nothing is saved (FR-015)"
+
+
+# -- T092 ----------------------------------------------------------------------------------------
+
+
+def _assert_bare(error, why):
+    assert type(error) is RunnerError and error.args == (), (
+        f"{why}: a bare RunnerError with no text, got {type(error).__name__}{error.args!r} (FR-014)"
+    )
+    assert (error.__cause__, error.__context__) == (None, None), f"{why}: no chain (FR-014, FR-016)"
+
+
+def _failing_nth(real, fail_on, counter):
+    def wrapper(*args, **kwargs):
+        counter.append(1)
+        if len(counter) in fail_on:
+            raise OSError(errno.EIO, "injected failure")
+        return real(*args, **kwargs)
+
+    return wrapper
+
+
+@pytest.mark.parametrize("blocker", ["root-parent-is-a-file", "order-directory-is-a-file"])
+def test_adapter_io_failure_and_crash_points_unwritable_root(tmp_path, open_umask, blocker):
+    """FR-014: an artefact root that cannot be written is a bare RunnerError and writes nothing."""
+    plain = tmp_path / "plain-file"
+    plain.write_bytes(b"in the way")
+    if blocker == "root-parent-is-a-file":
+        adapter = _Adapter(tmp_path / "case", artefact_root=plain / "artefacts")
+    else:
+        adapter = _Adapter(tmp_path / "case", artefact_root=tmp_path / "case" / "art")
+        adapter.artefact_root.mkdir()
+        adapter.order_artefacts.write_bytes(b"in the way")
+    adapter.write_session()
+    before = sorted(str(p) for p in tmp_path.rglob("*") if "launch-runner-home" not in str(p))
+
+    with pytest.raises(RunnerError) as raised:
+        adapter.save()
+
+    _assert_bare(raised.value, blocker)
+    assert plain.read_bytes() == b"in the way"
+    after = sorted(str(p) for p in tmp_path.rglob("*") if "launch-runner-home" not in str(p))
+    assert after == before, (
+        f"{blocker}: no file or directory is left under any name, got new {sorted(set(after) - set(before))} "
+        "(FR-014)"
+    )
+
+
+# (patched call, which calls fail, regular files that must exist at final names after the failure)
+CRASH_POINTS = {
+    "copy-before-link-first-file": ("fsync", {1}, 0),
+    "link-of-first-file": ("link", {1}, 0),
+    "link-of-second-file": ("link", {2}, 1),
+    "link-of-third-file": ("link", {3}, 2),
+    "after-link-before-commit": (None, set(), 3),
+}
+
+
+@pytest.mark.parametrize("point", sorted(CRASH_POINTS))
+def test_adapter_io_failure_and_crash_points(tmp_path, monkeypatch, open_umask, point):
+    """FR-014: a failure or crash at any point leaves a state from which the next call saves once."""
+    patched, fail_on, linked = CRASH_POINTS[point]
+    adapter = _Adapter(tmp_path)
+    adapter.write_session()
+    with monkeypatch.context() as patch:
+        if patched is not None:
+            patch.setattr(os, patched, _failing_nth(getattr(os, patched), fail_on, []))
+            with pytest.raises(RunnerError) as raised:
+                adapter.save()
+            _assert_bare(raised.value, point)
+        else:
+            adapter.save()  # the process dies before `commit_artefacts`: its result is lost
+    left = adapter.files()
+    assert len(left) == linked and all(b in _BODIES for b in left.values()), (
+        f"{point}: after the failure exactly {linked} complete file(s) are at a final name and no "
+        f"partial or temporary file is left, got {sorted(left)} (FR-014)"
+    )
+    inodes = {n: os.lstat(adapter.order_artefacts / n).st_ino for n in left}
+
+    saved = adapter.save()
+
+    assert saved.problems == () and _saved_pairs(saved) == _expected(*_BODIES), (
+        f"{point}: the next teardown saves all three files and reports no problem, got {saved} (FR-014)"
+    )
+    final = adapter.files()
+    assert sorted(final) == sorted(f.rel_path for f in saved.files) and sorted(final.values()) == sorted(
+        _BODIES
+    ), f"{point}: each file exists exactly once, got {sorted(final)} (FR-013, FR-014)"
+    assert all(os.lstat(adapter.order_artefacts / n).st_ino == i for n, i in inodes.items()), (
+        f"{point}: a file already saved before the failure is kept, not replaced (FR-014)"
+    )
+
+
+# -- T094 ----------------------------------------------------------------------------------------
+
+_CANARY_MAIN = b'{"text":"' + CANARY.encode() + b'"}\n'
+_CANARY_SUB = b'{"role":"sub"}\n'
+_CANARY_NAME = f"agent-{CANARY}.jsonl"
+
+
+def _canary_scenario_order(tmp_path):
+    """One order dispatched through the core to the real adapter, with transcripts holding the canary."""
+    from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
+
+    base = tmp_path / "case"
+    base.mkdir()
+    repo, sha = make_repo(base)
+    wrapper, log, _ = make_wrapper(base)
+    kwargs = runner_home_kwargs(base)
+    env = {"PATH": os.environ["PATH"], "HOME": str(base), "USER": "tester"}
+    runner = ClaudeLocalRunner(root=base / "runner-root", claude=str(wrapper), env=env, **kwargs)
+    order_id = "ord_0000000000000001"
+    description = launch_description(repo, sha, order_id)
+    core = OrderCore(base / "store", {RUNNER_ID: runner}, ids=lambda: f"{1:016x}")
+    fields = {
+        "intent": "Add a health endpoint",
+        "brief": BRIEF,
+        "repo": repo,
+        "base_sha": sha,
+        "runner_id": RUNNER_ID,
+        "launch_description": description,
+        "deliverable_predicate": {**FIELDS["deliverable_predicate"], "branch": f"factory/{order_id}"},
+        "memories": [],
+        "conventions": "",
+    }
+    assert core.create_order("model", fields) == order_id
+    request_hash = core.seal_order("operator", order_id)
+    status = core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
+    assert status == "running", "setup: the order is dispatched"
+    session_id = json.loads((base / "stub.log.sessions").read_text())[0]["sessionId"]
+    checkout = base / "runner-root" / order_id / "work"
+    project = kwargs["runner_home"] / ".claude" / "projects" / re.sub(r"[/._]", "-", os.path.realpath(checkout))
+    (project / session_id / "subagents").mkdir(parents=True)
+    (project / f"{session_id}.jsonl").write_bytes(_CANARY_MAIN)
+    (project / session_id / "subagents" / _CANARY_NAME).write_bytes(_CANARY_SUB)
+    return core, runner, order_id, description, project / session_id / "subagents", base, kwargs["artefact_root"]
+
+
+@pytest.mark.parametrize("scenario", ["success", "unsafe", "io-failure"])
+def test_canary_never_leaks(tmp_path, monkeypatch, capsys, scenario):
+    """FR-016: transcript content and file names reach no event, result, return value or exception."""
+    signal_guard.install(monkeypatch)
+    core, runner, order_id, description, subagents, base, artefact_root = _canary_scenario_order(tmp_path)
+    if scenario == "unsafe":
+        os.symlink(base / "store", subagents / f"link-{CANARY}.jsonl")
+        os.mkfifo(subagents / f"pipe-{CANARY}.jsonl")
+    texts = {}
+
+    def record(label, thunk):
+        try:
+            texts[label] = repr(thunk())
+        except Exception as error:  # noqa: BLE001 - the text of whatever is raised is what is checked
+            texts[label] = "".join(traceback.format_exception(error))
+            texts[label + " (chain)"] = repr((error.__cause__, error.__context__))
+            return error
+        return None
+
+    if scenario == "io-failure":
+        def injected(*args, **kwargs):
+            raise OSError(errno.EIO, f"{CANARY} {args}")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "link", injected)
+            refused = record("cancel_order", lambda: core.cancel_order("operator", order_id))
+            direct = record(
+                "save_transcripts",
+                lambda: runner.save_transcripts(
+                    order_id, _handle_of(base), description
+                ),
+            )
+        assert isinstance(refused, FactoryError) and str(refused.code) == "TRANSCRIPT_NOT_SAVED", (
+            f"a save that fails with an OSError refuses the teardown with TRANSCRIPT_NOT_SAVED, got {refused!r} (FR-014)"
+        )
+        assert type(direct) is RunnerError and direct.args == (), (
+            f"the adapter raises a bare RunnerError whatever the OSError said, got {direct!r} (FR-016)"
+        )
+        record("teardown_order", lambda: core.teardown_order("operator", order_id))
+    else:
+        record("cancel_order", lambda: core.cancel_order("operator", order_id))
+        record("teardown_order", lambda: core.teardown_order("operator", order_id))
+
+    store = SqliteStore(base / "store")
+    events = store.read_events(order_id)
+    texts["events"] = json.dumps(events, default=str)
+    export = io.StringIO()
+    store.export_events(export)
+    texts["export"] = export.getvalue()
+    out = capsys.readouterr()
+    texts["stdout"], texts["stderr"] = out.out, out.err
+
+    for label, text in texts.items():
+        assert CANARY not in text, (
+            f"{scenario}: no transcript content or file name may appear in the {label} (FR-016)"
+        )
+    # The paths above must have done their work: a run that saved nothing proves nothing.
+    kinds = [(e["type"], e["reason"]) for e in events]
+    assert kinds.count(("transcript_saved", None)) == 2 and ("released", None) in kinds, (
+        f"{scenario}: both transcripts are saved and the session released, got {kinds} (FR-013, FR-016)"
+    )
+    if scenario == "unsafe":
+        assert kinds.count(("usage_missing", "TRANSCRIPT_UNSAFE")) == 2, (
+            f"unsafe: one usage_missing per unsafe path, got {kinds} (FR-015)"
+        )
+    saved = [
+        p.read_bytes() for p in (artefact_root / order_id).rglob("*") if p.is_file()
+    ]
+    assert sorted(saved) == sorted([_CANARY_MAIN, _CANARY_SUB]), (
+        f"{scenario}: the saved copies hold the transcripts' bytes, got {len(saved)} file(s) (FR-013)"
+    )
+
+
+def _handle_of(base):
+    return json.loads((base / "stub.log.sessions").read_text())[0]["id"]
