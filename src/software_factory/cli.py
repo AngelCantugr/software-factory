@@ -10,12 +10,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import stat
+import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 
 from software_factory import config
+from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
-from software_factory.errors import FactoryError
+from software_factory.errors import FactoryError, ReasonCode
 
 EXIT_OK = 0
 EXIT_OTHER = 1
@@ -24,6 +29,12 @@ EXIT_USAGE = 64
 
 OPERATOR = "operator"
 STORE_NAME = "factory.db"
+DEFAULT_RUNNER = "claude@local"
+MAX_SOURCE_BYTES = 256 * 1024
+_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+
+# The clock handed to the core; ``None`` lets the core use UTC now. Tests and callers may inject one.
+CLOCK: Callable[[], object] | None = None
 
 
 class _UsageError(Exception):
@@ -39,9 +50,120 @@ class _Parser(argparse.ArgumentParser):
         raise _UsageError(self.format_usage())
 
 
-def _core() -> OrderCore:
-    """Open the store lazily; only handlers call this, never ``main`` or a usage path."""
-    return OrderCore(config.data_dir(os.environ), {})
+def _runners(data_dir: Path, settings: config.Config) -> dict[str, object]:
+    """The runners this CLI can seal against; building one touches no file (the home may not exist yet)."""
+    from software_factory.runners.claude_local import ClaudeLocalRunner
+
+    runner = ClaudeLocalRunner(
+        runner_home=settings.runner_home or data_dir / "runner-home",
+        artefact_root=settings.artefact_root or data_dir / "artefacts",
+    )
+    return {DEFAULT_RUNNER: runner}
+
+
+def _core(settings: config.Config | None = None) -> OrderCore:
+    """The composition root: data dir, config, store and runners. Only handlers call this, never ``main``."""
+    data_dir = config.data_dir(os.environ)
+    settings = settings if settings is not None else config.load(data_dir)
+    return OrderCore(data_dir, _runners(data_dir, settings), clock=CLOCK)
+
+
+def _git(*argv: str) -> str | None:
+    """Stdout of a fixed-argument git call in the working directory, or None when it fails."""
+    try:
+        done = subprocess.run(["git", *argv], capture_output=True, text=True, check=True)  # noqa: S603, S607
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return done.stdout
+
+
+def _repository() -> tuple[str, str, bool]:
+    """The working tree's root, its HEAD commit and whether it has uncommitted changes."""
+    top = _git("rev-parse", "--show-toplevel")
+    head = _git("rev-parse", "--verify", "HEAD")
+    status = _git("status", "--porcelain", "--untracked-files=normal")
+    if not top or not head or status is None:
+        raise FactoryError(ReasonCode.INVALID_FIELD, field="repo")
+    return top.strip(), head.strip(), bool(status.strip())
+
+
+def _read_source(raw: str, root: str) -> str:
+    """The text of a regular, non-symlink file inside the repository, at most 256 KiB."""
+    if _URL.match(raw):
+        raise FactoryError(CliCode.UNSUPPORTED_SOURCE)
+    path = os.path.abspath(raw)
+    real_root = os.path.realpath(root)
+    if os.path.commonpath([path, real_root]) != real_root:
+        raise FactoryError(CliCode.INVALID_SOURCE)
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        raise FactoryError(CliCode.SOURCE_NOT_FOUND) from None
+    except OSError:
+        raise FactoryError(CliCode.INVALID_SOURCE) from None
+    if not stat.S_ISREG(info.st_mode) or os.path.realpath(path) != path:
+        raise FactoryError(CliCode.INVALID_SOURCE)
+    if info.st_size > MAX_SOURCE_BYTES:
+        raise FactoryError(CliCode.SOURCE_TOO_LARGE)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as handle:
+            data = handle.read(MAX_SOURCE_BYTES + 1)
+        if len(data) > MAX_SOURCE_BYTES:
+            raise FactoryError(CliCode.SOURCE_TOO_LARGE)
+        return data.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise FactoryError(CliCode.INVALID_SOURCE) from None
+
+
+def _order_new(args) -> Mapping[str, object]:
+    """Freeze a draft at the working tree's HEAD; every check runs before the store is opened."""
+    if not args.intent:
+        raise FactoryError(ReasonCode.MISSING_FIELD, field="intent")
+    if not args.verify or not all(args.verify):
+        raise FactoryError(ReasonCode.MISSING_FIELD, field="verify")
+    if args.brief is not None and not args.brief:
+        raise FactoryError(ReasonCode.MISSING_FIELD, field="brief")
+    if args.runner is not None and not args.runner:
+        raise FactoryError(ReasonCode.MISSING_FIELD, field="runner")
+    settings = config.load(config.data_dir(os.environ))
+    model = args.model or settings.default_model
+    if not model:
+        raise FactoryError(ReasonCode.MISSING_FIELD, field="model")
+    repo, base_sha, dirty = _repository()
+    brief = args.brief if args.source_path is None else _read_source(args.source_path, repo)
+    if not brief:
+        raise FactoryError(ReasonCode.MISSING_FIELD, field="brief")
+    launch_description: dict[str, object] = {"model": model}
+    if args.time_limit is not None:  # recorded as given; the core's range check runs at seal
+        launch_description["time_limit_seconds"] = args.time_limit
+    order_id = _core(settings).create_order(
+        OPERATOR,
+        {
+            "intent": args.intent,
+            "brief": brief,
+            "repo": repo,
+            "base_sha": base_sha,
+            "runner_id": DEFAULT_RUNNER if args.runner is None else args.runner,
+            "launch_description": launch_description,
+            "deliverable_predicate": {
+                "min_commits_past_base": 1,
+                "pr": "optional",
+                "verify": [{"cmd": command, "expect": "0"} for command in args.verify],
+            },
+        },
+    )
+    return {
+        "order_id": order_id,
+        "status": "draft",
+        "base_sha": base_sha,
+        "uncommitted_changes": str(dirty).lower(),
+    }
+
+
+def _order_seal(args) -> Mapping[str, object]:
+    request_hash = _core().seal_order(OPERATOR, args.order_id)
+    return {"order_id": args.order_id, "status": "sealed", "request_hash": request_hash}
 
 
 def _order_summary(args) -> Mapping[str, object]:
@@ -57,8 +179,8 @@ def _not_built(args) -> Mapping[str, object]:
 Handler = Callable[[argparse.Namespace], Mapping[str, object]]
 
 COMMANDS: dict[tuple[str, str], Handler] = {
-    ("order", "new"): _not_built,
-    ("order", "seal"): _order_summary,
+    ("order", "new"): _order_new,
+    ("order", "seal"): _order_seal,
     ("order", "dispatch"): _order_summary,
     ("order", "status"): _order_summary,
     ("order", "teardown"): _order_summary,
@@ -80,13 +202,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
     order = groups.add_parser("order").add_subparsers(dest="verb", required=True, parser_class=_Parser)
     new = leaf(order, "new")
-    new.add_argument("--intent", required=True)
+    new.add_argument("--intent")
     source = new.add_mutually_exclusive_group(required=True)
     source.add_argument("--brief")
     source.add_argument("--from", dest="source_path")
     new.add_argument("--runner")
     new.add_argument("--model")
-    new.add_argument("--verify", nargs="+", required=True)
+    new.add_argument("--verify", nargs="+")
     new.add_argument("--time-limit", type=int)
     for verb in ("seal", "dispatch", "status", "teardown", "cancel"):
         leaf(order, verb).add_argument("order_id")
