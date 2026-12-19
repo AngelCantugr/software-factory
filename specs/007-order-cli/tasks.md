@@ -203,10 +203,10 @@
 
 ### Entry point and packaging
 
-- [ ] T097 [RED] Write failing test: the entry-point scanner allows exactly `{"sf": "software_factory.cli:main"}` in `[project.scripts]` and still reports any other console script, `gui-scripts`, `entry-points`, a `__main__.py` and a server or MCP import — `tests/unit/test_entry_points.py::test_allows_only_the_sf_script` (FR-001)
-- [ ] T098 [GREEN] Allow exactly the `sf` script — `src/software_factory/entry_points.py` (FR-001) (pairs: T097)
-- [ ] T099 [RED] Write failing test: the repository's `[project.scripts]` is exactly `{"sf": "software_factory.cli:main"}`, with no `gui-scripts`, `entry-points` or `__main__.py`, and `cli.py` imports only `software_factory` modules and the standard library (rename `test_repo_has_no_entry_points`) — `tests/contract/test_no_entry_points.py::test_repo_has_exactly_the_sf_entry_point` (FR-001)
-- [ ] T100 [GREEN] Switch the build backend to `uv_build`, set `package = true`, add `[project.scripts] sf = "software_factory.cli:main"`, refresh `uv.lock`, add a `cli.main` that prints usage — `pyproject.toml`, `uv.lock`, `src/software_factory/cli.py` (FR-001) (pairs: T099)
+- [x] T097 [RED] Write failing test: the entry-point scanner allows exactly `{"sf": "software_factory.cli:main"}` in `[project.scripts]` and still reports any other console script, `gui-scripts`, `entry-points`, a `__main__.py` and a server or MCP import — `tests/unit/test_entry_points.py::test_allows_only_the_sf_script` (FR-001)
+- [x] T098 [GREEN] Allow exactly the `sf` script — `src/software_factory/entry_points.py` (FR-001) (pairs: T097)
+- [x] T099 [RED] Write failing test: the repository's `[project.scripts]` is exactly `{"sf": "software_factory.cli:main"}`, with no `gui-scripts`, `entry-points` or `__main__.py`, and `cli.py` imports only `software_factory` modules and the standard library (rename `test_repo_has_no_entry_points`) — `tests/contract/test_no_entry_points.py::test_repo_has_exactly_the_sf_entry_point` (FR-001)
+- [x] T100 [GREEN] Switch the build backend to `uv_build`, set `package = true`, add `[project.scripts] sf = "software_factory.cli:main"`, refresh `uv.lock`, add a `cli.main` that prints usage — `pyproject.toml`, `uv.lock`, `src/software_factory/cli.py` (FR-001) (pairs: T099)
 
 ### Parsing, output and exit codes
 
