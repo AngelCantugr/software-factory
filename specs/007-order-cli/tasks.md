@@ -210,12 +210,12 @@
 
 ### Parsing, output and exit codes
 
-- [ ] T101 [RED] Write failing test: `cli.main` accepts exactly `order new|seal|dispatch|status|teardown|cancel|list`, `report week` and `runner setup`; an unknown subcommand or a missing argument prints usage, exits 64 and writes nothing to the store — `tests/unit/test_cli_parse.py::test_commands_exact_and_usage_exits_64` (FR-002, FR-007)
-- [ ] T102 [GREEN] Build the parser — `src/software_factory/cli.py` (FR-002) (pairs: T101)
-- [ ] T103 [RED] Write failing test: a refusal prints its code and exits 2; an unexpected exception exits 1 and prints no traceback or exception text; `--json` prints one JSON object with the same keys as the plain output; output holds only fixed fields — `tests/unit/test_cli_parse.py::test_exit_codes_json_and_no_traceback` (FR-006, FR-007)
-- [ ] T104 [GREEN] Add the printer and exit-code mapping; add the remaining CLI-only codes to `cli_codes.py` (`UNSUPPORTED_SOURCE`, `INVALID_SOURCE`, `SOURCE_NOT_FOUND`, `SOURCE_TOO_LARGE`, `RUNNER_CONTEXT`, `PROMPT_REQUIRED`, `PROMPT_RULE_MISSING`, `PROMPT_RULE_CONFLICT`, `USER_SETTINGS_LINKED`, `USER_SETTINGS_CHANGED`) — `src/software_factory/cli.py`, `src/software_factory/cli_codes.py` (FR-006, FR-007) (pairs: T103)
-- [ ] T105 [RED] Write failing test (parametrized over `seal`, `dispatch`, `status`, `teardown`, `cancel`): an unknown order id prints `ORDER_NOT_FOUND`, exits 2 and writes nothing — `tests/unit/test_cli_parse.py::test_unknown_order_id_on_every_command` (FR-007; edge case "unknown order id")
-- [ ] T106 [GREEN] Map the core's `ORDER_NOT_FOUND` on every order command — `src/software_factory/cli.py` (FR-007) (pairs: T105)
+- [x] T101 [RED] Write failing test: `cli.main` accepts exactly `order new|seal|dispatch|status|teardown|cancel|list`, `report week` and `runner setup`; an unknown subcommand or a missing argument prints usage, exits 64 and writes nothing to the store — `tests/unit/test_cli_parse.py::test_commands_exact_and_usage_exits_64` (FR-002, FR-007)
+- [x] T102 [GREEN] Build the parser — `src/software_factory/cli.py` (FR-002) (pairs: T101)
+- [x] T103 [RED] Write failing test: a refusal prints its code and exits 2; an unexpected exception exits 1 and prints no traceback or exception text; `--json` prints one JSON object with the same keys as the plain output; output holds only fixed fields — `tests/unit/test_cli_parse.py::test_exit_codes_json_and_no_traceback` (FR-006, FR-007)
+- [x] T104 [GREEN] Add the printer and exit-code mapping; add the remaining CLI-only codes to `cli_codes.py` (`UNSUPPORTED_SOURCE`, `INVALID_SOURCE`, `SOURCE_NOT_FOUND`, `SOURCE_TOO_LARGE`, `RUNNER_CONTEXT`, `PROMPT_REQUIRED`, `PROMPT_RULE_MISSING`, `PROMPT_RULE_CONFLICT`, `USER_SETTINGS_LINKED`, `USER_SETTINGS_CHANGED`) — `src/software_factory/cli.py`, `src/software_factory/cli_codes.py` (FR-006, FR-007) (pairs: T103)
+- [x] T105 [RED] Write failing test (parametrized over `seal`, `dispatch`, `status`, `teardown`, `cancel`): an unknown order id prints `ORDER_NOT_FOUND`, exits 2 and writes nothing — `tests/unit/test_cli_parse.py::test_unknown_order_id_on_every_command` (FR-007; edge case "unknown order id")
+- [x] T106 [GREEN] Map the core's `ORDER_NOT_FOUND` on every order command — `src/software_factory/cli.py` (FR-007) (pairs: T105)
 
 ### `order new` and `order seal`
 
