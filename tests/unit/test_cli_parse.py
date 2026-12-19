@@ -577,3 +577,148 @@ def test_order_new_contract_pins(world, capsys):
 
     # An explicitly empty --runner is not the default runner: MISSING_FIELD runner.
     _refused(world, capsys, [*NEW, "--runner", ""], "MISSING_FIELD", "runner")
+
+
+# --- runner setup (T123) ---------------------------------------------------------------------------
+
+SETUP_ASK = "Bash(sf order dispatch:*)"
+# contracts/runner-hardening.md "Setup": the one sign-in step, whitespace-normalised because the comment
+# column depends on the length of the printed home.
+SIGN_IN_LINES = (
+    "claude # sign in when asked, then /exit",
+    '# if macOS shows "Keychain Not Found", click Cancel, never "Reset To Defaults"',
+)
+
+
+def _squash(text):
+    return " ".join(text.split())
+
+
+def _setup_world(tmp_path, monkeypatch, *, credentials=True, probe=None):
+    """A data dir and a fake password-database home; the real `claude` is never run (probe is replaced)."""
+    from software_factory import runner_home
+
+    sf = tmp_path / "sfhome"
+    sf.mkdir()
+    pw_home = tmp_path / "pwhome"
+    pw_home.mkdir()
+    wrong_home = tmp_path / "wronghome"
+    wrong_home.mkdir()
+    runner = sf / "runner-home"
+    if credentials:
+        (runner / ".claude").mkdir(parents=True)
+        cred = runner / ".claude" / ".credentials.json"
+        cred.write_text("{}")
+        cred.chmod(0o600)
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text("[user]\n\tname = T\n\temail = t@example.com\n")
+    monkeypatch.setenv("SF_HOME", str(sf))
+    monkeypatch.setenv("HOME", str(wrong_home))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+    monkeypatch.setattr(
+        "pwd.getpwuid", lambda uid: SimpleNamespace(pw_dir=str(pw_home), pw_name="sfuser")
+    )
+    probed = []
+
+    def fake_probe(home, model, *rest, **kw):
+        probed.append((str(home), model))
+        return probe
+
+    monkeypatch.setattr(runner_home, "probe", fake_probe)
+    return SimpleNamespace(sf=sf, pw_home=pw_home, runner=runner, probed=probed, wrong_home=wrong_home)
+
+
+def _run_setup(capsys, *argv):
+    status = cli.main(["runner", "setup", *argv])
+    out, err = capsys.readouterr()
+    assert "Traceback" not in out + err, "FR-007: no traceback"
+    return status, out + err
+
+
+def _printed(text):
+    return dict(line.split("=", 1) for line in text.splitlines() if re.fullmatch(r"[a-z_]+=\S*", line))
+
+
+def test_runner_setup_fields_and_refusals(tmp_path, monkeypatch, capsys):
+    from software_factory.cli_codes import CliCode
+    from software_factory.runner_home import Refusal
+
+    # Created and authenticated: exit 0, the four fields (FR-009), the ask rule written under the
+    # password-database home and never under HOME (FR-004).
+    (tmp_path / "ok").mkdir()
+    w = _setup_world(tmp_path / "ok", monkeypatch)
+    status, text = _run_setup(capsys, "--model", "model-x")
+    fields = _printed(text)
+    assert status == 0, f"FR-009: `runner setup` on a good home must exit 0, got {status}: {text!r}"
+    assert fields.get("runner_home") == str(w.runner), f"FR-009: runner_home must be printed; got {text!r}"
+    assert fields.get("default_model") == "model-x", f"FR-009: default_model must be printed; got {text!r}"
+    assert fields.get("user_settings_changed") == "true", f"FR-004: the first run writes the ask rule; got {text!r}"
+    assert fields.get("auth") == "ok", f"FR-009: auth=ok after a good probe; got {text!r}"
+    assert w.probed and w.probed[0][1] == "model-x", f"FR-009: the probe must run with --model; got {w.probed}"
+    written = json.loads((w.pw_home / ".claude" / "settings.json").read_text())
+    assert SETUP_ASK in written["permissions"]["ask"], f"FR-004: the ask rule must be installed; got {written}"
+    assert not (w.wrong_home / ".claude").exists(), "FR-004: HOME is never used for the user-scope file"
+
+    # Re-run with nothing changed: still exit 0, user_settings_changed=false.
+    status, text = _run_setup(capsys, "--model", "model-x")
+    fields = _printed(text)
+    assert status == 0, f"FR-009: a re-run with nothing changed must exit 0, got {status}: {text!r}"
+    assert fields.get("user_settings_changed") == "false", f"FR-004: a re-run changes nothing; got {text!r}"
+    assert fields.get("auth") == "ok", f"FR-009: auth=ok on re-run; got {text!r}"
+
+    # RUNNER_AUTH_MISSING prints the sign-in step verbatim (contracts/runner-hardening.md "Setup").
+    (tmp_path / "auth").mkdir()
+    w = _setup_world(tmp_path / "auth", monkeypatch, credentials=False)
+    status, text = _run_setup(capsys)
+    assert status == 2, f"FR-009: RUNNER_AUTH_MISSING is a refusal (exit 2), got {status}: {text!r}"
+    assert _printed(text).get("code") == "RUNNER_AUTH_MISSING", f"FR-009: must print the code; got {text!r}"
+    squashed = _squash(text)
+    assert f"HOME={w.runner} {SIGN_IN_LINES[0]}" in squashed, (
+        f"FR-009: the sign-in command for the runner home must be printed verbatim; got {text!r}"
+    )
+    assert SIGN_IN_LINES[1] in squashed, f"FR-009: the Keychain note must be printed verbatim; got {text!r}"
+
+    # The remaining refusals all exit 2 and print their fixed code.
+    def refused(name, code, setup, req="FR-009"):
+        (tmp_path / name).mkdir()
+        w = _setup_world(tmp_path / name, monkeypatch, **setup.get("world", {}))
+        if "prepare" in setup:
+            setup["prepare"](w)
+        status, text = _run_setup(capsys)
+        assert status == 2, f"{req}: {code} must exit 2, got {status}: {text!r}"
+        assert _printed(text).get("code") == code, f"{req}: must print code={code}; got {text!r}"
+        assert "auth=ok" not in text, f"{req}: a refusal must not report auth=ok; got {text!r}"
+        return w
+
+    refused(
+        "probe",
+        "RUNNER_PROBE_FAILED",
+        {"world": {"probe": Refusal(CliCode.RUNNER_PROBE_FAILED)}},
+    )
+    refused("unsafe", "RUNNER_HOME_UNSAFE", {"prepare": lambda w: (w.runner / ".ssh").mkdir(parents=True)})
+
+    def conflict(w):
+        path = w.pw_home / ".claude" / "settings.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"permissions": {"allow": ["Bash(uv run:*)"]}}))
+
+    refused("conflict", "PROMPT_RULE_CONFLICT", {"prepare": conflict}, req="FR-004")
+
+    def linked(w):
+        (w.pw_home / ".claude").mkdir()
+        target = w.pw_home / "target.json"
+        target.write_text("{}")
+        (w.pw_home / ".claude" / "settings.json").symlink_to(target)
+
+    w = refused("linked", "USER_SETTINGS_LINKED", {"prepare": linked}, req="R5/contracts/cli.md (plan-sourced)")
+    assert (w.pw_home / ".claude" / "settings.json").is_symlink(), "FR-004: the link must not be replaced"
+
+    def changed(w):
+        path = w.pw_home / ".claude" / "settings.json"
+        path.parent.mkdir()
+        path.write_text("{}")
+        from software_factory import user_settings
+
+        monkeypatch.setattr(user_settings, "_after_read", lambda p: path.write_text('{"theme":"dark"}'))
+
+    refused("changed", "USER_SETTINGS_CHANGED", {"prepare": changed}, req="R5/contracts/cli.md (plan-sourced)")
