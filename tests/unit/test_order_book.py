@@ -317,11 +317,20 @@ def test_cancel_sealed_and_running(core):
     assert core.get_order("core", running_id)["status"] == "cancelled"
     events = core.get_events("core", running_id)
     types = [e["type"] for e in events]
-    assert types == ["created", "sealed", "dispatched", "launched", "cancelled", "released"], (
-        f"cancel of a running order records cancelled then released, got {types} (005 FR-012, FR-013)"
+    assert types == [
+        "created",
+        "sealed",
+        "dispatched",
+        "launched",
+        "cancelled",
+        "usage_missing",
+        "released",
+    ], (
+        "cancel of a running order records cancelled, the default usage_missing, then released, "
+        f"got {types} (005 FR-012, FR-013)"
     )
-    assert events[-2]["actor"] == "operator", "cancel's actor is the caller's (FR-020)"
-    assert (events[-2]["from_status"], events[-2]["to_status"]) == ("running", "cancelled")
+    assert events[-3]["actor"] == "operator", "cancel's actor is the caller's (FR-020)"
+    assert (events[-3]["from_status"], events[-3]["to_status"]) == ("running", "cancelled")
 
 
 @pytest.mark.parametrize(

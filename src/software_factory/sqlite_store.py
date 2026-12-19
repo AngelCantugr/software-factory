@@ -1143,12 +1143,13 @@ class SqliteStore:
         with self._write("commit_artefacts") as conn:
             if self._load_version(conn, order_id) != version:
                 raise StoreConflict
+            status = self._load_order(conn, order_id)["status"]
             at = (self._clock() if self._clock is not None else datetime.now(UTC)).isoformat()
             for saved in files:
-                self._save_artefact(conn, order_id, version, saved, at)
-            self._record_problems(conn, order_id, version, problems, at)
+                self._save_artefact(conn, order_id, version, saved, at, status)
+            self._record_problems(conn, order_id, version, problems, at, status)
 
-    def _save_artefact(self, conn, order_id, version, saved, at) -> None:
+    def _save_artefact(self, conn, order_id, version, saved, at, status) -> None:
         seq = conn.execute(
             "SELECT COALESCE(MAX(seq), 0) + 1 FROM artefacts WHERE order_id = ?", (order_id,)
         ).fetchone()[0]
@@ -1168,11 +1169,17 @@ class SqliteStore:
             if existing != saved.sha256:
                 raise FactoryError(ReasonCode.TRANSCRIPT_NOT_SAVED)
             return
-        event = {"type": "transcript_saved", "actor": "core", "at": at}
+        event = {
+            "type": "transcript_saved",
+            "actor": "core",
+            "from_status": status,
+            "to_status": status,
+            "at": at,
+        }
         extra = {"seq": seq, "sha256": saved.sha256, "bytes": saved.bytes}
         self._insert_event(conn, order_id, version, event, extra)
 
-    def _record_problems(self, conn, order_id, version, problems, at) -> None:
+    def _record_problems(self, conn, order_id, version, problems, at, status) -> None:
         seen: dict[str, int] = {}
         for reason in problems:
             seen[reason] = index = seen.get(reason, 0) + 1
@@ -1184,7 +1191,14 @@ class SqliteStore:
             ).fetchone()
             if recorded:
                 continue
-            event = {"type": "usage_missing", "actor": "core", "reason": reason, "at": at}
+            event = {
+                "type": "usage_missing",
+                "actor": "core",
+                "reason": reason,
+                "from_status": status,
+                "to_status": status,
+                "at": at,
+            }
             extra = None if reason == "TRANSCRIPT_ABSENT" else {"ref": ref}
             self._insert_event(conn, order_id, version, event, extra)
 

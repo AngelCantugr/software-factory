@@ -64,8 +64,10 @@ class WatchingRunner(FakeRunner):
         super().__init__(log_path)
         self.snapshot = None
         self.seen = {}
+        self.save_arguments = []
 
     def save_transcripts(self, order_id, handle, launch_description):
+        self.save_arguments.append((order_id, handle, launch_description))
         self._see("save_transcripts", order_id)
         return super().save_transcripts(order_id, handle, launch_description)
 
@@ -432,3 +434,48 @@ def test_problems_recorded_and_teardown_proceeds(
     )
     assert store.read_artefacts(order_id) == artefacts, "the late file is not saved (FR-013)"
     assert store.read_events(order_id) == events, "a later teardown records nothing (FR-015)"
+
+
+# -- T186 regression cases -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", sorted(PATHS))
+def test_save_gets_the_orders_recorded_handle_and_launch(core, store, runner, fixed_clock, path):
+    """FR-013: save_transcripts is called with the order's own handle and its sealed launch."""
+    setup, act, _, _, _ = PATHS[path]
+    order_id = setup(core, runner, store, fixed_clock)
+
+    act(core, order_id)
+
+    assert runner.save_arguments == [(order_id, HANDLE, FIELDS["launch_description"])], (
+        f"{path}: save_transcripts gets this order's id, its recorded handle and its sealed launch "
+        f"description, got {runner.save_arguments} (FR-013)"
+    )
+
+
+def test_a_saved_path_with_another_hash_refuses_and_releases_nothing(
+    core, store, runner, fixed_clock
+):
+    """FR-014: a path already saved with one hash cannot be saved again with another."""
+    order_id = _setup_teardown_order(core, runner, store, fixed_clock)
+    runner.save_transcripts_returns(Saved((MAIN,), ()))
+    runner.raise_on_release(RunnerError())
+    _refused(_act_teardown_order, core, order_id, "TEARDOWN_INCOMPLETE", "setup: the release fails")
+    stored = [(a[1], a[2], a[3]) for a in store.read_artefacts(order_id)]
+    assert stored == [("transcript", MAIN.sha256, MAIN.bytes)], "setup: the main transcript is saved"
+    runner.save_transcripts_returns(Saved((_file(sha256="c" * 64),), ()))
+    before_calls = len(_calls(runner))
+    before_events = len(store.read_events(order_id))
+    artefacts = store.read_artefacts(order_id)
+    why = "a saved path whose hash differs from its artefact row (FR-014)"
+
+    _refused(_act_teardown_order, core, order_id, "TRANSCRIPT_NOT_SAVED", why)
+
+    calls = _calls_since(runner, before_calls)
+    assert calls == ["cancel", "save_transcripts"], f"{why}: no release is called, got {calls}"
+    assert runner.release_count(order_id) == 1, f"{why}: only the setup's release was ever tried"
+    assert store.read_artefacts(order_id) == artefacts, f"{why}: the artefact row is unchanged"
+    added = _events(store, order_id)[before_events:]
+    assert added == [("teardown_incomplete", "TRANSCRIPT_NOT_SAVED")], (
+        f"{why}: only one teardown_incomplete is recorded, no transcript_saved or released, got {added}"
+    )

@@ -145,9 +145,9 @@ def test_cancel_running_stops_and_releases(core, store, runner, run):
 
     assert result == "cancelled", f"cancel of a running order returns cancelled, got {result!r} (FR-012)"
     calls = _calls(runner)[calls_before:]
-    assert calls == ["cancel", "release"], (
-        f"cancel of a running order ({run}) must call the runner's cancel then release, "
-        f"once each, got {calls} (FR-012)"
+    assert calls == ["cancel", "save_transcripts", "release"], (
+        f"cancel of a running order ({run}) must call the runner's cancel, save_transcripts then "
+        f"release, once each, got {calls} (FR-012)"
     )
     assert runner.arguments == [
         ("cancel", order_id, HANDLE),
@@ -159,8 +159,9 @@ def test_cancel_running_stops_and_releases(core, store, runner, run):
     added = _described(store.read_events(order_id)[len(history) :])
     assert added == [
         ("cancelled", "operator", None, "running", "cancelled"),
+        ("usage_missing", "core", "TRANSCRIPT_ABSENT", "cancelled", "cancelled"),
         ("released", "core", None, "cancelled", "cancelled"),
-    ], f"one cancelled then one released, added {added} (FR-012, FR-013)"
+    ], f"one cancelled, the default usage_missing, then one released, added {added} (FR-012, FR-013)"
     assert store.read_order(order_id)["status"] == "cancelled", "the order stays cancelled (FR-012)"
 
     sealed_id, _ = _sealed(core)
@@ -185,7 +186,7 @@ def _set_model(store_root, order_id, model):
     ("fault", "failure", "code", "attempted"),
     [
         ("cancel-raises", "stop_unconfirmed", "STOP_UNCONFIRMED", ["cancel"]),
-        ("release-raises", "teardown_incomplete", "TEARDOWN_INCOMPLETE", ["cancel", "release"]),
+        ("release-raises", "teardown_incomplete", "TEARDOWN_INCOMPLETE", ["cancel", "save_transcripts", "release"]),
         ("tampered-request", "teardown_incomplete", "TEARDOWN_INCOMPLETE", ["cancel"]),
     ],
     ids=["cancel-raises", "release-raises", "tampered-request"],
@@ -224,8 +225,12 @@ def test_cancel_reports_a_teardown_that_did_not_finish(
         f"the order stays cancelled when {fault} (FR-012)"
     )
     added = _described(store.read_events(order_id)[len(_DISPATCHED) :])
+    # The default save records its one usage_missing whenever teardown got as far as saving.
+    saved = [("usage_missing", "core", "TRANSCRIPT_ABSENT", "cancelled", "cancelled")]
+    saved = saved if "save_transcripts" in attempted else []
     assert added == [
         ("cancelled", "operator", None, "running", "cancelled"),
+        *saved,
         (failure, "core", code, "cancelled", "cancelled"),
     ], f"cancel with {fault}: one cancelled then one {failure}, added {added} (FR-012)"
 
@@ -240,12 +245,17 @@ def test_cancel_reports_a_teardown_that_did_not_finish(
         f"observing the cancelled order after {fault}: got {observed!r} (FR-013)"
     )
     calls = _calls(runner)[calls_before:]
-    assert calls == ["cancel", "release"], (
+    # A teardown that stopped before saving saves on the retry; one that saved does not record again.
+    retried = ["cancel", "save_transcripts", "release"]
+    assert calls == retried, (
         f"the next observation must finish the teardown after {fault}, got {calls} (FR-013)"
     )
     types = _types(store, order_id)
-    assert types == [*_DISPATCHED, "cancelled", failure, "released"], (
-        f"cancelled, {failure} and released are recorded once each, got {types} (FR-013, FR-015)"
+    # The one usage_missing lands before the failure when the first attempt saved, else on the retry.
+    teardown = [*(["usage_missing"] if saved else []), failure, *([] if saved else ["usage_missing"])]
+    assert types == [*_DISPATCHED, "cancelled", *teardown, "released"], (
+        f"cancelled, {failure}, one usage_missing and released are recorded once each, got {types} "
+        "(FR-013, FR-015)"
     )
     export = io.StringIO()
     store.export_events(export)
@@ -340,6 +350,7 @@ def _torn_down(teardown, actor, order_id, why):
 def _check_teardown_of_a_verified_order(core, store, store_root, runner, verifier, outcome):
     """Release only, recorded once; a failed release is recorded and a later call retries it."""
     released = [("released", None, outcome, outcome)]
+    absent = ("usage_missing", "TRANSCRIPT_ABSENT", outcome, outcome)
     order_id = _verified(core, store, runner, verifier, outcome)
     teardown = _teardown_order(core)
     before = len(_types(store, order_id))
@@ -352,16 +363,17 @@ def _check_teardown_of_a_verified_order(core, store, store_root, runner, verifie
         f"teardown returns the order's status {outcome}, got {result!r} (006 FR-014)"
     )
     calls = _calls(runner)[calls_before:]
-    assert calls == ["release"], (
-        f"a {outcome} order is released and never cancelled, got {calls} (006 FR-014)"
+    assert calls == ["save_transcripts", "release"], (
+        f"a {outcome} order is saved and released, never cancelled, got {calls} (006 FR-014)"
     )
     arguments = runner.arguments[arguments_before:]
     assert arguments == [("release", order_id, HANDLE, FIELDS["launch_description"])], (
         f"release gets this order's handle and sealed launch, got {arguments} (006 FR-014)"
     )
     added = _added(store, order_id, before)
-    assert added == released, (
-        f"a completed teardown adds one released event and keeps {outcome}, added {added} "
+    assert added == [absent, *released], (
+        f"a completed teardown adds the default usage_missing and one released and keeps "
+        f"{outcome}, added {added} "
         "(006 FR-014)"
     )
 
@@ -387,9 +399,11 @@ def _check_teardown_of_a_verified_order(core, store, store_root, runner, verifie
 
     _assert_no_leak(error, store, store_root)
     calls = _calls(runner)[calls_before:]
-    assert calls == ["release"], f"{why}: only release is attempted, got {calls}"
+    assert calls == ["save_transcripts", "release"], (
+        f"{why}: only save_transcripts and release are attempted, got {calls}"
+    )
     added = _added(store, stuck_id, before)
-    assert added == [("teardown_incomplete", "TEARDOWN_INCOMPLETE", outcome, outcome)], (
+    assert added == [absent, ("teardown_incomplete", "TEARDOWN_INCOMPLETE", outcome, outcome)], (
         f"{why}: one teardown_incomplete and no released, added {added}"
     )
 
@@ -401,7 +415,8 @@ def _check_teardown_of_a_verified_order(core, store, store_root, runner, verifie
 
     calls = _calls(runner)[calls_before:]
     added = _added(store, stuck_id, before)
-    assert (retried, calls, added) == (outcome, ["release"], released), (
+    # The retry saves again; the usage_missing it would add is already recorded, so only released is new.
+    assert (retried, calls, added) == (outcome, ["save_transcripts", "release"], released), (
         f"a later call retries the release, got {(retried, calls, added)} (006 FR-014)"
     )
 
@@ -587,10 +602,15 @@ def test_teardown_of_a_terminal_order(core, store, store_root, runner, build, st
 
     _assert_no_leak(error, store, store_root)
     calls = _calls(runner)[calls_before:]
-    assert calls == ["cancel", "release"], f"{why}: cancel comes before release, got {calls} (FR-014)"
+    assert calls == ["cancel", "save_transcripts", "release"], (
+        f"{why}: cancel comes before release, got {calls} (FR-014)"
+    )
     added = _added(store, order_id, before)
-    assert added == [("teardown_incomplete", "TEARDOWN_INCOMPLETE", status, status)], (
-        f"{why}: one teardown_incomplete and no released, added {added} "
+    assert added == [
+        ("usage_missing", "TRANSCRIPT_ABSENT", status, status),
+        ("teardown_incomplete", "TEARDOWN_INCOMPLETE", status, status),
+    ], (
+        f"{why}: the default usage_missing, one teardown_incomplete and no released, added {added} "
         "(Edge Cases: teardown cannot complete)"
     )
 
@@ -619,8 +639,8 @@ def test_teardown_of_a_terminal_order(core, store, store_root, runner, build, st
         f"teardown returns the order's status {status}, got {result!r} (contracts/core-operations.md)"
     )
     calls = _calls(runner)[calls_before:]
-    assert calls == ["cancel", "release"], (
-        f"a {status} order is cancelled, then released, got {calls} (FR-014)"
+    assert calls == ["cancel", "save_transcripts", "release"], (
+        f"a {status} order is cancelled, saved, then released, got {calls} (FR-014)"
     )
     arguments = runner.arguments[arguments_before:]
     assert arguments == [

@@ -470,7 +470,9 @@ def test_timeout_records_then_stops(
     assert (order["status"], order["reason"]) == ("failed", "RUN_TIMED_OUT"), (
         f"the order must be failed RUN_TIMED_OUT, got {order['status']} {order['reason']} (SC-001)"
     )
-    assert calls == ["poll", "cancel", "release"], f"cancel then release, once each, got {calls} (FR-009)"
+    assert calls == ["poll", "cancel", "save_transcripts", "release"], (
+        f"cancel, save_transcripts then release, once each, got {calls} (FR-009)"
+    )
     assert at_cancel == [("failed", "RUN_TIMED_OUT")], (
         f"the failure is committed before cancel is called, store held {at_cancel} (FR-010)"
     )
@@ -480,8 +482,9 @@ def test_timeout_records_then_stops(
     ], "cancel and release act on the stored handle and the sealed launch description (FR-009)"
     assert added == [
         ("failed", "core", "RUN_TIMED_OUT", "running", "failed"),
+        ("usage_missing", "core", "TRANSCRIPT_ABSENT", "failed", "failed"),
         ("released", "core", None, "failed", "failed"),
-    ], f"one failed RUN_TIMED_OUT then one released, added {added} (SC-001)"
+    ], f"one failed RUN_TIMED_OUT, the default usage_missing, then one released, added {added} (SC-001)"
 
     result, added, calls = _observe(core, store, runner, order_id)
 
@@ -545,7 +548,10 @@ def test_failed_teardown_is_recorded_once_and_retried(
     runner.poll_returns(Poll("running", None))
     getattr(runner, f"raise_on_{broken}")(RuntimeError(CANARY))
     # `release` is never tried on a session whose stop is not confirmed.
-    attempted = ["cancel"] if broken == "cancel" else ["cancel", "release"]
+    attempted = ["cancel"] if broken == "cancel" else ["cancel", "save_transcripts", "release"]
+    # The default save records its usage_missing once, in the first attempt that reaches the save.
+    absent = ("usage_missing", "core", "TRANSCRIPT_ABSENT", "failed", "failed")
+    saved_first = [absent] if broken == "release" else []
     fixed_clock.advance(seconds=LIMIT)
     why = f"a timeout whose {broken} raises (FR-013)"
 
@@ -555,6 +561,7 @@ def test_failed_teardown_is_recorded_once_and_retried(
     assert result == {"status": "failed", "run": "running", "last_activity": None}, f"{why}: got {result!r}"
     assert added == [
         ("failed", "core", "RUN_TIMED_OUT", "running", "failed"),
+        *saved_first,
         (failure, "core", reason, "failed", "failed"),
     ], f"{why}: one failed then one {failure}, added {added} (FR-013)"
     assert calls == ["poll", *attempted], f"{why}: expected poll then {attempted}, got {calls} (FR-013)"
@@ -581,8 +588,13 @@ def test_failed_teardown_is_recorded_once_and_retried(
     assert result == {"status": "failed", "run": None, "last_activity": None}, (
         f"the retry that works leaves the order failed with run None, got {result!r} (FR-009)"
     )
-    assert calls == ["cancel", "release"], f"the retry that works stops then releases, got {calls} (FR-013)"
-    assert added == [("released", "core", None, "failed", "failed")], (
+    assert calls == ["cancel", "save_transcripts", "release"], (
+        f"the retry that works stops, saves then releases, got {calls} (FR-013)"
+    )
+    assert added == [
+        *([absent] if broken == "cancel" else []),
+        ("released", "core", None, "failed", "failed"),
+    ], (
         f"a later successful observation records one released, added {added} (FR-013)"
     )
     result, added, calls = _observe_without_raising(core, store, runner, order_id, why)
@@ -602,9 +614,11 @@ def test_each_teardown_failure_has_its_own_single_event(core, store, runner, fix
     stop = ("stop_unconfirmed", "core", "STOP_UNCONFIRMED", "failed", "failed")
     incomplete = ("teardown_incomplete", "core", "TEARDOWN_INCOMPLETE", "failed", "failed")
     timed_out = ("failed", "core", "RUN_TIMED_OUT", "running", "failed")
+    absent = ("usage_missing", "core", "TRANSCRIPT_ABSENT", "failed", "failed")
 
     for step, (broken, expected) in enumerate(
-        [("cancel", [timed_out, stop]), ("release", [incomplete]), ("cancel", []), ("release", [])], start=1
+        [("cancel", [timed_out, stop]), ("release", [absent, incomplete]), ("cancel", []), ("release", [])],
+        start=1
     ):
         runner.stop_raising()
         getattr(runner, f"raise_on_{broken}")(RuntimeError(CANARY))
@@ -626,8 +640,11 @@ def test_no_teardown_failure_is_recorded_after_released(core, store, runner, fix
 
     _, added, _ = _observe_without_raising(core, store, runner, order_id, f"{broken} raises after released (FR-013)")
 
+    # A failing release comes after the save, so the default usage_missing is recorded first.
+    saved = [("usage_missing", "core", "TRANSCRIPT_ABSENT", "failed", "failed")] if broken == "release" else []
     assert added == [
         ("failed", "core", "RUN_TIMED_OUT", "running", "failed"),
+        *saved,
         ("released", "core", None, "failed", "failed"),
     ], f"no stop_unconfirmed or teardown_incomplete after released, added {added} (FR-015)"
 
@@ -715,13 +732,18 @@ def test_owed_teardown_comes_from_history(core, store, runner, fixed_clock, buil
         assert calls == [], f"nothing is owed: no runner method is called, got {calls} (FR-013)"
         assert added == [], f"nothing is owed: no event is added, added {added} (FR-013)"
         return
-    assert calls == ["cancel", "release"], f"the owed teardown stops then releases, got {calls} (FR-013)"
+    assert calls == ["cancel", "save_transcripts", "release"], (
+        f"the owed teardown stops, saves then releases, got {calls} (FR-013)"
+    )
     assert runner.arguments == [
         ("cancel", order_id, HANDLE),
         ("release", order_id, HANDLE, SEALED_LAUNCH),
     ], f"the teardown acts on the stored handle and sealed launch description, got {runner.arguments} (FR-013)"
-    assert added == [("released", "core", None, status, status)], (
-        f"a completed teardown adds one released event, added {added} (FR-013)"
+    assert added == [
+        ("usage_missing", "core", "TRANSCRIPT_ABSENT", status, status),
+        ("released", "core", None, status, status),
+    ], (
+        f"a completed teardown adds the default usage_missing and one released, added {added} (FR-013)"
     )
     _, added, calls = _observe(core, store, runner, order_id)
     assert (added, calls) == ([], []), f"teardown happens once, then added {added}, called {calls} (FR-013)"
@@ -772,8 +794,12 @@ _COMMITTED_FIRST = {
         [_seed_cancelled],
         "cancelled",
         None,
-        [_BY_CANCEL, ("released", "core", None, "cancelled", "cancelled")],
-        ["cancel", "release"],
+        [
+            _BY_CANCEL,
+            ("usage_missing", "core", "TRANSCRIPT_ABSENT", "cancelled", "cancelled"),
+            ("released", "core", None, "cancelled", "cancelled"),
+        ],
+        ["cancel", "save_transcripts", "release"],
     ),
     "run-finished": (
         [lambda store, order_id: _seed(store, order_id, "run_finished")],
@@ -786,8 +812,12 @@ _COMMITTED_FIRST = {
         [_seed_timed_out],
         "failed",
         "RUN_TIMED_OUT",
-        [_BY_TIMEOUT, ("released", "core", None, "failed", "failed")],
-        ["cancel", "release"],
+        [
+            _BY_TIMEOUT,
+            ("usage_missing", "core", "TRANSCRIPT_ABSENT", "failed", "failed"),
+            ("released", "core", None, "failed", "failed"),
+        ],
+        ["cancel", "save_transcripts", "release"],
     ),
     "timed-out-and-released": (
         [_seed_timed_out, lambda store, order_id: _seed(store, order_id, "released")],
@@ -843,13 +873,15 @@ def test_recording_released_rechecks_the_order(core, store, runner, fixed_clock,
     order_id = _running_order(core, runner, fixed_clock)
     runner.poll_returns(Poll("running", None))
     timed_out = ("failed", "core", "RUN_TIMED_OUT", "running", "failed")
+    absent = ("usage_missing", "core", "TRANSCRIPT_ABSENT", "failed", "failed")
     if meanwhile == "released":
         commit = partial(_seed, store, order_id, "released")
-        events = [timed_out, ("released", "core", None, "failed", "failed")]
+        events = [timed_out, absent, ("released", "core", None, "failed", "failed")]
     else:
         commit = partial(_seed, store, order_id, "closed", "closed", actor="operator")
         events = [
             timed_out,
+            absent,
             ("closed", "operator", None, "failed", "closed"),
             ("released", "core", None, "closed", "closed"),
         ]
@@ -860,7 +892,9 @@ def test_recording_released_rechecks_the_order(core, store, runner, fixed_clock,
     _, added, calls = _observe_without_raising(core, store, runner, order_id, why)
 
     assert added == events, f"{why}: released exactly once and no second transition, expected {events}, added {added}"
-    assert calls == ["poll", "cancel", "release"], f"{why}: no runner call is repeated, got {calls}"
+    assert calls == ["poll", "cancel", "save_transcripts", "release"], (
+        f"{why}: no runner call is repeated, got {calls}"
+    )
 
 
 def _finished_order(core, store, runner, clock):

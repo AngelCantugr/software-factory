@@ -1554,6 +1554,24 @@
         "tests/journeys/test_book.py",
         "tests/integration/test_transcript_capture.py"
       ]
+    },
+    "T187": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch_races.py"
+      ]
+    },
+    "T188": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
     }
   }
 }
