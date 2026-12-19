@@ -255,3 +255,287 @@ def test_unknown_order_id_on_every_command(verb, tmp_path, monkeypatch, capsys, 
     assert "Traceback" not in combined, "FR-007: no traceback"
     assert _counts(home) == counts_before, f"FR-007: `sf order {verb}` on an unknown id must add no order or event rows"
     assert _files(home) == files_before, f"FR-007: `sf order {verb}` on an unknown id must create no new files"
+
+
+# ---------------------------------------------------------------------------------------------------
+# `sf order new` / `sf order seal` through the real handlers (007 FR-002, FR-003).
+#
+# Plan-sourced seams: the data directory is $SF_HOME with the store at <data dir>/factory.db and
+# `config.json` beside it (contracts/cli.md "Data directory"); a refusal prints `code=<CODE>` (and
+# `field=<name>` where the code names one) and exits 2; usage exits 64. Time-limit default 21600 and
+# maximum 86400 are spec 005 FR-008 (the core's limits the order CLI must not widen).
+# ---------------------------------------------------------------------------------------------------
+import hashlib  # noqa: E402
+import os  # noqa: E402
+import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+KIB256 = 256 * 1024
+SECRET = "ghp_" + "x" * 30  # matches spec 001's github-token pattern
+
+
+def _git(cwd, *argv):
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
+    }
+    done = subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", *argv], cwd=cwd, env=env, check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def _commit_all(repo, message="c"):
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch, stub_runner):
+    """A temp git repo at HEAD `sha` as cwd, a data dir holding one seeded order and a config.json."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "README.md").write_text("hello\n")
+    sha = _commit_all(repo)
+    home = tmp_path / "sfhome"
+    core = OrderCore(home, {"stub": stub_runner})
+    core.create_order("model", dict(SEED_FIELDS))
+    del core
+    (home / "config.json").write_text(
+        json.dumps({"default_model": "model-x", "runner_home": str(tmp_path / "runner-home")})
+    )
+    monkeypatch.setenv("SF_HOME", str(home))
+    monkeypatch.chdir(repo)
+    return SimpleNamespace(repo=repo, home=home, sha=sha, tmp=tmp_path, counts=_counts(home))
+
+
+def _kv(out):
+    fields = {}
+    for line in out.splitlines():
+        if line.strip():
+            assert re.fullmatch(r"[a-z_]+=\S*", line), f"FR-006: output must be key=value lines; got {line!r}"
+            key, _, value = line.partition("=")
+            fields[key] = value
+    return fields
+
+
+def _sf(capsys, *argv):
+    status = cli.main(list(argv))
+    out, err = capsys.readouterr()
+    assert "Traceback" not in out + err, "FR-007: no traceback"
+    return status, _kv(out), out + err
+
+
+def _orders(world):
+    """order_id -> (status, draft dict or None) for every order in the store, read raw."""
+    with raw(world.home) as conn:
+        rows = conn.execute("SELECT order_id, status, draft FROM orders").fetchall()
+    return {oid: (status, json.loads(draft) if draft else None) for oid, status, draft in rows}
+
+
+def _new_order(world, fields):
+    """The single order `order new` added to the seeded store: (order_id, status, draft)."""
+    orders = _orders(world)
+    assert len(orders) == world.counts[0] + 1, f"FR-003: exactly one order must have been created; store holds {len(orders)}"
+    assert fields["order_id"] in orders, f"FR-003: printed order_id {fields.get('order_id')!r} must be in the store"
+    status, draft = orders[fields["order_id"]]
+    return fields["order_id"], status, draft
+
+
+def _refused(world, capsys, argv, code, field=None):
+    status, fields, text = _sf(capsys, *argv)
+    assert status == 2, f"FR-003: `sf {' '.join(argv)}` must be refused with exit 2, got {status}: {text!r}"
+    assert fields.get("code") == code, f"FR-003: `sf {' '.join(argv)}` must print code={code}; got {text!r}"
+    if field is not None:
+        assert fields.get("field") == field, f"FR-003: the refusal must name field={field}; got {text!r}"
+    assert _counts(world.home) == world.counts, f"FR-003: a refused `order new` must create no order or event (code {code})"
+
+
+NEW = ["order", "new", "--intent", "T", "--brief", "B", "--verify", "V"]
+
+
+def test_order_new_creates_draft(world, capsys):
+    # FR-003 / US1 scenario 1: a clean tree at HEAD C.
+    status, fields, text = _sf(capsys, *NEW)
+    assert status == 0, f"FR-003: `order new` must succeed, got {status}: {text!r}"
+    assert re.fullmatch(r"ord_[0-9a-f]{16}", fields.get("order_id", "")), f"FR-003: must print order_id; got {fields}"
+    assert fields.get("status") == "draft", f"FR-003: must print status=draft; got {fields}"
+    assert fields.get("base_sha") == world.sha, f"FR-003: base_sha must be HEAD {world.sha}; got {fields.get('base_sha')}"
+    assert fields.get("uncommitted_changes") == "false", f"FR-003: clean tree must print uncommitted_changes=false; got {fields}"
+    order_id, stored_status, draft = _new_order(world, fields)
+    assert stored_status == "draft", "FR-003: the stored order must be a draft"
+    assert draft["base_sha"] == world.sha, "FR-003: the draft records base_sha = HEAD"
+    assert draft["intent"] == "T" and draft["brief"] == "B", f"FR-003: intent and brief recorded; got {draft}"
+    assert draft["runner_id"] == "claude@local", f"FR-003: default runner claude@local; got {draft.get('runner_id')}"
+    assert draft["launch_description"]["model"] == "model-x", "FR-003: model defaults to the config's default_model"
+    assert [v["cmd"] for v in draft["deliverable_predicate"]["verify"]] == ["V"], "FR-003: verify command recorded in the predicate"
+    assert draft["deliverable_predicate"]["min_commits_past_base"] == 1, "FR-003: predicate wants at least one commit past base"
+    assert Path(draft["repo"]).resolve() == world.repo.resolve(), "FR-003: the repository is the working tree's root"
+
+    # --model overrides the configured default.
+    status, fields, text = _sf(capsys, *NEW, "--model", "model-y")
+    assert status == 0, f"FR-003: --model must be accepted: {text!r}"
+    assert _orders(world)[fields["order_id"]][1]["launch_description"]["model"] == "model-y", "FR-003: --model overrides default_model"
+
+    # --from freezes the file content into the brief at creation.
+    content = "Line one\n  indented line two\n\nlast line\n"
+    (world.repo / "brief.md").write_text(content)
+    sha2 = _commit_all(world.repo)
+    status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--from", "brief.md", "--verify", "V")
+    assert status == 0, f"FR-003: --from a file inside the tree must succeed: {text!r}"
+    assert fields["uncommitted_changes"] == "false" and fields["base_sha"] == sha2
+    (world.repo / "brief.md").write_text("changed afterwards\n")
+    assert _orders(world)[fields["order_id"]][1]["brief"] == content, "FR-003: --from must freeze the exact file text into the brief"
+
+    # A dirty tree is not refused, and says so (the tracked file was just edited).
+    status, fields, text = _sf(capsys, *NEW)
+    assert status == 0, f"FR-003: a dirty tree is not refused: {text!r}"
+    assert fields["uncommitted_changes"] == "true", f"FR-003: dirty tree must print uncommitted_changes=true; got {fields}"
+    assert fields["base_sha"] == sha2, "FR-003: base_sha stays the HEAD commit when the tree is dirty"
+
+
+def test_order_new_brief_source_runner_and_time_limit(world, capsys):
+    # FR-003: exactly one brief source; both, or neither, is usage: exit 64, usage printed, nothing created.
+    (world.repo / "brief.md").write_text("text")
+    for extra in (["--brief", "B", "--from", "brief.md"], []):
+        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--verify", "V", *extra)
+        assert status == 64, f"FR-003: {extra or 'no source'} must exit 64, got {status}: {text!r}"
+        assert "usage" in text.lower(), f"FR-003: usage must be printed; got {text!r}"
+        assert _counts(world.home) == world.counts, "FR-003: a usage error creates nothing"
+
+    # FR-003: --runner is recorded.
+    status, fields, text = _sf(capsys, *NEW, "--runner", "other@local")
+    assert status == 0, f"FR-003: --runner accepted: {text!r}"
+    assert _orders(world)[fields["order_id"]][1]["runner_id"] == "other@local", "FR-003: --runner R is recorded"
+
+    # FR-003: --time-limit is recorded; spec 005 FR-008 (plan-sourced) allows 1..86400, checked by the core at seal.
+    for limit in (1, 3600, 86400):
+        status, fields, text = _sf(capsys, *NEW, "--time-limit", str(limit))
+        assert status == 0, f"FR-003: --time-limit {limit} is within 1..86400: {text!r}"
+        recorded = _orders(world)[fields["order_id"]][1]["launch_description"].get("time_limit_seconds")
+        assert recorded == limit and type(recorded) is int, f"FR-003: --time-limit {limit} recorded as a whole number; got {recorded!r}"
+        status, _, text = _sf(capsys, "order", "seal", fields["order_id"])
+        assert status == 0, f"FR-003: a draft with --time-limit {limit} must seal; got {status}: {text!r}"
+        assert _request_body(world, fields["order_id"])["launch_description"]["time_limit_seconds"] == limit, (
+            f"FR-003: the sealed request carries the recorded limit {limit}"
+        )
+
+    # Default: spec 005 FR-008 (plan-sourced) seals a draft that names none with 21600.
+    status, fields, text = _sf(capsys, *NEW)
+    assert status == 0, f"FR-003: order new without --time-limit must succeed: {text!r}"
+    default = _orders(world)[fields["order_id"]][1]["launch_description"].get("time_limit_seconds")
+    assert default in (None, 21600), f"FR-003: the draft stores no limit or the default 21600; got {default!r}"
+    status, _, text = _sf(capsys, "order", "seal", fields["order_id"])
+    assert status == 0, f"FR-003: the default draft must seal: {text!r}"
+    assert _request_body(world, fields["order_id"])["launch_description"]["time_limit_seconds"] == 21600, (
+        "FR-003: the sealed default time limit is spec 005's 21600"
+    )
+
+    # Out of range (above 86400, below 1): `order new` records the draft; the core refuses at seal
+    # (spec 005 FR-008 "refused at seal") with INVALID_FIELD naming the limit; nothing is sealed.
+    for bad in ("86401", "0", "-5"):
+        status, fields, text = _sf(capsys, *NEW, "--time-limit", bad)
+        assert status == 0, f"FR-003: `order new --time-limit {bad}` records a draft (the core checks at seal); got {status}: {text!r}"
+        order_id = fields["order_id"]
+        status, refused, text = _sf(capsys, "order", "seal", order_id)
+        assert status == 2, f"FR-003: sealing --time-limit {bad} must be refused (exit 2); got {status}: {text!r}"
+        assert refused.get("code") == "INVALID_FIELD", f"FR-003: the core's INVALID_FIELD expected for {bad}; got {text!r}"
+        assert refused.get("field") == "launch_description.time_limit_seconds", f"FR-003: the refusal names the limit; got {text!r}"
+        assert _orders(world)[order_id][0] == "draft", f"FR-003: a refused seal leaves the order a draft ({bad})"
+        assert _request_body(world, order_id) is None, f"FR-003: nothing is sealed for --time-limit {bad}"
+
+
+def test_order_new_source_refusals(world, capsys):
+    repo = world.repo
+    # A URL.
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "https://example.com/brief.md", "--verify", "V"], "UNSUPPORTED_SOURCE")
+    # A path outside the repository.
+    outside = world.tmp / "outside.md"
+    outside.write_text("outside text")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", str(outside), "--verify", "V"], "INVALID_SOURCE")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "../outside.md", "--verify", "V"], "INVALID_SOURCE")
+    # A symlink, even one that points at a regular file inside the repository.
+    (repo / "real.md").write_text("real text")
+    (repo / "link.md").symlink_to(repo / "real.md")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "link.md", "--verify", "V"], "INVALID_SOURCE")
+    # A missing file.
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "nope.md", "--verify", "V"], "SOURCE_NOT_FOUND")
+    # 256 KiB + 1 byte.
+    (repo / "big.md").write_bytes(b"a" * (KIB256 + 1))
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "big.md", "--verify", "V"], "SOURCE_TOO_LARGE")
+    # Exactly 256 KiB is accepted and frozen whole.
+    (repo / "edge.md").write_bytes(b"a" * KIB256)
+    status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--from", "edge.md", "--verify", "V")
+    assert status == 0, f"FR-003: exactly 256 KiB must be accepted; got {status}: {text!r}"
+    assert _orders(world)[fields["order_id"]][1]["brief"] == "a" * KIB256, "FR-003: the 256 KiB file is frozen whole"
+
+
+def test_order_new_field_refusals(world, capsys, monkeypatch):
+    repo = world.repo
+    (repo / "empty.md").write_text("")
+    # Empty --from file, and an empty typed brief: MISSING_FIELD brief.
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "empty.md", "--verify", "V"], "MISSING_FIELD", "brief")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "", "--verify", "V"], "MISSING_FIELD", "brief")
+    # No --intent although a source and a verify command are given: a refusal, not a usage error.
+    _refused(world, capsys, ["order", "new", "--brief", "B", "--verify", "V"], "MISSING_FIELD", "intent")
+    # No --verify although intent and source are given.
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B"], "MISSING_FIELD", "verify")
+    # No --model and none configured.
+    (world.home / "config.json").write_text(json.dumps({"runner_home": str(world.tmp / "runner-home")}))
+    _refused(world, capsys, NEW, "MISSING_FIELD", "model")
+    (world.home / "config.json").write_text(json.dumps({"default_model": "model-x"}))
+    # A directory that is not a git repository.
+    plain = world.tmp / "plain"
+    plain.mkdir()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(world.tmp))
+    monkeypatch.chdir(plain)
+    _refused(world, capsys, NEW, "INVALID_FIELD", "repo")
+    # A repository with no commits.
+    fresh = world.tmp / "fresh"
+    fresh.mkdir()
+    _git(fresh, "init", "-q")
+    monkeypatch.chdir(fresh)
+    _refused(world, capsys, NEW, "INVALID_FIELD", "repo")
+
+
+def _request_body(world, order_id):
+    with raw(world.home) as conn:
+        rows = conn.execute("SELECT body FROM requests WHERE order_id=?", (order_id,)).fetchall()
+    return json.loads(rows[0][0]) if rows else None
+
+
+def test_order_seal_prints_hash_and_refuses_secrets(world, capsys):
+    # FR-002 / US1 scenario 2: seal a draft made by `order new`.
+    status, fields, text = _sf(capsys, *NEW)
+    assert status == 0, f"setup: order new must succeed: {text!r}"
+    order_id = fields["order_id"]
+    status, sealed, text = _sf(capsys, "order", "seal", order_id)
+    assert status == 0, f"FR-002: `order seal` must succeed, got {status}: {text!r}"
+    assert sealed.get("order_id") == order_id and sealed.get("status") == "sealed", f"FR-002: prints order_id and status=sealed; got {sealed}"
+    printed = sealed.get("request_hash", "")
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", printed), f"FR-002: must print request_hash; got {printed!r}"
+    body = _request_body(world, order_id)
+    assert body is not None, "FR-002: sealing stores the request"
+    covered = {k: v for k, v in body.items() if k != "request_hash"}
+    canonical = json.dumps(covered, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    assert printed == "sha256:" + hashlib.sha256(canonical).hexdigest(), "FR-002: the printed hash is the hash of the sealed request"
+    assert _orders(world)[order_id][0] == "sealed", "FR-002: the stored order is sealed"
+
+    # A secret pattern is refused at seal, whether typed or read from a --from file; the order stays a draft.
+    (world.repo / "secret.md").write_text(f"Use this token: {SECRET}\n")
+    _commit_all(world.repo)
+    for source in (["--brief", f"token {SECRET}"], ["--from", "secret.md"]):
+        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", *source, "--verify", "V")
+        assert status == 0, f"edge case 'secret pattern': the secret is only refused at seal, not at new; got {status}: {text!r}"
+        secret_id = fields["order_id"]
+        status, refused, text = _sf(capsys, "order", "seal", secret_id)
+        assert status == 2, f"FR-002: sealing a brief with a secret must be refused (exit 2); got {status}: {text!r}"
+        assert refused.get("code") == "SECRET_IN_BRIEF", f"FR-002: spec 001's SECRET_IN_BRIEF expected for {source[0]}; got {text!r}"
+        assert SECRET not in text, "FR-006: the secret itself must never be printed"
+        assert _orders(world)[secret_id][0] == "draft", "FR-002: a refused seal leaves the order a draft"
+        assert _request_body(world, secret_id) is None, "FR-002: a refused seal stores no sealed request"
