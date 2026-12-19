@@ -229,6 +229,9 @@
 - [x] T114 [GREEN] Add the field and repository checks — `src/software_factory/cli.py` (FR-003) (pairs: T113)
 - [x] T115 [RED] Write failing test: `order seal ID` prints `order_id`, `status=sealed` and `request_hash`; a `--from` source holding a secret pattern is refused at seal exactly as a typed brief is (spec 001's code) — `tests/unit/test_cli_parse.py::test_order_seal_prints_hash_and_refuses_secrets` (FR-002; US1 scenario 2; edge case "secret pattern")
 - [x] T116 [GREEN] Implement `order seal` over `seal_order` — `src/software_factory/cli.py` (FR-002) (pairs: T115)
+- [ ] T193 [RED] Write failing test: sealing a draft whose deliverable predicate names no `branch` stores a request whose predicate `branch` equals its `target_branch` (`factory/<order id>`), covered by the request hash; a draft that names a `branch` keeps it unchanged — `tests/unit/test_seal.py::test_seal_fills_the_predicate_branch` (FR-003) (from: T108)
+- [ ] T194 [GREEN] Fill the predicate's `branch` from `target_branch` at seal when the draft names none, before the request hash is computed — `src/software_factory/core.py` (FR-003) (from: T108) (pairs: T193)
+- [ ] T195 [SKIP-TDD: contract pins only: the behaviour is built and reviewed in the order-new slice; these cases pin mutations its approved tests missed (GREEN review findings)] Pin `order new`'s output contract: the stored predicate carries `pr: optional`; an untracked file alone prints `uncommitted_changes=true`; a `--from` path through a symlinked directory pointing outside the repository is `INVALID_SOURCE` and creates nothing; an explicitly empty `--runner` is `MISSING_FIELD` `runner` and creates nothing — `tests/unit/test_cli_parse.py::test_order_new_contract_pins` (FR-003) (from: T108)
 
 ### User-scope settings
 
