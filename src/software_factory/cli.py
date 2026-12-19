@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from software_factory import config
+from software_factory import config, runner_home, user_settings
 from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
@@ -172,6 +172,43 @@ def _order_summary(args) -> Mapping[str, object]:
     return {"order_id": args.order_id, "status": order.get("status")}
 
 
+class _SignInRequired(FactoryError):
+    """RUNNER_AUTH_MISSING carrying the one sign-in step to print after the code."""
+
+    def __init__(self, sign_in: str) -> None:
+        super().__init__(ReasonCode.RUNNER_AUTH_MISSING)
+        self.sign_in = sign_in
+
+
+def _git_identity() -> dict[str, str]:
+    """``user.name`` and ``user.email`` from the operator's global git config, when set."""
+    identity = {}
+    for key in ("user.name", "user.email"):
+        value = _git("config", "--global", key)
+        if value and value.strip():
+            identity[key] = value.strip()
+    return identity
+
+
+def _runner_setup(args) -> Mapping[str, object]:
+    """Create and populate the runner home, install the ask rule, prove sign-in (FR-004, FR-009)."""
+    data_dir = config.data_dir(os.environ)
+    pw_home = config.pw_home()
+    result = runner_home.setup(data_dir, args.model, _git_identity())
+    if result.code == ReasonCode.RUNNER_AUTH_MISSING and result.sign_in:
+        raise _SignInRequired(result.sign_in)
+    if result.code is not None:
+        raise FactoryError(result.code, location=result.location)
+    settings_changed = user_settings.install_ask_rule(pw_home)
+    settings = config.load(data_dir)
+    return {
+        "runner_home": settings.runner_home or data_dir / runner_home.RUNNER_HOME_NAME,
+        "default_model": settings.default_model,
+        "user_settings_changed": str(settings_changed).lower(),
+        "auth": result.auth,
+    }
+
+
 def _not_built(args) -> Mapping[str, object]:
     raise NotImplementedError
 
@@ -187,7 +224,7 @@ COMMANDS: dict[tuple[str, str], Handler] = {
     ("order", "cancel"): _order_summary,
     ("order", "list"): _not_built,
     ("report", "week"): _not_built,
-    ("runner", "setup"): _not_built,
+    ("runner", "setup"): _runner_setup,
 }
 
 
@@ -219,7 +256,7 @@ def _build_parser() -> argparse.ArgumentParser:
     report = groups.add_parser("report").add_subparsers(dest="verb", required=True, parser_class=_Parser)
     leaf(report, "week")
     runner = groups.add_parser("runner").add_subparsers(dest="verb", required=True, parser_class=_Parser)
-    leaf(runner, "setup")
+    leaf(runner, "setup").add_argument("--model")
     return parser
 
 
@@ -255,7 +292,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         refused: dict[str, object] = {"code": refusal.code.value}
         if refusal.field:
             refused["field"] = refusal.field
+        sign_in = getattr(refusal, "sign_in", None)
+        if sign_in and parsed.json:
+            refused["sign_in"] = sign_in
         _print(refused, parsed.json, sys.stdout)
+        if sign_in and not parsed.json:
+            sys.stdout.write(sign_in + "\n")
         return EXIT_REFUSED
     except Exception:  # noqa: BLE001 - never print exception text (FR-007)
         _print({"error": "failed"}, parsed.json, sys.stdout)
