@@ -355,3 +355,34 @@ def test_commit_artefacts_idempotent_and_refuses_hash_change(store, store_root):
     assert (_events(store_root), _artefact_rows(store_root)) == settled, (
         "FR-014: the refused call writes no row and no event"
     )
+
+
+def test_commit_artefacts_events_carry_the_current_status(store, store_root):
+    # Plan-sourced (data-model.md event-only list; sqlite_store `_event(type_, "core", status,
+    # status, ...)`; tests/support/audit.py `_replay`): an event-only event is written with
+    # from_status == to_status == the order's current status. FR-015 gives the event types.
+    seal(store)
+    order = dispatch(store)
+    assert order["status"] == "launching"
+
+    store.commit_artefacts(
+        ORDER_A, (File("transcripts/main.jsonl", SHA_MAIN, 120),), ("TRANSCRIPT_UNSAFE",),
+        order["version"],
+    )
+    store.commit_artefacts(ORDER_A, (), ("TRANSCRIPT_ABSENT",), order["version"])
+
+    with raw(store_root) as conn:
+        rows = conn.execute(
+            "SELECT type, reason, from_status, to_status FROM events"
+            " WHERE type IN ('transcript_saved', 'usage_missing') ORDER BY seq"
+        ).fetchall()
+    assert [(t, r) for t, r, _, _ in rows] == [
+        ("transcript_saved", None),
+        ("usage_missing", "TRANSCRIPT_UNSAFE"),
+        ("usage_missing", "TRANSCRIPT_ABSENT"),
+    ], "FR-015: one transcript_saved, then one usage_missing per problem"
+    assert [(t, f, s) for t, _, f, s in rows] == [
+        ("transcript_saved", "launching", "launching"),
+        ("usage_missing", "launching", "launching"),
+        ("usage_missing", "launching", "launching"),
+    ], "event-only events carry from_status == to_status == the order's current status, not NULL"
