@@ -1000,3 +1000,139 @@ def test_canary_never_leaks(tmp_path, monkeypatch, capsys, scenario):
 
 def _handle_of(base):
     return json.loads((base / "stub.log.sessions").read_text())[0]["id"]
+
+
+# -- T189 ----------------------------------------------------------------------------------------
+# Review follow-ups to the adapter (plan-sourced: tasks.md T189/T190, research.md R6, contracts/transcripts.md).
+
+_OTHER_SESSION_ID = "00000000-0000-4000-8000-000000000000"
+
+
+def _list_a_second_session(adapter):
+    """List another session for the order's checkout, with the id of `write_another_session`'s files."""
+    path = adapter.base / "stub.log.sessions"
+    sessions = json.loads(path.read_text())
+    sessions.append(
+        {**sessions[0], "id": "feedface", "sessionId": _OTHER_SESSION_ID, "name": "another session"}
+    )
+    path.write_text(json.dumps(sessions))
+    assert sorted(s["id"] for s in sessions) == sorted([adapter.handle, "feedface"]), "setup: two sessions"
+
+
+def _case_two_listed_sessions(tmp_path):
+    """FR-013: release removes every listed session, so every listed session's transcripts are saved."""
+    adapter = _Adapter(tmp_path)
+    adapter.write_session()
+    adapter.write_another_session()
+    _list_a_second_session(adapter)
+    try:
+        saved = adapter.save()
+    except RunnerError as error:
+        # Refusing is the other allowed outcome: teardown is then refused and nothing is removed (FR-014).
+        _assert_bare(error, "two listed sessions")
+        return
+    assert saved.problems == (), f"two listed sessions: no problem expected, got {saved.problems} (FR-013)"
+    assert _saved_pairs(saved) == _expected(*_BODIES, _OTHER_BYTES, _OTHER_SUB_BYTES), (
+        "two listed sessions: release removes both, so the main and subagent transcripts of both must be "
+        f"saved (or save_transcripts must raise RunnerError), got {saved.files} (FR-013)"
+    )
+    copies = adapter.files()
+    assert sorted(copies) == sorted(f.rel_path for f in saved.files) and set(copies.values()) == {
+        *_BODIES,
+        _OTHER_BYTES,
+        _OTHER_SUB_BYTES,
+    }, f"two listed sessions: both sessions' bytes sit in the artefacts, once each (FR-013)"
+
+
+def _relocate(adapter, link, name):
+    """Move the real directory `link` away and put a symlink to it in its place."""
+    real = adapter.base / "relocated" / name
+    real.parent.mkdir(exist_ok=True)
+    os.rename(link, real)
+    os.symlink(real, link)
+    assert os.path.islink(link) and (real / ".").is_dir(), "setup: the path is a symlink to a directory"
+
+
+def _case_symlinked_directory(tmp_path):
+    """FR-015: a symlinked project directory, `projects` or `.claude` is not followed and is unsafe."""
+    for name in ("project-directory", "projects", ".claude"):
+        adapter = _Adapter(tmp_path / name.strip("."))
+        adapter.write_session()
+        link = {
+            "project-directory": adapter.project,
+            "projects": adapter.home / ".claude" / "projects",
+            ".claude": adapter.home / ".claude",
+        }[name]
+        _relocate(adapter, link, name.strip("."))
+
+        with _within(20, f"save_transcripts with a symlinked {name}"):
+            saved = adapter.save()
+
+        assert saved.files == (), (
+            f"symlinked {name}: nothing under a symlinked directory is copied, got {saved.files} (FR-015)"
+        )
+        assert adapter.files() == {}, f"symlinked {name}: no file is written to the artefacts (FR-015)"
+        assert saved.problems == ("TRANSCRIPT_UNSAFE",), (
+            f"symlinked {name}: the symlinked directory is one TRANSCRIPT_UNSAFE, got {saved.problems} "
+            "(FR-015)"
+        )
+
+
+def _case_retry_fsyncs_reused_target_directory(tmp_path, monkeypatch):
+    """FR-014: a retry that keeps a same-hash file makes its directory entry durable before returning it."""
+    adapter = _Adapter(tmp_path)
+    adapter.write_session()
+    real_fsync = os.fsync
+
+    def is_directory(fd):
+        return stat.S_ISDIR(os.fstat(fd).st_mode)
+
+    def failing_directory_fsync(fd):
+        if is_directory(fd):
+            raise OSError(errno.EIO, "injected failure")
+        return real_fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", failing_directory_fsync)
+        with pytest.raises(RunnerError) as raised:
+            adapter.save()
+    _assert_bare(raised.value, "directory fsync failure")
+    kept = adapter.files()
+    assert kept, "setup: the first attempt linked a file before its directory fsync failed"
+    reused_dirs = {
+        os.stat((adapter.order_artefacts / name).parent).st_ino for name in kept
+    }
+
+    synced = []
+
+    def counting_fsync(fd):
+        if is_directory(fd):
+            synced.append(os.fstat(fd).st_ino)
+        return real_fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", counting_fsync)
+        saved = adapter.save()
+
+    assert saved.problems == () and _saved_pairs(saved) == _expected(*_BODIES), (
+        f"the retry saves all three files, got {saved} (FR-014)"
+    )
+    missing = reused_dirs - set(synced)
+    assert not missing, (
+        "the retry returned a same-hash file found at its final name without fsyncing the directory that "
+        f"holds it ({len(missing)} such director(y/ies) not fsynced; the first attempt's fsync of it failed) "
+        "(FR-014)"
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["two-listed-sessions", "symlinked-directory", "retry-fsyncs-reused-target-directory"]
+)
+def test_adapter_review_followups(tmp_path, monkeypatch, open_umask, case):
+    """FR-013, FR-014, FR-015: no listed session is removed unsaved; symlinked dirs are unsafe; durable reuse."""
+    if case == "two-listed-sessions":
+        _case_two_listed_sessions(tmp_path)
+    elif case == "symlinked-directory":
+        _case_symlinked_directory(tmp_path)
+    else:
+        _case_retry_fsyncs_reused_target_directory(tmp_path, monkeypatch)
