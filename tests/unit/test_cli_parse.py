@@ -539,3 +539,41 @@ def test_order_seal_prints_hash_and_refuses_secrets(world, capsys):
         assert SECRET not in text, "FR-006: the secret itself must never be printed"
         assert _orders(world)[secret_id][0] == "draft", "FR-002: a refused seal leaves the order a draft"
         assert _request_body(world, secret_id) is None, "FR-002: a refused seal stores no sealed request"
+
+
+def test_order_new_contract_pins(world, capsys):
+    # FR-003 contract pins (T195): behaviour of `order new` that its approved tests left unpinned.
+    # The stored predicate carries `pr: optional`, and sealing fills the branch from the target branch.
+    status, fields, text = _sf(capsys, *NEW)
+    assert status == 0, f"FR-003: `order new` must succeed, got {status}: {text!r}"
+    order_id, _, draft = _new_order(world, fields)
+    assert draft["deliverable_predicate"].get("pr") == "optional", (
+        f"FR-003: the stored predicate must carry pr=optional; got {draft['deliverable_predicate']}"
+    )
+    status, _, text = _sf(capsys, "order", "seal", order_id)
+    assert status == 0, f"FR-003: the draft must seal: {text!r}"
+    sealed_predicate = _request_body(world, order_id)["deliverable_predicate"]
+    assert sealed_predicate.get("branch") == f"factory/{order_id}", (
+        f"FR-003: the sealed predicate branch must be factory/<order id>; got {sealed_predicate}"
+    )
+    assert sealed_predicate.get("pr") == "optional", f"FR-003: sealing keeps pr=optional; got {sealed_predicate}"
+    world.counts = _counts(world.home)
+
+    # An untracked file alone (no tracked change) makes the tree uncommitted.
+    (world.repo / "untracked.txt").write_text("new")
+    status, fields, text = _sf(capsys, *NEW)
+    assert status == 0, f"FR-003: an untracked file is not refused: {text!r}"
+    assert fields.get("uncommitted_changes") == "true", (
+        f"FR-003: an untracked file alone must print uncommitted_changes=true; got {fields}"
+    )
+    world.counts = _counts(world.home)
+
+    # A --from path through a symlinked directory that points outside the repository.
+    outside_dir = world.tmp / "outside-dir"
+    outside_dir.mkdir()
+    (outside_dir / "brief.md").write_text("outside text")
+    (world.repo / "linkdir").symlink_to(outside_dir, target_is_directory=True)
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "linkdir/brief.md", "--verify", "V"], "INVALID_SOURCE")
+
+    # An explicitly empty --runner is not the default runner: MISSING_FIELD runner.
+    _refused(world, capsys, [*NEW, "--runner", ""], "MISSING_FIELD", "runner")

@@ -272,11 +272,14 @@ class OrderCore(RunControl, Verification):
             "time_limit_seconds": _DEFAULT_TIME_LIMIT_SECONDS,
             **draft["launch_description"],
         }
+        target_branch = f"factory/{order_id}"
         request = {
             **draft,
             "launch_description": launch_description,
+            # A new dict, so the stored draft is never mutated; the filled branch is hashed.
+            "deliverable_predicate": {"branch": target_branch, **draft["deliverable_predicate"]},
             "order_id": order_id,
-            "target_branch": f"factory/{order_id}",
+            "target_branch": target_branch,
         }
         request["request_hash"] = request_hash(request)
         record = {**order, "status": sealed, "draft": None, "updated_at": now}
