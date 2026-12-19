@@ -620,12 +620,17 @@ class ClaudeLocalControl:
         """
         order_dir = self._artefact_root / order_id
         target = order_dir / rel_path
-        os.makedirs(self._artefact_root, mode=0o700, exist_ok=True)
+        # Ancestors above the artefact root keep os.makedirs' default mode; the root and
+        # everything below it are 0700.
+        os.makedirs(self._artefact_root.parent, exist_ok=True)
+        chain = [self._artefact_root, order_dir]
+        _make_private_dir(self._artefact_root)
         _make_private_dir(order_dir)
         directory = order_dir
         for part in Path(rel_path).parent.parts:
             directory = directory / part
             _make_private_dir(directory)
+            chain.append(directory)
         tmp = directory / f".tmp-{os.urandom(8).hex()}"
         try:
             copied = self._copy_hashing(source, tmp)
@@ -644,6 +649,12 @@ class ClaudeLocalControl:
                 _fsync_directory(directory)  # the first attempt's fsync may have failed
             else:
                 _fsync_directory(directory)
+            # A directory's entry is durable only once its parent is fsynced. Done on every
+            # call, created here or not, so a retry after a failed fsync still makes them
+            # durable. Ancestors above the root that an earlier failed call created are
+            # covered only through the root's parent.
+            for parent in (self._artefact_root.parent, *chain[:-1]):
+                _fsync_directory(parent)
             return SavedFile(rel_path, digest, size)
         finally:
             with contextlib.suppress(OSError):
