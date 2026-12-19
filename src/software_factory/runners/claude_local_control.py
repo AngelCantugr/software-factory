@@ -18,7 +18,7 @@ import tempfile
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 
 from software_factory.git_hooks import disable_configured_hooks
 from software_factory.runner import Outputs, Poll, Problem, Saved, SavedFile
@@ -87,6 +87,7 @@ _COMMIT_CONFIG = (
 _CLAUDE_JSON = ".claude.json"
 # Bound on git listings that must be read whole; a longer one is refused, never cut.
 _GIT_LISTING_MAX_BYTES = 1024 * 1024
+_AGENTS_LISTING_MAX_BYTES = 1024 * 1024
 # What the core accepts as a saved path (contracts/transcripts.md); anything else is unsafe.
 _SAVED_PATH = re.compile(r"transcripts/[A-Za-z0-9._/-]{1,188}")
 _SAVED_PATH_MAX = 200
@@ -377,6 +378,24 @@ def _lstat_mode(path: Path) -> int | None:
         return None
 
 
+def _valid_transcript_id(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and _TRANSCRIPT_ID.fullmatch(value) is not None
+
+
+def _chain_state(chain: list[Path]) -> str:
+    """``absent`` / ``unsafe`` / ``ok`` for a top-down chain of directories, by ``lstat``.
+
+    A link or any non-directory is unsafe and nothing below it is looked at.
+    """
+    for path in chain:
+        mode = _lstat_mode(path)
+        if mode is None:
+            return "absent"
+        if not stat.S_ISDIR(mode):
+            return "unsafe"
+    return "ok"
+
+
 def _transcript_sources(
     project: Path, transcript_id: str
 ) -> tuple[list[tuple[Path, str]], int]:
@@ -522,23 +541,29 @@ class ClaudeLocalControl:
     ) -> Saved:
         _require_valid_input(order_id, handle)
         checkout = self._root / order_id / CHECKOUT_DIR
-        sessions = [
-            s for s in self._listed_sessions(order_id, checkout) if s.get("id") == handle
-        ]
-        transcript_id = sessions[0].get("sessionId") if len(sessions) == 1 else None
-        if not isinstance(transcript_id, str) or not _TRANSCRIPT_ID.fullmatch(
-            transcript_id
-        ):
+        listed = self._listed_sessions(order_id, checkout)
+        handled = [s for s in listed if s.get("id") == handle]
+        if len(handled) != 1 or not _valid_transcript_id(handled[0].get("sessionId")):
             return Saved((), (_ABSENT,))
-        project = (
-            Path(self._claude_env["HOME"])
-            / ".claude"
-            / "projects"
-            / _MANGLED.sub("-", os.path.realpath(checkout))
-        )
-        if _lstat_mode(project) is None:
+        # `release` removes the order's sessions, so every session listed for the checkout is
+        # saved first; one that cannot be identified cannot be saved, which refuses (FR-014).
+        transcript_ids = {
+            handled[0]["sessionId"],
+            *self._checkout_transcript_ids(checkout),
+        }
+        projects = Path(self._claude_env["HOME"]) / ".claude" / "projects"
+        project = projects / _MANGLED.sub("-", os.path.realpath(checkout))
+        chain = _chain_state([projects.parent, projects, project])
+        if chain == "absent":
             return Saved((), (_ABSENT,))
-        sources, unsafe = _transcript_sources(project, transcript_id)
+        if chain == "unsafe":
+            return Saved((), (_UNSAFE,))
+        sources: list[tuple[Path, str]] = []
+        unsafe = 0
+        for transcript_id in sorted(transcript_ids):
+            found, bad = _transcript_sources(project, transcript_id)
+            sources += found
+            unsafe += bad
         files: list[SavedFile] = []
         for source, rel_path in sources:
             if not _acceptable_name(rel_path):
@@ -553,6 +578,39 @@ class ClaudeLocalControl:
             return Saved((), (_ABSENT,))
         files.sort(key=lambda f: f.rel_path)
         return Saved(tuple(files), (_UNSAFE,) * unsafe)
+
+    def _checkout_transcript_ids(self, checkout: Path) -> list[str]:
+        """The ``sessionId`` of every session listed for ``checkout``, whatever its name.
+
+        Mirrors ``ClaudeLocalRunner._listed_sessions`` (command, parse, cwd match) minus its
+        name filter, which lives in claude_local.py and cannot be reused from here.
+
+        A malformed listing, or a listed session without a usable id, raises RunnerError.
+        """
+        out = run_bounded(
+            [self._claude_exe(), "agents", "--json", "--all", "--cwd", str(checkout)],
+            timeout=self._timeouts.start,
+            env=self._claude_env,
+            max_bytes=_AGENTS_LISTING_MAX_BYTES,
+        )
+        try:
+            entries = json.loads(out)
+        except ValueError:
+            entries = None
+        if not isinstance(entries, list) or not all(
+            isinstance(e, dict) for e in entries
+        ):
+            raise RunnerError()  # outside the handler: no cause or context
+        where = os.path.realpath(checkout)
+        ids = []
+        for entry in entries:
+            cwd = entry.get("cwd")
+            if not isinstance(cwd, str) or os.path.realpath(cwd) != where:
+                continue
+            if not _valid_transcript_id(entry.get("sessionId")):
+                raise RunnerError()
+            ids.append(entry["sessionId"])
+        return ids
 
     def _save_one(self, order_id: str, source: Path, rel_path: str) -> SavedFile | None:
         """Copy one file to its final name without replacing; None when it is unsafe.
@@ -583,6 +641,7 @@ class ClaudeLocalControl:
                     return None  # a link or another type at the target is unsafe
                 if _hash_regular_file(target) != digest:
                     return None
+                _fsync_directory(directory)  # the first attempt's fsync may have failed
             else:
                 _fsync_directory(directory)
             return SavedFile(rel_path, digest, size)
