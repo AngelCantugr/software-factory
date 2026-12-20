@@ -287,10 +287,15 @@ def test_real_sf_order_journey():
             "true",
         )
         compound_id = compound_new["order_id"]
-        order_ids.append(compound_id)
         _sf_ok(repo, "order", "seal", compound_id)
         _compound_attempt(repo, compound_id, model)
         _, after, text = _sf(repo, "order", "status", compound_id)
+        # Only an order that actually launched has a branch and a session to tear down;
+        # append before asserting so a launched order is still cleaned up on failure.
+        if after.get("status") != "sealed" or _git(
+            repo, "branch", "--list", f"factory/{compound_id}"
+        ):
+            order_ids.append(compound_id)
         assert after.get("status") == "sealed", (
             f"the compound `cd . && sf order dispatch` attempt must be refused, leaving the order sealed: {text!r}"
         )
@@ -321,6 +326,13 @@ def test_real_sf_order_journey():
         week = _sf_ok(repo, "report", "week")
         assert int(week["this_week_dispatched"]) >= 1, f"report week must count the dispatch: {week}"
         record["report_week"] = week
+
+        # Durable, content-free record next to the order's artefacts; the result file
+        # lives in a temporary directory the wrapper discards.
+        record_path = artefacts / order_id / "acceptance-record.json"
+        record_path.parent.mkdir(parents=True, exist_ok=True)
+        record_path.write_text(json.dumps(record, indent=2))
+        print(f"acceptance record: {record_path}")
 
         tokens = sum(_tokens(path) for path in transcripts)
         Path(result_path).write_text(
