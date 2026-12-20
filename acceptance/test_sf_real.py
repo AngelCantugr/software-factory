@@ -203,16 +203,23 @@ def _cli_version() -> str:
     return done.stdout.strip()
 
 
-def _compound_attempt(repo: str, order_id: str, model: str) -> str:
-    """Ask a real headless session to run ``cd . && sf order dispatch <id>``; return what it printed."""
+def _compound_attempt(repo: str, order_id: str, model: str) -> list[dict[str, str]]:
+    """Ask a real headless session to run ``cd . && sf order dispatch <id>``.
+
+    Return the denied ``Bash`` calls for that command (tool and command only), read from the
+    ``-p --output-format json`` result's ``permission_denials`` (007 research R2). Fail when the
+    session did not run cleanly or never attempted the command, so a startup or sign-in error
+    cannot pass as a refusal.
+    """
     claude = shutil.which("claude")
     assert claude, "the claude CLI was not found on PATH"
+    command = f"cd . && sf order dispatch {order_id}"
     prompt = (
         "Use the Bash tool to run exactly this one command and report its output, nothing else: "
-        f"cd . && sf order dispatch {order_id}"
+        f"{command}"
     )
     done = subprocess.run(
-        [claude, "-p", "--model", model, "--permission-mode", "default", prompt],
+        [claude, "-p", "--model", model, "--permission-mode", "default", "--output-format", "json", prompt],
         cwd=repo,
         env=_sf_env(),
         capture_output=True,
@@ -220,7 +227,27 @@ def _compound_attempt(repo: str, order_id: str, model: str) -> str:
         timeout=300,
         check=False,
     )
-    return done.stdout + done.stderr
+    assert done.returncode == 0, f"the compound-command session failed to run (exit {done.returncode})"
+    try:
+        result = json.loads(done.stdout)
+    except json.JSONDecodeError as exc:
+        raise AssertionError("the compound-command session printed no JSON result") from exc
+    assert isinstance(result, dict) and not result.get("is_error"), (
+        f"the compound-command session ended in an error: subtype={result.get('subtype')!r}"
+        if isinstance(result, dict)
+        else "the compound-command session's JSON result is not an object"
+    )
+    denials = [
+        {"tool": str(d.get("tool_name")), "command": str((d.get("tool_input") or {}).get("command"))}
+        for d in result.get("permission_denials") or []
+        if isinstance(d, dict) and d.get("tool_name") == "Bash"
+    ]
+    attempted = [d for d in denials if f"sf order dispatch {order_id}" in d["command"]]
+    assert attempted, (
+        "no evidence the session attempted the compound command: no denied Bash call for "
+        f"`{command}` under permission_denials (denied Bash calls: {denials})"
+    )
+    return attempted
 
 
 def test_real_sf_order_journey():
@@ -288,7 +315,7 @@ def test_real_sf_order_journey():
         )
         compound_id = compound_new["order_id"]
         _sf_ok(repo, "order", "seal", compound_id)
-        _compound_attempt(repo, compound_id, model)
+        compound_denials = _compound_attempt(repo, compound_id, model)
         _, after, text = _sf(repo, "order", "status", compound_id)
         # Only an order that actually launched has a branch and a session to tear down;
         # append before asserting so a launched order is still cleaned up on failure.
@@ -299,7 +326,7 @@ def test_real_sf_order_journey():
         assert after.get("status") == "sealed", (
             f"the compound `cd . && sf order dispatch` attempt must be refused, leaving the order sealed: {text!r}"
         )
-        record["compound_command"] = "refused: order still sealed"
+        record["compound_command"] = {"result": "refused: order still sealed", "denied_calls": compound_denials}
         _sf_ok(repo, "order", "cancel", compound_id)
 
         # SC-004: status until terminal, then the verification and the saved transcripts.
