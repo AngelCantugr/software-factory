@@ -423,6 +423,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         refused: dict[str, object] = {"code": refusal.code.value}
         if refusal.field:
             refused["field"] = refusal.field
+        if refusal.location:
+            refused["location"] = refusal.location
         refused.update(getattr(refusal, "fields", {}))
         sign_in = getattr(refusal, "sign_in", None)
         if sign_in and parsed.json:
