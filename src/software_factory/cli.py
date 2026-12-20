@@ -14,13 +14,15 @@ import re
 import stat
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from software_factory import cli_dispatch, config, runner_home, user_settings
 from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
-from software_factory.errors import FactoryError, ReasonCode
+from software_factory.errors import FactoryError, ReasonCode, StoreConflict
+from software_factory.verifiers.local_git import LocalGitVerifier
 
 EXIT_OK = 0
 EXIT_OTHER = 1
@@ -28,6 +30,8 @@ EXIT_REFUSED = 2
 EXIT_USAGE = 64
 
 OPERATOR = cli_dispatch.OPERATOR
+CORE = "core"  # the only actor `resolve` and `observe_order` accept
+VERIFY_ROOT_NAME = "verify"
 STORE_NAME = "factory.db"
 DEFAULT_RUNNER = "claude@local"
 MAX_SOURCE_BYTES = 256 * 1024
@@ -66,7 +70,10 @@ def _core(settings: config.Config | None = None) -> OrderCore:
     """The composition root: data dir, config, store and runners. Only handlers call this, never ``main``."""
     data_dir = config.data_dir(os.environ)
     settings = settings if settings is not None else config.load(data_dir)
-    return OrderCore(data_dir, _runners(data_dir, settings), clock=CLOCK)
+    verifier = LocalGitVerifier(
+        data_dir / VERIFY_ROOT_NAME, runner_home=settings.runner_home or data_dir / runner_home.RUNNER_HOME_NAME
+    )
+    return OrderCore(data_dir, _runners(data_dir, settings), clock=CLOCK, verifier=verifier)
 
 
 def _git(*argv: str) -> str | None:
@@ -167,13 +174,125 @@ def _order_seal(args) -> Mapping[str, object]:
     return {"order_id": args.order_id, "status": "sealed", "request_hash": request_hash}
 
 
-def _order_summary(args) -> Mapping[str, object]:
-    """Look the order up through the core's public read; an unknown id is ORDER_NOT_FOUND."""
-    order = _core().get_order(OPERATOR, args.order_id)
-    return {"order_id": args.order_id, "status": order.get("status")}
-
-
 _SignInRequired = cli_dispatch.SignInRequired
+
+
+class _Refused(FactoryError):
+    """A refusal that also prints the order's fields after its code (exit 2, FR-006)."""
+
+    def __init__(self, code: ReasonCode, fields: Mapping[str, object]) -> None:
+        super().__init__(code)
+        self.fields = dict(fields)
+
+
+class _Rows(dict):
+    """A handler result that prints one line of space-separated ``key=value`` pairs per row."""
+
+    def __init__(self, rows: Sequence[Mapping[str, object]]) -> None:
+        super().__init__()
+        self.rows = [dict(row) for row in rows]
+
+
+# Statuses whose session is torn down by a status call, and the launch reasons that need `sf runner setup`.
+_TEARDOWN_STATUSES = frozenset({"delivered", "partial", "failed", "cancelled"})
+_SETUP_REASONS = frozenset({ReasonCode.RUNNER_HOME_UNSET, ReasonCode.RUNNER_HOME_UNSAFE, ReasonCode.RUNNER_AUTH_MISSING})
+_CANCEL_TEARDOWN_CODES = frozenset(
+    {ReasonCode.TRANSCRIPT_NOT_SAVED, ReasonCode.STOP_UNCONFIRMED, ReasonCode.TEARDOWN_INCOMPLETE}
+)
+
+
+def _verify_finished(core: OrderCore, order_id: str) -> None:
+    """Verify a run that finished; a call that lost the claim to another status call just re-reads."""
+    try:
+        core.verify_order(CORE, order_id)
+    except StoreConflict:
+        return
+    except FactoryError as refusal:
+        if refusal.code != ReasonCode.VERIFY_IN_PROGRESS:
+            raise
+
+
+def _advance(core: OrderCore, order_id: str) -> None:
+    """Make the one core call the order's current status calls for (never a launch)."""
+    status = core.get_order(CORE, order_id)["status"]
+    if status == "launching":
+        core.resolve(CORE, order_id)
+    elif status == "running":
+        core.observe_order(CORE, order_id)
+        finished = any(e["type"] == "run_finished" for e in core.get_events(CORE, order_id))
+        if core.get_order(CORE, order_id)["status"] == "running" and finished:
+            _verify_finished(core, order_id)
+
+
+def _teardown_field(core: OrderCore, order_id: str, status: str) -> tuple[str, ReasonCode | None]:
+    """``done``, ``refused:<code>`` or ``n/a`` for the status's teardown, and the refusal's code."""
+    if status not in _TEARDOWN_STATUSES:
+        return "n/a", None
+    try:
+        core.teardown_order(CORE, order_id)
+    except FactoryError as refusal:
+        if refusal.code == ReasonCode.INVALID_TRANSITION:  # the order never got a handle
+            return "n/a", None
+        return f"refused:{refusal.code.value}", refusal.code
+    return "done", None
+
+
+def _order_status(args) -> Mapping[str, object]:
+    """Advance the order as its status calls for, then print where it stands (FR-005)."""
+    core, order_id = _core(), args.order_id
+    _advance(core, order_id)
+    order = core.get_order(CORE, order_id)
+    status = order["status"]
+    teardown, refusal = _teardown_field(core, order_id, status)
+    last = core.get_events(CORE, order_id)[-1]
+    fields: dict[str, object] = {
+        "order_id": order_id,
+        "status": status,
+        "last_event": last["type"],
+        "last_event_at": last["at"],
+    }
+    verification = core.get_verification(CORE, order_id)["verification"]
+    if verification is not None:
+        counts = Counter(check["outcome"] for check in verification["checks"])
+        fields.update({f"checks_{outcome}": count for outcome, count in sorted(counts.items())})
+    fields["teardown"] = teardown
+    if status == "failed" and order.get("reason") in _SETUP_REASONS:
+        fields["next"] = "sf runner setup"
+    if refusal is not None:
+        raise _Refused(refusal, fields)
+    return fields
+
+
+def _order_teardown(args) -> Mapping[str, object]:
+    status = _core().teardown_order(OPERATOR, args.order_id)
+    return {"order_id": args.order_id, "status": status}
+
+
+def _order_cancel(args) -> Mapping[str, object]:
+    """Cancel through the core; a teardown failing after the cancel committed keeps ``cancelled``."""
+    core = _core()
+    try:
+        status = core.cancel_order(OPERATOR, args.order_id)
+    except FactoryError as refusal:
+        if refusal.code in _CANCEL_TEARDOWN_CODES:
+            raise _Refused(refusal.code, {"order_id": args.order_id, "status": "cancelled"}) from None
+        if refusal.code == ReasonCode.INVALID_TRANSITION and core.get_order(OPERATOR, args.order_id)["status"] == "launching":
+            raise _Refused(refusal.code, {"next": "sf order status"}) from None
+        raise
+    return {"order_id": args.order_id, "status": status}
+
+
+def _order_list(args) -> Mapping[str, object]:
+    """One row per order, newest last event first; ``updated_at`` misses event-only appends."""
+    core = _core()
+    rows = []
+    for order in core.list_orders(OPERATOR, repo=args.repo, status=args.status):
+        last_at = core.get_events(OPERATOR, order["order_id"])[-1]["at"]
+        rows.append(
+            {"order_id": order["order_id"], "repo": order["repo"], "status": order["status"], "last_event_at": last_at}
+        )
+    rows.sort(key=lambda row: row["last_event_at"], reverse=True)
+    return _Rows(rows)
 
 
 def _git_identity() -> dict[str, str]:
@@ -223,10 +342,10 @@ COMMANDS: dict[tuple[str, str], Handler] = {
     ("order", "new"): _order_new,
     ("order", "seal"): _order_seal,
     ("order", "dispatch"): _order_dispatch,
-    ("order", "status"): _order_summary,
-    ("order", "teardown"): _order_summary,
-    ("order", "cancel"): _order_summary,
-    ("order", "list"): _not_built,
+    ("order", "status"): _order_status,
+    ("order", "teardown"): _order_teardown,
+    ("order", "cancel"): _order_cancel,
+    ("order", "list"): _order_list,
     ("report", "week"): _not_built,
     ("runner", "setup"): _runner_setup,
 }
@@ -273,7 +392,10 @@ def _plain(value: object) -> str:
 
 
 def _print(fields: Mapping[str, object], as_json: bool, stream) -> None:
-    if as_json:
+    if isinstance(fields, _Rows):
+        for row in fields.rows:
+            stream.write(json.dumps(row) + "\n" if as_json else " ".join(f"{k}={_plain(v)}" for k, v in row.items()) + "\n")
+    elif as_json:
         stream.write(json.dumps(dict(fields)) + "\n")
     else:
         for key, value in fields.items():
@@ -296,6 +418,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         refused: dict[str, object] = {"code": refusal.code.value}
         if refusal.field:
             refused["field"] = refusal.field
+        refused.update(getattr(refusal, "fields", {}))
         sign_in = getattr(refusal, "sign_in", None)
         if sign_in and parsed.json:
             refused["sign_in"] = sign_in
