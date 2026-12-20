@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from software_factory import config, runner_home, user_settings
+from software_factory import cli_dispatch, config, runner_home, user_settings
 from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
@@ -57,6 +57,7 @@ def _runners(data_dir: Path, settings: config.Config) -> dict[str, object]:
     runner = ClaudeLocalRunner(
         runner_home=settings.runner_home or data_dir / "runner-home",
         artefact_root=settings.artefact_root or data_dir / "artefacts",
+        root=data_dir / runner_home.RUNNERS_DIR_NAME,
     )
     return {DEFAULT_RUNNER: runner}
 
@@ -172,12 +173,7 @@ def _order_summary(args) -> Mapping[str, object]:
     return {"order_id": args.order_id, "status": order.get("status")}
 
 
-class _SignInRequired(FactoryError):
-    """RUNNER_AUTH_MISSING carrying the one sign-in step to print after the code."""
-
-    def __init__(self, sign_in: str) -> None:
-        super().__init__(ReasonCode.RUNNER_AUTH_MISSING)
-        self.sign_in = sign_in
+_SignInRequired = cli_dispatch.SignInRequired
 
 
 def _git_identity() -> dict[str, str]:
@@ -209,6 +205,14 @@ def _runner_setup(args) -> Mapping[str, object]:
     }
 
 
+def _order_dispatch(args) -> Mapping[str, object]:
+    """Run the dispatch gate, then the core's dispatch with the approval it produced (FR-004)."""
+    data_dir = config.data_dir(os.environ)
+    settings = config.load(data_dir)
+    status, source = cli_dispatch.dispatch(_core(settings), args.order_id, settings, data_dir)
+    return {"order_id": args.order_id, "status": status, "approval_source": source}
+
+
 def _not_built(args) -> Mapping[str, object]:
     raise NotImplementedError
 
@@ -218,7 +222,7 @@ Handler = Callable[[argparse.Namespace], Mapping[str, object]]
 COMMANDS: dict[tuple[str, str], Handler] = {
     ("order", "new"): _order_new,
     ("order", "seal"): _order_seal,
-    ("order", "dispatch"): _order_summary,
+    ("order", "dispatch"): _order_dispatch,
     ("order", "status"): _order_summary,
     ("order", "teardown"): _order_summary,
     ("order", "cancel"): _order_summary,
