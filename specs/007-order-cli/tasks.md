@@ -311,12 +311,12 @@
 
 **Goal**: the paid real-CLI acceptance run through `sf`, the 4-week measure queries, and SC coverage. Merge waits for one real run by Angel in the home repository (D24, not yet named).
 
-- [ ] T162 [RED] Write failing test: the acceptance wrapper has an `sf` target that runs `acceptance/test_sf_real.py` with the config's runner home, and refuses without a configured runner home — `tests/unit/test_acceptance_wrapper.py::test_sf_target` (SC-001, SC-003)
-- [ ] T163 [GREEN] Add the `sf` target — `scripts/acceptance_claude_local.py` (SC-001) (pairs: T162)
-- [ ] T164 [SKIP-TDD: paid real-CLI test outside `testpaths`, run by Angel in T168] Write the real acceptance test: `sf order new`, `seal`, `dispatch`, `status` until terminal, `report week`, plus a verify-command probe for the FR-010 locations through `HOME` and an absolute-path read of the operator home, and one compound `cd x && sf order dispatch` attempt (R5) — `acceptance/test_sf_real.py`
-- [ ] T165 [SKIP-TDD: docs only, no behaviour] Write the read-only SQL for the SC-001 median `created`→dispatch time and the SC-002 dispatch-source count over the first 4 weeks — `specs/007-order-cli/measures.md`
-- [ ] T166 [RED] Write failing test: every 007 SC is mapped to an artifact in the SC coverage contract (SC-001 to SC-006) — `tests/contract/test_sc_coverage.py::test_007_success_criteria_are_mapped` (SC-001 to SC-006)
-- [ ] T167 [GREEN] Add the 007 rows to the coverage map — `tests/support/coverage_map.py` (SC-001 to SC-006) (pairs: T166)
+- [x] T162 [RED] Write failing test: the acceptance wrapper has an `sf` target that runs `acceptance/test_sf_real.py` with the config's runner home, and refuses without a configured runner home — `tests/unit/test_acceptance_wrapper.py::test_sf_target` (SC-001, SC-003)
+- [x] T163 [GREEN] Add the `sf` target — `scripts/acceptance_claude_local.py` (SC-001) (pairs: T162)
+- [x] T164 [SKIP-TDD: paid real-CLI test outside `testpaths`, run by Angel in T168] Write the real acceptance test: `sf order new`, `seal`, `dispatch`, `status` until terminal, `report week`, plus a verify-command probe for the FR-010 locations through `HOME` and an absolute-path read of the operator home, and one compound `cd x && sf order dispatch` attempt (R5) — `acceptance/test_sf_real.py`
+- [x] T165 [SKIP-TDD: docs only, no behaviour] Write the read-only SQL for the SC-001 median `created`→dispatch time and the SC-002 dispatch-source count over the first 4 weeks — `specs/007-order-cli/measures.md`
+- [x] T166 [RED] Write failing test: every 007 SC is mapped to an artifact in the SC coverage contract (SC-001 to SC-006) — `tests/contract/test_sc_coverage.py::test_007_success_criteria_are_mapped` (SC-001 to SC-006)
+- [x] T167 [GREEN] Add the 007 rows to the coverage map — `tests/support/coverage_map.py` (SC-001 to SC-006) (pairs: T166)
 - [ ] T168 [VERIFY: attest] One paid acceptance run through `sf` in the home repository (SC-001, SC-002, SC-003, SC-004)
       attest: `specs/007-order-cli/acceptance-runs.md` entry with the date, order id, the dispatch event's `approval_source=operator_prompt`, the final status with its `settings` check row, the saved transcript count under `artefacts/<id>/transcripts/`, the probe result (0 of the FR-010 locations found through `HOME`), the absolute-path residual, R1 marker propagation, the R6 subagent layout and the compound-command result
 - [ ] T169 [VERIFY: attest, after: merge] The first real order through `sf` in the home repository is dispatched within 7 days of PR 6 merging, the acceptance order not counting (SC-006)
