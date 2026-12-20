@@ -16,12 +16,13 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from software_factory import cli_dispatch, config, runner_home, user_settings
 from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
-from software_factory.errors import FactoryError, ReasonCode, StoreConflict
+from software_factory.errors import FactoryError, ReasonCode
 from software_factory.verifiers.local_git import LocalGitVerifier
 
 EXIT_OK = 0
@@ -196,19 +197,18 @@ class _Rows(dict):
 # Statuses whose session is torn down by a status call, and the launch reasons that need `sf runner setup`.
 _TEARDOWN_STATUSES = frozenset({"delivered", "partial", "failed", "cancelled"})
 _SETUP_REASONS = frozenset({ReasonCode.RUNNER_HOME_UNSET, ReasonCode.RUNNER_HOME_UNSAFE, ReasonCode.RUNNER_AUTH_MISSING})
+_VERIFY_BUSY = frozenset({ReasonCode.STORE_BUSY, ReasonCode.VERIFY_IN_PROGRESS})
 _CANCEL_TEARDOWN_CODES = frozenset(
     {ReasonCode.TRANSCRIPT_NOT_SAVED, ReasonCode.STOP_UNCONFIRMED, ReasonCode.TEARDOWN_INCOMPLETE}
 )
 
 
 def _verify_finished(core: OrderCore, order_id: str) -> None:
-    """Verify a run that finished; a call that lost the claim to another status call just re-reads."""
+    """Verify a run that finished; busy or in progress is another caller's work, so status just re-reads."""
     try:
         core.verify_order(CORE, order_id)
-    except StoreConflict:
-        return
     except FactoryError as refusal:
-        if refusal.code != ReasonCode.VERIFY_IN_PROGRESS:
+        if refusal.code not in _VERIFY_BUSY:
             raise
 
 
@@ -291,7 +291,7 @@ def _order_list(args) -> Mapping[str, object]:
         rows.append(
             {"order_id": order["order_id"], "repo": order["repo"], "status": order["status"], "last_event_at": last_at}
         )
-    rows.sort(key=lambda row: row["last_event_at"], reverse=True)
+    rows.sort(key=lambda row: datetime.fromisoformat(row["last_event_at"]), reverse=True)
     return _Rows(rows)
 
 
