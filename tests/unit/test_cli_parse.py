@@ -722,3 +722,40 @@ def test_runner_setup_fields_and_refusals(tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(user_settings, "_after_read", lambda p: path.write_text('{"theme":"dark"}'))
 
     refused("changed", "USER_SETTINGS_CHANGED", {"prepare": changed}, req="R5/contracts/cli.md (plan-sourced)")
+
+
+def test_refusal_prints_location(sf_home, calls, capsys, monkeypatch):
+    # FR-009: a refusal that names a location (RUNNER_HOME_UNSAFE -> ".ssh") prints it, next to code=/field=.
+    # FR-007: plain output is key=value lines; --json is one object with the same keys; both exit 2.
+    calls.install()
+    argv = ["order", "seal", "ord_0000000000000001"]
+
+    def unsafe(args):
+        raise FactoryError(ReasonCode.RUNNER_HOME_UNSAFE, field="runner_home", location=".ssh")
+
+    monkeypatch.setitem(_table(), ("order", "seal"), unsafe)
+
+    assert cli.main(argv) == 2, "FR-007: a refusal must exit 2"
+    out, err = _out(capsys)
+    plain = _kv(out)
+    assert plain.get("code") == "RUNNER_HOME_UNSAFE", f"FR-007: refusal must print code=RUNNER_HOME_UNSAFE; got {out + err!r}"
+    assert plain.get("field") == "runner_home", f"FR-007: refusal must print field=runner_home; got {out + err!r}"
+    assert plain.get("location") == ".ssh", f"FR-009: refusal must print location=.ssh; got {out + err!r}"
+
+    assert cli.main([*argv, "--json"]) == 2, "FR-007: a refusal under --json must also exit 2"
+    out, err = _out(capsys)
+    obj = json.loads(out)
+    assert obj.get("location") == ".ssh", f"FR-009: --json refusal must carry location=.ssh; got {out + err!r}"
+    assert set(obj) == set(plain), f"FR-006 (contracts/cli.md:4, plan-sourced): --json keys must equal the plain keys {set(plain)}; got {set(obj)}"
+
+    # contracts/cli.md:4-5 + T203 (plan-sourced): a refusal prints fixed fields plus its code; with no location carried, no `location` key.
+    def no_location(args):
+        raise FactoryError(ReasonCode.INVALID_TRANSITION, field="status")
+
+    monkeypatch.setitem(_table(), ("order", "seal"), no_location)
+    assert cli.main(argv) == 2
+    out, err = _out(capsys)
+    assert "location" not in _kv(out), f"contracts/cli.md:4-5 + T203 (plan-sourced): a refusal without a location must print no location key; got {out!r}"
+    assert cli.main([*argv, "--json"]) == 2
+    out, err = _out(capsys)
+    assert "location" not in json.loads(out), f"contracts/cli.md:4-5 + T203 (plan-sourced): --json refusal without a location must have no location key; got {out!r}"
