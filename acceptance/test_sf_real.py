@@ -335,6 +335,10 @@ def test_real_sf_order_journey():
         print(f"acceptance record: {record_path}")
 
         tokens = sum(_tokens(path) for path in transcripts)
+        # Fail closed, as the 004 helper does: a paid run whose saved transcripts hold no usage
+        # must not pass as 0 tokens. Checked over all transcripts, since a saved subagent file
+        # may legitimately hold none.
+        assert tokens > 0, f"the saved transcripts hold no assistant message usage: {transcripts}"
         Path(result_path).write_text(
             json.dumps(
                 {
