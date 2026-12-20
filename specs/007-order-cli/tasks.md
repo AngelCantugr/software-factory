@@ -261,6 +261,8 @@
 - [x] T137 [GREEN] Wire `order dispatch` in `cli.py` to `cli_dispatch` and the core, building the runner from `config.json` (`runner_home`, `artefact_root`) with `root` the data dir from `config.data_dir`, never `Path.home()` — `src/software_factory/cli.py` (FR-004) (pairs: T136)
 - [x] T196 [RED] Write failing test: the real `cli._runners(data_dir, settings)` builds a runner whose root is `<data dir>/runners`, the directory the marker check watches; run from a subdirectory of the repository, the Claude Code path still finds a conflicting `allow` in the repository root's `.claude/settings.json` and refuses `PROMPT_RULE_MISSING`; an unset `HOME` refuses `RUNNER_CONTEXT`, exit 2, nothing recorded — `tests/unit/test_cli_dispatch.py::test_gate_follow_ups` (FR-004) (from: T137)
 - [x] T197 [GREEN] Scan the repository root (the git top level of the working directory) rather than the working directory in the Claude Code path — `src/software_factory/cli_dispatch.py` (FR-004) (from: T137) (pairs: T196)
+- [ ] T198 [RED] Write failing test: on the Claude Code path, when git fails inside a repository (an error other than "not a git repository", or a timeout) the gate refuses `PROMPT_RULE_MISSING`, exit 2, nothing recorded, rather than scanning only the working directory; outside any repository it scans the working directory, so a conflicting `allow` there still refuses and a clean one dispatches — `tests/unit/test_cli_dispatch.py::test_repository_root_failures` (FR-004) (from: T137)
+- [ ] T199 [GREEN] Tell "not a git repository" apart from other git failures when finding the repository root, and refuse on the latter — `src/software_factory/cli_dispatch.py` (FR-004) (from: T137) (pairs: T198)
 
 ### `order status`, `teardown`, `cancel`, `list`
 
