@@ -1698,6 +1698,42 @@
       "expected_files": [
         "tests/unit/test_cli_report.py"
       ]
+    },
+    "T203": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
+      ]
+    },
+    "T204": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ]
+    },
+    "T205": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
+      ]
+    },
+    "T206": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ]
     }
   }
 }
