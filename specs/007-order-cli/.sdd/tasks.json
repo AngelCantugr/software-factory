@@ -1671,6 +1671,24 @@
       "expected_files": [
         "src/software_factory/cli_dispatch.py"
       ]
+    },
+    "T200": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
+      ]
+    },
+    "T201": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ]
     }
   }
 }

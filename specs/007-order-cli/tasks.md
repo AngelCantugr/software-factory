@@ -278,6 +278,8 @@
 - [x] T147 [GREEN] Implement `order cancel` over `cancel_order` — `src/software_factory/cli.py` (FR-005b) (pairs: T146)
 - [x] T148 [RED] Write failing test: with 3 orders in 2 repos, `order list` prints one line each (`order_id`, `repo`, `status`, `last_event_at` from the order's last event, including an event-only append after `updated_at`), newest first; `--repo` and `--status` filter; an empty store prints nothing and exits 0 — `tests/integration/test_cli_journey.py::test_list_filters_and_empty` (FR-005c; US1 scenario 9)
 - [x] T149 [GREEN] Implement `order list` over `list_orders` and `get_events` — `src/software_factory/cli.py` (FR-005c) (pairs: T148)
+- [ ] T200 [RED] Write failing test: when `verify_order` refuses `STORE_BUSY` or `VERIFY_IN_PROGRESS` during `order status`, the command re-reads and prints the current status, exit 0; any other `verify_order` refusal is printed with its code, exit 2; `next=sf runner setup` is printed only for a `failed` order — `tests/integration/test_cli_journey.py::test_status_verify_refusals` (FR-005) (from: T141)
+- [ ] T201 [GREEN] Treat `STORE_BUSY` from `verify_order` in `order status` as the claim conflict it reports, and drop the unreachable `StoreConflict` arm — `src/software_factory/cli.py` (FR-005) (from: T141) (pairs: T200)
 
 ### `report week`
 
