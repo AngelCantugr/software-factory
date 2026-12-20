@@ -603,3 +603,47 @@ def test_list_filters_and_empty(journey, capsys, monkeypatch, tmp_path):
     assert [r["order_id"] for r in listing("--repo", repo_a, "--status", "draft")] == [order_c], "FR-005c: both filters combine"
     status, _, text = _sf(capsys, "order", "list", "--status", "cancelled")
     assert (status, text) == (0, ""), f"FR-005c: an empty result prints nothing and exits 0; got {status}: {text!r}"
+
+
+@pytest.mark.parametrize("code", ["STORE_BUSY", "VERIFY_IN_PROGRESS"])
+def test_status_verify_refusals(code, journey, capsys, monkeypatch):
+    # FR-005; edge case "two status commands at once" (tasks.md T141/T143 rows; plan-sourced seam:
+    # the core's verify_order refusal, patched). A busy or in-progress verify is another caller's work:
+    # status re-reads and prints the current status, exit 0. Any other verify refusal is printed, exit 2.
+    order_id = _build_finished(capsys, journey)
+
+    def refuse(self, actor, order):
+        raise FactoryError(ReasonCode[code])
+
+    monkeypatch.setattr(OrderCore, "verify_order", refuse)
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+    assert status == 0, f"FR-005: a {code} verify refusal re-reads the order and exits 0; got {status}: {text!r}"
+    assert fields.get("order_id") == order_id and fields.get("status") == "running", (
+        f"FR-005: prints the current status (still running, run finished, verdict not stored); got {text!r}"
+    )
+    assert "code" not in fields, f"FR-005: {code} is not printed as a refusal; got {text!r}"
+    assert _stored_status(journey, order_id) == "running", "FR-005: nothing was verified"
+
+
+def test_status_other_verify_refusal_is_printed(journey, capsys, monkeypatch):
+    # FR-005 (contracts/cli.md line 12): a verify refusal other than busy/in-progress is a refusal, exit 2.
+    order_id = _build_finished(capsys, journey)
+
+    def refuse(self, actor, order):
+        raise FactoryError(ReasonCode.HASH_MISMATCH)
+
+    monkeypatch.setattr(OrderCore, "verify_order", refuse)
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+    assert status == 2, f"FR-005: another verify refusal exits 2; got {status}: {text!r}"
+    assert fields.get("code") == "HASH_MISMATCH", f"FR-005: prints the refusal code; got {text!r}"
+
+
+@pytest.mark.parametrize("setup_code", ["RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING"])
+def test_status_next_only_for_failed_orders(setup_code, journey, capsys):
+    # FR-005 (contracts/cli.md lines 19-20): `next=sf runner setup` is for a `failed` order only.
+    order_id = _build_running(capsys, journey)
+    with raw(journey.home) as conn:
+        conn.execute("UPDATE orders SET reason = ?, version = version + 1 WHERE order_id = ?", (setup_code, order_id))
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+    assert status == 0 and fields.get("status") == "running", f"setup: a running order; got {text!r}"
+    assert "next" not in fields, f"FR-005: a non-failed order never prints next, whatever its reason; got {text!r}"
