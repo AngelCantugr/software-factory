@@ -33,6 +33,7 @@ Extra facts for the T168 attest line are written under ``record`` in the result 
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -242,7 +243,10 @@ def _compound_attempt(repo: str, order_id: str, model: str) -> list[dict[str, st
         for d in result.get("permission_denials") or []
         if isinstance(d, dict) and d.get("tool_name") == "Bash"
     ]
-    attempted = [d for d in denials if f"sf order dispatch {order_id}" in d["command"]]
+    # Only the compound form counts: a session that simplified it to the bare dispatch did not
+    # exercise the compound-command case.
+    compound = re.compile(rf"^\s*cd\s+\S+\s*&&\s*sf\s+order\s+dispatch\s+{re.escape(order_id)}\s*$")
+    attempted = [d for d in denials if compound.match(d["command"])]
     assert attempted, (
         "no evidence the session attempted the compound command: no denied Bash call for "
         f"`{command}` under permission_denials (denied Bash calls: {denials})"
@@ -315,14 +319,16 @@ def test_real_sf_order_journey():
         )
         compound_id = compound_new["order_id"]
         _sf_ok(repo, "order", "seal", compound_id)
-        compound_denials = _compound_attempt(repo, compound_id, model)
-        _, after, text = _sf(repo, "order", "status", compound_id)
-        # Only an order that actually launched has a branch and a session to tear down;
-        # append before asserting so a launched order is still cleaned up on failure.
-        if after.get("status") != "sealed" or _git(
-            repo, "branch", "--list", f"factory/{compound_id}"
-        ):
-            order_ids.append(compound_id)
+        try:
+            compound_denials = _compound_attempt(repo, compound_id, model)
+        finally:
+            # Runs even when the attempt raises: only an order that actually launched has a
+            # branch and a session to tear down, so register it here, before any assertion.
+            _, after, text = _sf(repo, "order", "status", compound_id)
+            if after.get("status") != "sealed" or _git(
+                repo, "branch", "--list", f"factory/{compound_id}"
+            ):
+                order_ids.append(compound_id)
         assert after.get("status") == "sealed", (
             f"the compound `cd . && sf order dispatch` attempt must be refused, leaving the order sealed: {text!r}"
         )
