@@ -1689,6 +1689,15 @@
       "expected_files": [
         "src/software_factory/cli.py"
       ]
+    },
+    "T202": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_report.py"
+      ]
     }
   }
 }

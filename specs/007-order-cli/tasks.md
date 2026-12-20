@@ -293,6 +293,7 @@
 - [x] T157 [GREEN] Add the bounded denied-call parser over `list_artefacts` and the artefact files — `src/software_factory/cli_report.py` (FR-018) (pairs: T156)
 - [x] T158 [RED] Write failing test: the report prints the number of orders that are `delivered`, `partial`, `failed` or `cancelled` and not yet torn down — `tests/unit/test_cli_report.py::test_not_torn_down_count` (FR-018)
 - [x] T159 [GREEN] Add the count and wire `report week` in `cli.py` — `src/software_factory/cli_report.py`, `src/software_factory/cli.py` (FR-018) (pairs: T158)
+- [ ] T202 [SKIP-TDD: contract pins only: the behaviour is built and reviewed in the report-week slice; these cases pin mutations and edges its approved tests missed (GREEN review findings)] Pin `report week` cases its approved tests missed: a Sunday-night local `now` that is already Monday in UTC still counts in the old week; a first dispatch exactly at the oldest of the last 4 Mondays is evaluable; a deeply nested transcript line, and a symlinked transcript file, give `unknown`; a denial whose tool result is a list of text blocks is counted; plain output carries `denied_calls` as compact JSON with the same keys as `--json`, including the empty case — `tests/unit/test_cli_report.py::test_report_week_pins` (FR-017, FR-018) (from: T157)
 - [ ] T160 [VERIFY: check] The layer is green with 0 skipped (FR-001 to FR-007, FR-017, FR-018)
       check: `uv run pytest -q`
 - [ ] T161 [VERIFY: check] The installed console script runs and prints usage (FR-001)
