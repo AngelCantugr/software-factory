@@ -1635,6 +1635,24 @@
       "expected_files": [
         "tests/unit/test_cli_parse.py"
       ]
+    },
+    "T196": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_dispatch.py"
+      ]
+    },
+    "T197": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_dispatch.py"
+      ]
     }
   }
 }

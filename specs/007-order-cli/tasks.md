@@ -259,6 +259,8 @@
 - [x] T135 [GREEN] Add step 0 and the `request_hash: None` call — `src/software_factory/cli_dispatch.py` (FR-004) (pairs: T134)
 - [x] T136 [RED] Write failing test: from a temp repo with the fake runner, `order new`, `order seal`, `order dispatch` (Claude Code path) take a brief to `running`, with 3 commands and the one `ask` prompt as the only approval; the dispatch prints `order_id`, `status` and `approval_source=operator_prompt` — `tests/integration/test_cli_journey.py::test_three_commands_one_prompt_to_running` (FR-004, SC-001; US1 scenario 3)
 - [x] T137 [GREEN] Wire `order dispatch` in `cli.py` to `cli_dispatch` and the core, building the runner from `config.json` (`runner_home`, `artefact_root`) with `root` the data dir from `config.data_dir`, never `Path.home()` — `src/software_factory/cli.py` (FR-004) (pairs: T136)
+- [ ] T196 [RED] Write failing test: the real `cli._runners(data_dir, settings)` builds a runner whose root is `<data dir>/runners`, the directory the marker check watches; run from a subdirectory of the repository, the Claude Code path still finds a conflicting `allow` in the repository root's `.claude/settings.json` and refuses `PROMPT_RULE_MISSING`; an unset `HOME` refuses `RUNNER_CONTEXT`, exit 2, nothing recorded — `tests/unit/test_cli_dispatch.py::test_gate_follow_ups` (FR-004) (from: T137)
+- [ ] T197 [GREEN] Scan the repository root (the git top level of the working directory) rather than the working directory in the Claude Code path — `src/software_factory/cli_dispatch.py` (FR-004) (from: T137) (pairs: T196)
 
 ### `order status`, `teardown`, `cancel`, `list`
 
