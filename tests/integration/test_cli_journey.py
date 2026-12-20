@@ -127,3 +127,479 @@ def test_three_commands_one_prompt_to_running(journey, capsys, monkeypatch):
         f"SC-001: exactly one approval, from the operator prompt, is recorded; got {approvals}"
     )
     assert stored_status == "running", f"SC-001: the stored status is running; got {stored_status}"
+
+
+# ---------------------------------------------------------------------------------------------------
+# `order status`, `order teardown`, `order cancel`, `order list` (007 PR 5).
+#
+# Plan-sourced anchor: contracts/cli.md lines 5-30 (the command table and the `order status` notes).
+# Choices the contract leaves open, fixed here for the GREEN side to meet:
+#   * check counts print as `checks_<outcome>=<n>` (one key per outcome that has a row);
+#   * the `launching` cancel refusal prints `next=sf order status` (the contract's one fixed
+#     space-bearing value, like `next=sf runner setup`);
+#   * `order list` prints one line of space-separated `key=value` pairs per order.
+# Verified outcomes are produced with the real `LocalGitVerifier` on a real branch, so the CLI is
+# free to build its own verifier; the tests only name the behaviour.
+# ---------------------------------------------------------------------------------------------------
+import threading
+from collections import Counter
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from software_factory.core import OrderCore
+from software_factory.errors import FactoryError, ReasonCode
+from software_factory.runner import Outputs, Poll, RunnerRefused
+from software_factory.verifiers.local_git import LocalGitVerifier
+from tests.support.audit import assert_clean
+
+
+def _new(capsys, verify="true", seal=True):
+    status, fields, text = _sf(capsys, "order", "new", "--intent", "Add health", "--brief", "Do it", "--verify", verify)
+    assert status == 0, f"setup: order new failed: {text!r}"
+    order_id = fields["order_id"]
+    if seal:
+        status, _, text = _sf(capsys, "order", "seal", order_id)
+        assert status == 0, f"setup: order seal failed: {text!r}"
+    return order_id
+
+
+def _new_deliverable(capsys, journey, verify):
+    """A sealed order whose predicate can reach `delivered`.
+
+    `order new` writes no `tasks` or `report_path`, and the core marks those rows `invalid_predicate`,
+    so an order made by `order new` can only end `partial`; the tests that need `delivered` seal
+    through the core instead (reported as a finding, not asserted here).
+    """
+    repo = Path.cwd()
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    core = _test_core(journey)
+    order_id = core.create_order(
+        "operator",
+        {
+            "intent": "Add health", "brief": "Do it", "repo": top, "base_sha": head, "runner_id": RUNNER_ID,
+            "launch_description": {"model": "model-x"},
+            "deliverable_predicate": {
+                "min_commits_past_base": 1, "pr": "optional", "tasks": [], "report_path": "report.md",
+                "verify": [{"cmd": verify, "expect": "0"}],
+            },
+        },
+    )
+    core.seal_order("operator", order_id)
+    return order_id
+
+
+def _dispatched(capsys, journey, verify="true", deliverable=False):
+    order_id = _new_deliverable(capsys, journey, verify) if deliverable else _new(capsys, verify)
+    status, fields, text = _sf(capsys, "order", "dispatch", order_id)
+    assert status == 0 and fields.get("status") == "running", f"setup: order dispatch must reach running: {text!r}"
+    return order_id
+
+
+def _launching(capsys, journey):
+    """A launched-but-unrecorded order: the runner raised, so the core left it `launching`."""
+    order_id = _new(capsys)
+    journey.fake.raise_on_launch(RuntimeError("runner went away"))
+    status, _, text = _sf(capsys, "order", "dispatch", order_id)
+    journey.fake.raise_on_launch(None)
+    assert status == 2, f"setup: an unknown launch outcome exits 2: {text!r}"
+    return order_id
+
+
+def _finish_run(journey, order_id):
+    """Script the fake so the run is finished and its branch holds one commit past the base."""
+    repo = Path.cwd()
+    _git(repo, "checkout", "-q", "-b", f"factory/{order_id}")
+    (repo / "report.md").write_text("done\n")
+    _git(repo, "add", "report.md")
+    _git(repo, "commit", "-q", "-m", "work")
+    _git(repo, "checkout", "-q", "-")
+    journey.fake.poll_returns(Poll("finished", None))
+    journey.fake.collect_returns(Outputs(f"factory/{order_id}", str(repo)))
+
+
+def _test_core(journey):
+    """A core on the CLI's store with a real verifier, used only to put orders in a state."""
+    verifier = LocalGitVerifier(root=journey.home.parent / "verify-root", runner_home=journey.home / "runner-home")
+    return OrderCore(journey.home, {RUNNER_ID: journey.fake}, verifier=verifier)
+
+
+def _verified(capsys, journey, verify="true"):
+    """A `delivered` (verify `true`) or `partial` (verify `false`) order, not yet released."""
+    order_id = _dispatched(capsys, journey, verify, deliverable=True)
+    _finish_run(journey, order_id)
+    core = _test_core(journey)
+    core.observe_order("core", order_id)
+    core.verify_order("core", order_id)
+    return order_id
+
+
+def _calls(journey, order_id):
+    lines = [json.loads(line) for line in journey.log.read_text().splitlines() if line.strip()]
+    return Counter(r["method"] for r in lines if r["order_id"] == order_id)
+
+
+def _method_sequence(journey, order_id):
+    lines = [json.loads(line) for line in journey.log.read_text().splitlines() if line.strip()]
+    return [r["method"] for r in lines if r["order_id"] == order_id]
+
+
+def _events(journey, order_id):
+    with raw(journey.home) as conn:
+        return conn.execute("SELECT type, at FROM events WHERE order_id = ? ORDER BY seq", (order_id,)).fetchall()
+
+
+def _stored_status(journey, order_id):
+    with raw(journey.home) as conn:
+        return conn.execute("SELECT status FROM orders WHERE order_id = ?", (order_id,)).fetchone()[0]
+
+
+def _build_draft(capsys, journey):
+    return _new(capsys, seal=False)
+
+
+def _build_sealed(capsys, journey):
+    return _new(capsys)
+
+
+def _build_launching(capsys, journey):
+    order_id = _launching(capsys, journey)
+    journey.fake.lookup_returns({"order_id": order_id})
+    return order_id
+
+
+def _build_running(capsys, journey):
+    order_id = _dispatched(capsys, journey)
+    journey.fake.poll_returns(Poll("running", None))
+    return order_id
+
+
+def _build_finished(capsys, journey):
+    order_id = _dispatched(capsys, journey, deliverable=True)
+    _finish_run(journey, order_id)
+    return order_id
+
+
+def _build_finished_failing_check(capsys, journey):
+    order_id = _dispatched(capsys, journey, verify="false", deliverable=True)
+    _finish_run(journey, order_id)
+    return order_id
+
+
+def _build_run_failed(capsys, journey):
+    order_id = _dispatched(capsys, journey)
+    journey.fake.poll_returns(Poll("failed", None))
+    return order_id
+
+
+def _build_cancelled_unreleased(capsys, journey):
+    order_id = _dispatched(capsys, journey)
+    journey.fake.raise_on_save_transcripts(RuntimeError("disk full"))
+    with pytest.raises(FactoryError) as refused:
+        _test_core(journey).cancel_order("operator", order_id)
+    assert refused.value.code == ReasonCode.TRANSCRIPT_NOT_SAVED, "setup: the cancel commits, its teardown is refused"
+    assert _stored_status(journey, order_id) == "cancelled", "setup: cancelled and not released"
+    return order_id
+
+
+def _build_cancelled_released(capsys, journey):
+    order_id = _dispatched(capsys, journey)
+    _test_core(journey).cancel_order("operator", order_id)
+    assert "released" in {t for t, _ in _events(journey, order_id)}, "setup: the cancelled order is released"
+    return order_id
+
+
+# (builder, status printed, runner calls the one status call makes, teardown field, checks printed)
+STATUS_CASES = {
+    "draft": (_build_draft, "draft", {}, None, False),
+    "sealed": (_build_sealed, "sealed", {}, None, False),
+    "released": (_build_cancelled_released, "cancelled", {}, None, False),
+    "launching": (_build_launching, "running", {"lookup": 1}, None, False),
+    "running": (_build_running, "running", {"poll": 1, "release": 0}, None, False),
+    "delivered": (_build_finished, "delivered", {"poll": 1, "cancel": 0, "save_transcripts": 1, "release": 1}, "done", True),
+    "partial": (_build_finished_failing_check, "partial", {"poll": 1, "cancel": 0, "save_transcripts": 1, "release": 1}, "done", True),
+    "failed": (_build_run_failed, "failed", {"poll": 1, "cancel": 1, "save_transcripts": 1, "release": 1}, "done", False),
+    "cancelled": (_build_cancelled_unreleased, "cancelled", {"save_transcripts": 1, "release": 1}, "done", False),
+}
+
+
+@pytest.mark.parametrize("case", list(STATUS_CASES))
+def test_status_drives_the_core_by_state(case, journey, capsys):
+    # FR-005, SC-004; US1 scenarios 4 and 7 (plan-sourced: contracts/cli.md `order status` row).
+    build, want_status, want_calls, want_teardown, want_checks = STATUS_CASES[case]
+    order_id = build(capsys, journey)
+    before = _calls(journey, order_id)
+
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+
+    delta = Counter(_calls(journey, order_id))
+    delta.subtract(before)
+    assert status == 0, f"FR-005: `order status` on a {case} order exits 0; got {status}: {text!r}"
+    assert fields.get("order_id") == order_id, f"FR-005: prints order_id; got {text!r}"
+    assert fields.get("status") == want_status, f"FR-005: a {case} order prints status={want_status}; got {text!r}"
+    last_type, last_at = _events(journey, order_id)[-1]
+    assert fields.get("last_event") == last_type, f"FR-005: last_event is the order's last event ({last_type}); got {text!r}"
+    assert fields.get("last_event_at") == last_at, f"FR-005: last_event_at is that event's time ({last_at}); got {text!r}"
+    assert delta["launch"] == 0, "FR-005: status never launches"
+    for method, count in want_calls.items():
+        assert delta[method] == count, f"FR-005/SC-004: a {case} order makes {count} {method} call(s); made {delta[method]}"
+    if not want_calls:
+        assert sum(delta.values()) == 0, f"FR-005/SC-004: a {case} order makes no runner call; made {dict(delta)}"
+    if want_teardown is not None:
+        assert fields.get("teardown") == want_teardown, f"SC-004: a {case} order is torn down (teardown=done); got {text!r}"
+        assert "released" in {t for t, _ in _events(journey, order_id)}, "SC-004: the teardown records released"
+    if want_checks:
+        with raw(journey.home) as conn:
+            rows = conn.execute(
+                "SELECT outcome, COUNT(*) FROM verification_checks WHERE order_id = ? GROUP BY outcome", (order_id,)
+            ).fetchall()
+        assert rows, "setup: a verified order has check rows"
+        for outcome, count in rows:
+            assert fields.get(f"checks_{outcome}") == str(count), (
+                f"FR-005: prints checks_{outcome}={count} once verified; got {text!r}"
+            )
+
+
+class _RoutedStdout:
+    """sys.stdout stand-in that keeps each thread's output apart."""
+
+    def __init__(self, fallback):
+        self.fallback = fallback
+        self.local = threading.local()
+
+    def write(self, text):
+        return getattr(self.local, "buffer", self.fallback).write(text)
+
+    def flush(self):
+        pass
+
+
+def test_two_status_calls_at_once(journey, capsys, monkeypatch):
+    # FR-005; edge case "two status commands at once" (plan-sourced: contracts/cli.md `order status`).
+    order_id = _build_finished(capsys, journey)
+    fake = journey.fake
+    original_poll, barrier, lock, arrivals = fake.poll, threading.Barrier(2), threading.Lock(), []
+
+    def poll(order, handle):
+        with lock:
+            arrivals.append(order)
+            waits = len(arrivals) <= 2
+        if waits:
+            try:
+                barrier.wait(timeout=10)
+            except threading.BrokenBarrierError:
+                pass
+        return original_poll(order, handle)
+
+    monkeypatch.setattr(fake, "poll", poll)
+    import io
+
+    routed = _RoutedStdout(sys.stdout)
+    monkeypatch.setattr(sys, "stdout", routed)
+    results, errors = [], []
+
+    def call():
+        routed.local.buffer = io.StringIO()
+        try:
+            code = cli.main(["order", "status", order_id])
+        except BaseException as exc:  # noqa: BLE001 - reported below
+            errors.append(exc)
+            return
+        results.append((code, routed.local.buffer.getvalue()))
+
+    threads = [threading.Thread(target=call) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+    monkeypatch.undo()
+
+    assert not errors, f"FR-005: neither concurrent call may raise; got {errors!r}"
+    assert len(results) == 2, "FR-005: both calls finish"
+    assert not barrier.broken and len(arrivals) >= 2, "FR-005: both calls observe the run at the same time"
+    for code, out in results:
+        printed = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        assert code == 0, f"FR-005: each call exits 0; got {code}: {out!r}"
+        assert printed.get("status") in ("running", "delivered"), (
+            f"FR-005: each call prints a status the order held; got {out!r}"
+        )
+    types = [t for t, _ in _events(journey, order_id)]
+    for once in ("created", "sealed", "dispatched", "launched", "run_finished", "delivered", "released"):
+        assert types.count(once) == 1, f"FR-005: one {once} event, none duplicated; got {types}"
+    with raw(journey.home) as conn:
+        seqs = [s for (s,) in conn.execute("SELECT seq FROM events WHERE order_id = ? ORDER BY seq", (order_id,))]
+    assert seqs == list(range(1, len(types) + 1)), f"FR-005: event sequence is gapless and unique; got {seqs}"
+    assert _stored_status(journey, order_id) == "delivered", "FR-005: the one observation committed and verified"
+    assert_clean(journey.home, journey.log)
+
+
+def test_status_teardown_refusal_next_and_na(journey, capsys):
+    # FR-005; edge case "credentials file missing at launch" (plan-sourced: contracts/cli.md lines 19-22).
+    # A teardown refusal prints teardown=refused:<code> with the status, exit 2.
+    order_id = _build_run_failed(capsys, journey)
+    journey.fake.raise_on_save_transcripts(RuntimeError("disk full"))
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+    assert status == 2, f"FR-005: a teardown refusal exits 2; got {status}: {text!r}"
+    assert fields.get("status") == "failed", f"FR-005: the refusal is printed alongside the status; got {text!r}"
+    assert fields.get("teardown") == "refused:TRANSCRIPT_NOT_SAVED", f"FR-005: teardown=refused:<code>; got {text!r}"
+    assert "next" not in fields, f"contracts/cli.md: `next` only for the three runner-setup reasons; got {text!r}"
+    assert journey.fake.release_count(order_id) == 0, "FR-005: a refused teardown releases nothing"
+
+    # A failed order with no handle and a runner-setup reason prints next=sf runner setup and teardown=n/a.
+    for code in ("RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING"):
+        refused_id = _new(capsys)
+        journey.fake.raise_on_launch(RunnerRefused(code))
+        _sf(capsys, "order", "dispatch", refused_id)
+        journey.fake.raise_on_launch(None)
+        assert _stored_status(journey, refused_id) == "failed", f"setup: a launch refused {code} fails the order"
+        before = _calls(journey, refused_id)
+        status, fields, text = _sf(capsys, "order", "status", refused_id)
+        assert status == 0, f"FR-005: {code} order status exits 0; got {status}: {text!r}"
+        assert fields.get("status") == "failed", f"FR-005: prints status=failed; got {text!r}"
+        assert fields.get("next") == "sf runner setup", f"contracts/cli.md: {code} prints next=sf runner setup; got {text!r}"
+        assert fields.get("teardown") == "n/a", f"contracts/cli.md: no handle prints teardown=n/a; got {text!r}"
+        assert _calls(journey, refused_id) == before, f"contracts/cli.md: {code} order calls no runner (no teardown)"
+
+    # A failed order with no handle and another reason: teardown=n/a, no next, no teardown call.
+    lost_id = _launching(capsys, journey)
+    status, fields, text = _sf(capsys, "order", "status", lost_id)
+    assert status == 0 and fields.get("status") == "failed", f"setup: an unfindable launch fails the order: {text!r}"
+    assert fields.get("teardown") == "n/a", f"contracts/cli.md: no handle prints teardown=n/a; got {text!r}"
+    assert "next" not in fields, f"contracts/cli.md: LAUNCH_NOT_FOUND has no next; got {text!r}"
+    calls = _calls(journey, lost_id)
+    assert not (calls["cancel"] or calls["save_transcripts"] or calls["release"]), "contracts/cli.md: no teardown call"
+
+
+def test_teardown_command_retries(journey, capsys):
+    # FR-005a (plan-sourced: contracts/cli.md `order teardown` row).
+    order_id = _dispatched(capsys, journey)
+    journey.fake.poll_returns(Poll("failed", None))
+    _test_core(journey).observe_order("core", order_id)
+    assert _stored_status(journey, order_id) == "failed", "setup: the run failed, nothing released yet"
+
+    journey.fake.raise_on_save_transcripts(RuntimeError("disk full"))
+    status, fields, text = _sf(capsys, "order", "teardown", order_id)
+    assert status == 2, f"FR-005a: a teardown that still fails exits 2; got {status}: {text!r}"
+    assert fields.get("code") == "TRANSCRIPT_NOT_SAVED", f"FR-005a: prints the refusal code; got {text!r}"
+    assert journey.fake.release_count(order_id) == 0, "FR-005a: nothing released while the save fails"
+
+    status, fields, text = _sf(capsys, "order", "teardown", order_id)
+    assert status == 0, f"FR-005a: the retry succeeds once the fake is re-scripted; got {status}: {text!r}"
+    assert fields.get("order_id") == order_id and fields.get("status") == "failed", f"FR-005a: prints order_id and status; got {text!r}"
+    assert journey.fake.release_count(order_id) == 1, "FR-005a: the retry releases the session"
+    assert "released" in {t for t, _ in _events(journey, order_id)}, "FR-005a: released is recorded"
+
+
+def test_cancel_outcomes(journey, capsys):
+    # FR-005b; US1 scenarios 8 and 10 (plan-sourced: contracts/cli.md `order cancel` row).
+    sealed_id = _new(capsys)
+    status, fields, text = _sf(capsys, "order", "cancel", sealed_id)
+    assert status == 0, f"FR-005b: cancelling a sealed order exits 0; got {status}: {text!r}"
+    assert fields.get("order_id") == sealed_id and fields.get("status") == "cancelled", f"FR-005b: prints order_id and cancelled; got {text!r}"
+    assert _stored_status(journey, sealed_id) == "cancelled", "FR-005b: the sealed order is cancelled"
+    assert sum(_calls(journey, sealed_id).values()) == 0, "FR-005b: a sealed order has no session to touch"
+
+    running_id = _dispatched(capsys, journey)
+    status, fields, text = _sf(capsys, "order", "cancel", running_id)
+    assert status == 0, f"FR-005b: cancelling a running order exits 0; got {status}: {text!r}"
+    assert fields.get("order_id") == running_id and fields.get("status") == "cancelled", f"FR-005b: prints order_id and cancelled; got {text!r}"
+    teardown = [m for m in _method_sequence(journey, running_id) if m in ("cancel", "save_transcripts", "release")]
+    assert teardown == ["cancel", "save_transcripts", "release"], (
+        f"US1 scenario 8: stopped, transcripts saved, then released; got {teardown}"
+    )
+    assert _stored_status(journey, running_id) == "cancelled", "FR-005b: the running order is cancelled"
+    assert "released" in {t for t, _ in _events(journey, running_id)}, "US1 scenario 8: released is recorded"
+
+    # Refused: delivered (no cancel edge) and launching (settle with `order status` first); nothing changes.
+    for label, build in (("delivered", lambda: _verified(capsys, journey)), ("launching", lambda: _launching(capsys, journey))):
+        order_id = build()
+        assert _stored_status(journey, order_id) == label, f"setup: the order is {label}"
+        with raw(journey.home) as conn:
+            rows_before = {
+                t: conn.execute(f"SELECT * FROM {t} WHERE order_id = ? ORDER BY 1, 2", (order_id,)).fetchall()
+                for t in ("orders", "events", "approvals", "responses")
+            }
+        calls_before = _calls(journey, order_id)
+        status, fields, text = _sf(capsys, "order", "cancel", order_id)
+        assert status == 2, f"FR-005b: cancelling a {label} order exits 2; got {status}: {text!r}"
+        assert fields.get("code") == "INVALID_TRANSITION", f"FR-005b: {label} is refused INVALID_TRANSITION; got {text!r}"
+        with raw(journey.home) as conn:
+            rows_after = {
+                t: conn.execute(f"SELECT * FROM {t} WHERE order_id = ? ORDER BY 1, 2", (order_id,)).fetchall()
+                for t in ("orders", "events", "approvals", "responses")
+            }
+        assert rows_after == rows_before, f"FR-005b: a refused cancel of a {label} order changes nothing"
+        assert _calls(journey, order_id) == calls_before, f"FR-005b: a refused cancel of a {label} order calls no runner"
+        if label == "launching":
+            assert fields.get("next") == "sf order status", f"US1 scenario 10: a launching refusal says `order status` settles it first; got {text!r}"
+        else:
+            assert "next" not in fields, f"US1 scenario 10: only a launching refusal points at `order status`; got {text!r}"
+
+    # The cancel commits, then the teardown fails: that code, status=cancelled, exit 2.
+    failing_id = _dispatched(capsys, journey)
+    journey.fake.raise_on_save_transcripts(RuntimeError("disk full"))
+    status, fields, text = _sf(capsys, "order", "cancel", failing_id)
+    assert status == 2, f"FR-005b: a teardown failure after the cancel exits 2; got {status}: {text!r}"
+    assert fields.get("code") == "TRANSCRIPT_NOT_SAVED", f"FR-005b: prints the teardown code; got {text!r}"
+    assert fields.get("status") == "cancelled", f"FR-005b: prints status=cancelled beside the code; got {text!r}"
+    assert fields.get("order_id") == failing_id, f"FR-005b: prints order_id; got {text!r}"
+    assert _stored_status(journey, failing_id) == "cancelled", "FR-005b: the cancel stays committed"
+
+
+def test_list_filters_and_empty(journey, capsys, monkeypatch, tmp_path):
+    # FR-005c; US1 scenario 9 (plan-sourced: contracts/cli.md `order list` row).
+    status, _, text = _sf(capsys, "order", "list")
+    assert (status, text) == (0, ""), f"FR-005c: an empty store prints nothing and exits 0; got {status}: {text!r}"
+
+    repo_one = Path.cwd()
+    repo_two = tmp_path / "repo2"
+    repo_two.mkdir()
+    _git(repo_two, "init", "-q")
+    (repo_two / "README.md").write_text("two\n")
+    _git(repo_two, "add", "-A")
+    _git(repo_two, "commit", "-q", "-m", "c")
+    base = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+    now = [base]
+    monkeypatch.setattr(cli, "CLOCK", lambda: now[0])
+
+    order_a = _new(capsys)  # repo one, sealed, oldest
+    now[0] = base + timedelta(hours=1)
+    monkeypatch.chdir(repo_two)
+    order_b = _new(capsys, seal=False)  # repo two, draft
+    now[0] = base + timedelta(hours=2)
+    monkeypatch.chdir(repo_one)
+    order_c = _new(capsys, seal=False)  # repo one, draft, newest by updated_at
+    now[0] = base + timedelta(hours=3)
+    _sf(capsys, "order", "dispatch", order_b)  # refused NOT_SEALED: an event-only append to B
+    types_b = [t for t, _ in _events(journey, order_b)]
+    assert types_b[-1] == "dispatch_refused", f"setup: B's last event is the event-only audit append; got {types_b}"
+
+    with raw(journey.home) as conn:
+        stored = {
+            oid: (repo, st, updated)
+            for oid, repo, st, updated in conn.execute("SELECT order_id, repo, status, updated_at FROM orders")
+        }
+    assert stored[order_b][2] < stored[order_c][2], "setup: updated_at alone would put C before B"
+
+    def listing(*extra):
+        status, _, text = _sf(capsys, "order", "list", *extra)
+        assert status == 0, f"FR-005c: `order list {extra}` exits 0; got {status}: {text!r}"
+        lines = [line for line in text.splitlines() if line.strip()]
+        return [dict(token.split("=", 1) for token in line.split()) for line in lines]
+
+    rows = listing()
+    assert [r.get("order_id") for r in rows] == [order_b, order_c, order_a], (
+        f"FR-005c: one line per order, newest last event first (B's event-only append is newest); got {rows}"
+    )
+    for row in rows:
+        repo, st, _ = stored[row["order_id"]]
+        assert row.get("repo") == repo and row.get("status") == st, f"FR-005c: repo and status of {row['order_id']}; got {row}"
+        assert row.get("last_event_at") == _events(journey, row["order_id"])[-1][1], (
+            f"FR-005c: last_event_at is the last event's time, not updated_at; got {row}"
+        )
+    repo_a = stored[order_a][0]
+    assert [r["order_id"] for r in listing("--repo", repo_a)] == [order_c, order_a], "FR-005c: --repo filters, newest first"
+    assert [r["order_id"] for r in listing("--status", "draft")] == [order_b, order_c], "FR-005c: --status filters, newest first"
+    assert [r["order_id"] for r in listing("--repo", repo_a, "--status", "draft")] == [order_c], "FR-005c: both filters combine"
+    status, _, text = _sf(capsys, "order", "list", "--status", "cancelled")
+    assert (status, text) == (0, ""), f"FR-005c: an empty result prints nothing and exits 0; got {status}: {text!r}"
