@@ -283,16 +283,16 @@
 
 ### `report week`
 
-- [ ] T150 [RED] Write failing test: over a seeded 5-week event log and an injected clock and local zone, `report week` prints for the current ISO week (Monday 00:00 local to now) and the last full ISO week the counts of orders created, dispatched, `delivered`, `partial`, `failed` and `cancelled`, each equal to a hand count, and the last full week's dispatches against the target 3 — `tests/unit/test_cli_report.py::test_week_counts_match_hand_count` (FR-017, SC-005; US4 scenario 1)
-- [ ] T151 [GREEN] Implement the ISO-week counts — `src/software_factory/cli_report.py` (FR-017) (pairs: T150)
-- [ ] T152 [RED] Write failing test: a dispatch at exactly Monday 00:00 local counts in the week that starts then, one a microsecond earlier in the week before — `tests/unit/test_cli_report.py::test_monday_midnight_boundary` (FR-017; US4 scenario 2)
-- [ ] T153 [GREEN] Make the week start inclusive — `src/software_factory/cli_report.py` (FR-017) (pairs: T152)
-- [ ] T154 [RED] Write failing test (parametrized): first dispatch under 4 full weeks ago → `not yet evaluable`; 4 or more full weeks and 0 dispatches in each of the last 4 → `tripped`; otherwise `ok` — `tests/unit/test_cli_report.py::test_kill_rule` (FR-017; US4 scenario 3)
-- [ ] T155 [GREEN] Add the kill rule — `src/software_factory/cli_report.py` (FR-017) (pairs: T154)
-- [ ] T156 [RED] Write failing test: for orders dispatched in the two weeks, saved transcripts with 2 known denials, with none, and one not readable as a transcript, plus an order with no saved transcript, print `2`, `0`, `unknown` and `n/a`; a line over 1 MiB and a file over 64 MiB make the count `unknown`; no call content is printed — `tests/unit/test_cli_report.py::test_denied_call_counts` (FR-018; US4 scenario 4)
-- [ ] T157 [GREEN] Add the bounded denied-call parser over `list_artefacts` and the artefact files — `src/software_factory/cli_report.py` (FR-018) (pairs: T156)
-- [ ] T158 [RED] Write failing test: the report prints the number of orders that are `delivered`, `partial`, `failed` or `cancelled` and not yet torn down — `tests/unit/test_cli_report.py::test_not_torn_down_count` (FR-018)
-- [ ] T159 [GREEN] Add the count and wire `report week` in `cli.py` — `src/software_factory/cli_report.py`, `src/software_factory/cli.py` (FR-018) (pairs: T158)
+- [x] T150 [RED] Write failing test: over a seeded 5-week event log and an injected clock and local zone, `report week` prints for the current ISO week (Monday 00:00 local to now) and the last full ISO week the counts of orders created, dispatched, `delivered`, `partial`, `failed` and `cancelled`, each equal to a hand count, and the last full week's dispatches against the target 3 — `tests/unit/test_cli_report.py::test_week_counts_match_hand_count` (FR-017, SC-005; US4 scenario 1)
+- [x] T151 [GREEN] Implement the ISO-week counts — `src/software_factory/cli_report.py` (FR-017) (pairs: T150)
+- [x] T152 [RED] Write failing test: a dispatch at exactly Monday 00:00 local counts in the week that starts then, one a microsecond earlier in the week before — `tests/unit/test_cli_report.py::test_monday_midnight_boundary` (FR-017; US4 scenario 2)
+- [x] T153 [GREEN] Make the week start inclusive — `src/software_factory/cli_report.py` (FR-017) (pairs: T152)
+- [x] T154 [RED] Write failing test (parametrized): first dispatch under 4 full weeks ago → `not yet evaluable`; 4 or more full weeks and 0 dispatches in each of the last 4 → `tripped`; otherwise `ok` — `tests/unit/test_cli_report.py::test_kill_rule` (FR-017; US4 scenario 3)
+- [x] T155 [GREEN] Add the kill rule — `src/software_factory/cli_report.py` (FR-017) (pairs: T154)
+- [x] T156 [RED] Write failing test: for orders dispatched in the two weeks, saved transcripts with 2 known denials, with none, and one not readable as a transcript, plus an order with no saved transcript, print `2`, `0`, `unknown` and `n/a`; a line over 1 MiB and a file over 64 MiB make the count `unknown`; no call content is printed — `tests/unit/test_cli_report.py::test_denied_call_counts` (FR-018; US4 scenario 4)
+- [x] T157 [GREEN] Add the bounded denied-call parser over `list_artefacts` and the artefact files — `src/software_factory/cli_report.py` (FR-018) (pairs: T156)
+- [x] T158 [RED] Write failing test: the report prints the number of orders that are `delivered`, `partial`, `failed` or `cancelled` and not yet torn down — `tests/unit/test_cli_report.py::test_not_torn_down_count` (FR-018)
+- [x] T159 [GREEN] Add the count and wire `report week` in `cli.py` — `src/software_factory/cli_report.py`, `src/software_factory/cli.py` (FR-018) (pairs: T158)
 - [ ] T160 [VERIFY: check] The layer is green with 0 skipped (FR-001 to FR-007, FR-017, FR-018)
       check: `uv run pytest -q`
 - [ ] T161 [VERIFY: check] The installed console script runs and prints usage (FR-001)

@@ -16,10 +16,10 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
-from software_factory import cli_dispatch, config, runner_home, user_settings
+from software_factory import cli_dispatch, cli_report, config, runner_home, user_settings
 from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
@@ -332,8 +332,13 @@ def _order_dispatch(args) -> Mapping[str, object]:
     return {"order_id": args.order_id, "status": status, "approval_source": source}
 
 
-def _not_built(args) -> Mapping[str, object]:
-    raise NotImplementedError
+def _report_week(args) -> Mapping[str, object]:  # noqa: ARG001 - plain and --json carry the same keys
+    """The weekly report; ``_plain`` renders ``denied_calls`` as compact space-free JSON, ``--json`` nests it."""
+    data_dir = config.data_dir(os.environ)
+    settings = config.load(data_dir)
+    now = CLOCK() if CLOCK is not None else datetime.now(UTC)
+    artefact_root = Path(settings.artefact_root or data_dir / "artefacts")
+    return cli_report.week(_core(settings), now, cli_report.ZONE, artefact_root)
 
 
 Handler = Callable[[argparse.Namespace], Mapping[str, object]]
@@ -346,7 +351,7 @@ COMMANDS: dict[tuple[str, str], Handler] = {
     ("order", "teardown"): _order_teardown,
     ("order", "cancel"): _order_cancel,
     ("order", "list"): _order_list,
-    ("report", "week"): _not_built,
+    ("report", "week"): _report_week,
     ("runner", "setup"): _runner_setup,
 }
 
