@@ -27,7 +27,7 @@ EXIT_OTHER = 1
 EXIT_REFUSED = 2
 EXIT_USAGE = 64
 
-OPERATOR = "operator"
+OPERATOR = cli_dispatch.OPERATOR
 STORE_NAME = "factory.db"
 DEFAULT_RUNNER = "claude@local"
 MAX_SOURCE_BYTES = 256 * 1024

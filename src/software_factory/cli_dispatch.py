@@ -9,11 +9,13 @@ approval is not consumed; the one exception is a non-``sealed`` order, whose ref
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 from software_factory import config, runner_home, user_settings
 from software_factory.cli_codes import CliCode
+from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.runners import claude_local_control
 from software_factory.runners._proc import RunnerError
@@ -22,6 +24,7 @@ OPERATOR = "operator"
 SOURCE_PROMPT = "operator_prompt"
 SOURCE_TERMINAL = "operator_terminal"
 HASH_DIGITS = 12
+GIT_TIMEOUT_SECONDS = 10
 
 
 class SignInRequired(FactoryError):
@@ -81,9 +84,27 @@ def check_runner_home(settings: config.Config) -> None:
     raise FactoryError(refusal.code)
 
 
+def _repository_root() -> Path:
+    """The git top level of the working directory; the working directory itself outside a repository.
+
+    The fallback is the contract's "current repository" degraded to where the operator is: scanning more
+    can only add a refusal, and a failing git never lets an unscanned directory through.
+    """
+    cwd = Path.cwd()
+    try:
+        done = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ["git", "rev-parse", "--show-toplevel"],  # noqa: S607
+            cwd=cwd, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return cwd
+    top = done.stdout.strip()
+    return Path(top) if top else cwd
+
+
 def check_prompt_rule() -> None:
     """Step 3: the user-scope ``ask`` rule is installed and no scope holds a conflicting ``allow``."""
-    found = user_settings.scan(config.pw_home(), repo=Path.cwd())
+    found = user_settings.scan(config.pw_home(), repo=_repository_root())
     if not found.ask_rule_present or found.conflicting_allow:
         raise FactoryError(CliCode.PROMPT_RULE_MISSING)
 
@@ -99,7 +120,7 @@ def confirm_on_terminal(order_id: str, request_hash: str) -> None:
         raise FactoryError(CliCode.PROMPT_REQUIRED)
 
 
-def dispatch(core, order_id: str, settings: config.Config, data_dir: Path) -> tuple[str, str]:
+def dispatch(core: OrderCore, order_id: str, settings: config.Config, data_dir: Path) -> tuple[str, str]:
     """Run steps 0 to 5; returns the dispatched order's status and the approval source."""
     request_hash = core.sealed_hash(OPERATOR, order_id)
     check_runner_markers(data_dir)
