@@ -1752,6 +1752,15 @@
       "expected_files": [
         "acceptance/test_sf_real.py"
       ]
+    },
+    "T209": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "acceptance/test_sf_real.py"
+      ]
     }
   }
 }
