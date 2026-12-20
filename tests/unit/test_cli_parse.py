@@ -778,3 +778,19 @@ def test_repeated_verify_keeps_every_command(world, capsys):
             f"FR-003: `order new {' '.join(verify_args)}` must store verify commands {expected} in order; "
             f"stored {cmds}"
         )
+
+
+@pytest.mark.parametrize(
+    "verify_args",
+    [
+        ["--verify", ""],
+        ["--verify", "", "--verify", "A"],
+        ["--verify", "A", "--verify", ""],
+        ["--verify", "A", ""],
+    ],
+    ids=["only-empty", "empty-then-A", "A-then-empty", "A-and-empty-in-one-option"],
+)
+def test_empty_verify_value_is_refused_missing_field(world, capsys, verify_args):
+    # FR-003: any empty --verify value is MISSING_FIELD verify, exit 2, and creates no order
+    # (`_refused` asserts the store's order and event counts are unchanged).
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B", *verify_args], "MISSING_FIELD", "verify")
