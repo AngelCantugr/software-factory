@@ -373,7 +373,7 @@ def _build_parser() -> argparse.ArgumentParser:
     source.add_argument("--from", dest="source_path")
     new.add_argument("--runner")
     new.add_argument("--model")
-    new.add_argument("--verify", nargs="+")
+    new.add_argument("--verify", action="extend", nargs="+")
     new.add_argument("--time-limit", type=int)
     for verb in ("seal", "dispatch", "status", "teardown", "cancel"):
         leaf(order, verb).add_argument("order_id")
