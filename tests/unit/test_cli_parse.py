@@ -759,3 +759,22 @@ def test_refusal_prints_location(sf_home, calls, capsys, monkeypatch):
     assert cli.main([*argv, "--json"]) == 2
     out, err = _out(capsys)
     assert "location" not in json.loads(out), f"contracts/cli.md:4-5 + T203 (plan-sourced): --json refusal without a location must have no location key; got {out!r}"
+
+
+def test_repeated_verify_keeps_every_command(world, capsys):
+    # FR-003 / contracts/cli.md `order new` row (plan-sourced): --verify takes one or more commands; repeating it
+    # must keep every command, in command-line order, not just the last occurrence.
+    cases = [
+        (["--verify", "A", "--verify", "B"], ["A", "B"]),  # repeated option
+        (["--verify", "A", "B"], ["A", "B"]),  # one option, several values
+        (["--verify", "A", "B", "--verify", "C"], ["A", "B", "C"]),  # both forms mixed
+    ]
+    for verify_args, expected in cases:
+        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--brief", "B", *verify_args)
+        assert status == 0, f"FR-003: `order new {' '.join(verify_args)}` must succeed, got {status}: {text!r}"
+        stored = _orders(world)[fields["order_id"]][1]
+        cmds = [v["cmd"] for v in stored["deliverable_predicate"]["verify"]]
+        assert cmds == expected, (
+            f"FR-003: `order new {' '.join(verify_args)}` must store verify commands {expected} in order; "
+            f"stored {cmds}"
+        )
