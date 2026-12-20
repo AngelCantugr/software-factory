@@ -25,6 +25,8 @@ SOURCE_PROMPT = "operator_prompt"
 SOURCE_TERMINAL = "operator_terminal"
 HASH_DIGITS = 12
 GIT_TIMEOUT_SECONDS = 10
+NOT_A_REPOSITORY_EXIT = 128
+NOT_A_REPOSITORY_TEXT = "not a git repository"
 
 
 class SignInRequired(FactoryError):
@@ -87,8 +89,9 @@ def check_runner_home(settings: config.Config) -> None:
 def _repository_root() -> Path:
     """The git top level of the working directory; the working directory itself outside a repository.
 
-    The fallback is the contract's "current repository" degraded to where the operator is: scanning more
-    can only add a refusal, and a failing git never lets an unscanned directory through.
+    Only git's own "not a git repository" answer (exit 128) makes the working directory the scanned
+    scope. Any other failure (git missing, timing out, refusing the directory) leaves the repository
+    unscanned, so it refuses PROMPT_RULE_MISSING rather than let a conflicting ``allow`` go unseen.
     """
     cwd = Path.cwd()
     try:
@@ -96,10 +99,16 @@ def _repository_root() -> Path:
             ["git", "rev-parse", "--show-toplevel"],  # noqa: S607
             cwd=cwd, capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT_SECONDS,
         )
+    except subprocess.CalledProcessError as failed:
+        if failed.returncode == NOT_A_REPOSITORY_EXIT and NOT_A_REPOSITORY_TEXT in str(failed.stderr):
+            return cwd
+        raise FactoryError(CliCode.PROMPT_RULE_MISSING) from None
     except (OSError, subprocess.SubprocessError):
-        return cwd
+        raise FactoryError(CliCode.PROMPT_RULE_MISSING) from None
     top = done.stdout.strip()
-    return Path(top) if top else cwd
+    if not top:
+        raise FactoryError(CliCode.PROMPT_RULE_MISSING)
+    return Path(top)
 
 
 def check_prompt_rule() -> None:
