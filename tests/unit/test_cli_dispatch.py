@@ -522,3 +522,70 @@ def test_gate_follow_ups(world, case):
     assert result.fields.get("code") == code, f"{why}: must print code={code}; got {result.text!r}"
     assert_untouched(world, before, why)
     assert world.fake.launch_count(world.order_id) == 0, f"{why}: 0 launches"
+
+
+# --- T198 -------------------------------------------------------------------------------------------
+
+_DUBIOUS = subprocess.CalledProcessError(128, ["git"], stderr="fatal: detected dubious ownership in repository")
+_NOT_A_REPO = subprocess.CalledProcessError(
+    128, ["git"], stderr="fatal: not a git repository (or any of the parent directories): .git"
+)
+
+
+def _git_fails(w, error):
+    """Make `git rev-parse --show-toplevel` raise ``error``; every other command (the claude probe too) is untouched."""
+    inner = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "git":
+            raise error
+        return inner(cmd, *args, **kwargs)
+
+    w.monkeypatch.setattr(subprocess, "run", run)
+
+
+@pytest.mark.parametrize(
+    ("case", "error", "in_repo", "conflict", "outcome"),
+    [
+        ("dubious ownership", _DUBIOUS, True, True, "refused"),
+        ("git times out", subprocess.TimeoutExpired(["git"], 5), True, True, "refused"),
+        ("git missing", FileNotFoundError(2, "No such file", "git"), True, True, "refused"),
+        ("git fails, clean repo", _DUBIOUS, True, False, "refused"),
+        ("git says not a repository, conflict in cwd", _NOT_A_REPO, False, True, "refused"),
+        ("git says not a repository, clean cwd", _NOT_A_REPO, False, False, "dispatched"),
+        ("real non-git directory, conflict in cwd", None, False, True, "refused"),
+        ("real non-git directory, clean cwd", None, False, False, "dispatched"),
+    ],
+)
+def test_repository_root_failures(world, case, error, in_repo, conflict, outcome):
+    # FR-004 (plan-sourced: contracts/cli.md step 3, "the current repository's .claude/settings.json"):
+    # a git failure other than "not a git repository" must not let an unscanned repository through; outside
+    # any repository the working directory is the scanned scope.
+    allow = json.dumps({"permissions": {"allow": ["Bash(uv run:*)"]}})
+    if in_repo:
+        (world.repo / ".claude").mkdir()
+        (world.repo / ".claude" / "settings.json").write_text(allow)
+        cwd = world.repo / "sub"
+    else:
+        cwd = world.tmp / "plain"
+        if conflict:
+            (cwd / ".claude").mkdir(parents=True)
+            (cwd / ".claude" / "settings.json").write_text(allow)
+    cwd.mkdir(parents=True, exist_ok=True)
+    world.monkeypatch.chdir(cwd)
+    if error is not None:
+        _git_fails(world, error)
+    before = state(world)
+
+    result = dispatch(world, env=CLAUDE_CODE)
+
+    why = f"FR-004: {case}"
+    if outcome == "refused":
+        assert result.status == 2, f"{why}: must exit 2, got {result.status}: {result.text!r}"
+        assert result.fields.get("code") == "PROMPT_RULE_MISSING", f"{why}: must print PROMPT_RULE_MISSING; got {result.text!r}"
+        assert_untouched(world, before, why)
+        assert world.fake.launch_count(world.order_id) == 0, f"{why}: 0 launches"
+    else:
+        assert result.status == 0, f"{why}: must dispatch; got {result.status}: {result.text!r}"
+        assert result.fields.get("approval_source") == "operator_prompt", f"{why}: source operator_prompt; got {result.text!r}"
+        assert world.fake.launch_count(world.order_id) == 1, f"{why}: one launch"
