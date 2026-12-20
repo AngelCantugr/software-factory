@@ -407,3 +407,115 @@ def test_not_torn_down_count(world, monkeypatch, capsys):
     assert "not_torn_down=5" in out.splitlines(), (
         f"FR-018: the report prints the not-torn-down count as `not_torn_down=5`; got {out!r}"
     )
+
+
+# -- T202 ----------------------------------------------------------------------------------------
+
+SUNDAY_NIGHT = datetime(2026, 3, 30, 2, 30, tzinfo=UTC)  # Sun 2026-03-29 22:30 EDT; this week began Mon 03-23
+FIRST_LOCAL_MONDAY = "2026-02-23T00:00:00-05:00"  # the oldest of the last 4 full weeks (NOW), exactly 00:00 local
+TEXT_PREFIX = "Permission to use Bash "
+
+
+def _text_result(*texts):
+    """A denial-shaped user line whose tool_result content is a list of text blocks."""
+    return {
+        "type": "user",
+        "message": {"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "toolu_9", "is_error": True,
+            "content": [{"type": "text", "text": text} for text in texts],
+        }]},
+    }
+
+
+def _pin_sunday_night_stays_in_this_week(world):
+    world.order("ord_00000000000000a1", at("20"), at("29", "14:00"))  # Sun 10:00 EDT, 12 h before now
+    result = world.report(SUNDAY_NIGHT)
+    assert (result["this_week_dispatched"], result["last_week_dispatched"]) == (1, 0), (
+        "FR-017: a Sunday-night local now is still in the week that began the Monday before"
+    )
+
+
+def _pin_first_dispatch_on_oldest_monday(world):
+    world.order("ord_00000000000000a1", at("01", month="02"), FIRST_LOCAL_MONDAY)
+    assert world.report(NOW)["kill_rule"] == "ok", (
+        "FR-017: a first dispatch exactly at the oldest of the last 4 Mondays 00:00 makes the rule "
+        "evaluable (it is also that week's one dispatch)"
+    )
+
+
+def _denied(world, saves):
+    world.order("ord_00000000000000a1", at("20"), at("20"))
+    for name, data in saves:
+        world.save("ord_00000000000000a1", name, data)
+    return world.report(NOW)["denied_calls"]
+
+
+def _pin_deeply_nested_line_is_unknown(world):
+    nested = b"[" * 300_000 + b"\n"
+    assert _denied(world, [("main.jsonl", jsonl(DENIED_MODE) + nested)]) == {"ord_00000000000000a1": "unknown"}
+
+
+def _pin_symlinked_transcript_is_unknown(world):
+    world.order("ord_00000000000000a1", at("20"), at("20"))
+    world.save("ord_00000000000000a1", "main.jsonl", jsonl(DENIED_MODE))
+    target = world.artefacts / "elsewhere.jsonl"
+    target.write_bytes(jsonl(DENIED_MODE))
+    link = world.artefacts / "ord_00000000000000a1" / "transcripts" / "main.jsonl"
+    link.unlink()
+    link.symlink_to(target)
+    assert world.report(NOW)["denied_calls"] == {"ord_00000000000000a1": "unknown"}, (
+        "FR-018: a symlinked transcript is not read; the count is unknown"
+    )
+
+
+def _pin_list_content_denials_counted(world):
+    mode = "Permission to use Bash has been denied because Claude Code is running in don't ask mode."
+    rule = "Permission to use Bash with command echo x has been denied."
+    lines = [
+        _text_result(mode),
+        _text_result(rule),
+        _text_result(TEXT_PREFIX + "has been", " denied because Claude Code is running in don't ask mode."),
+        _text_result(TEXT_PREFIX + "with command echo x has", " been denied."),
+    ]
+    assert _denied(world, [("main.jsonl", jsonl(PROMPT, *lines))]) == {"ord_00000000000000a1": "4"}, (
+        "FR-018: list-form tool_result content counts, for both wordings and when split across blocks"
+    )
+
+
+def _plain_and_json(world, monkeypatch, capsys):
+    code, plain, _ = _run_cli(world, monkeypatch, capsys, NOW, ["report", "week"])
+    code_json, as_json, _ = _run_cli(world, monkeypatch, capsys, NOW, ["report", "week", "--json"])
+    assert code == code_json == 0
+    keys = [line.split("=", 1)[0] for line in plain.splitlines()]
+    return dict(line.split("=", 1) for line in plain.splitlines()), keys, json.loads(as_json)
+
+
+def _pin_plain_keys_match_json_empty(world, monkeypatch, capsys):
+    fields, keys, printed = _plain_and_json(world, monkeypatch, capsys)
+    assert set(keys) == set(printed) and len(keys) == len(set(keys))
+    assert fields["denied_calls"] == "{}", "FR-018: an empty denied_calls prints as compact JSON `{}`"
+
+
+def _pin_plain_keys_match_json_listed(world, monkeypatch, capsys):
+    world.order("ord_00000000000000a1", at("24"), at("24"))
+    world.order("ord_00000000000000a2", at("24"), at("24"))
+    world.save("ord_00000000000000a1", "main.jsonl", jsonl(PROMPT, DENIED_MODE))
+    fields, keys, printed = _plain_and_json(world, monkeypatch, capsys)
+    assert set(keys) == set(printed)
+    assert fields["denied_calls"] == '{"ord_00000000000000a1":"1","ord_00000000000000a2":"n/a"}'
+
+
+@pytest.mark.parametrize("pin", [
+    _pin_sunday_night_stays_in_this_week,
+    _pin_first_dispatch_on_oldest_monday,
+    _pin_deeply_nested_line_is_unknown,
+    _pin_symlinked_transcript_is_unknown,
+    _pin_list_content_denials_counted,
+])
+def test_report_week_pins(world, pin):
+    pin(world)
+
+
+@pytest.mark.parametrize("pin", [_pin_plain_keys_match_json_empty, _pin_plain_keys_match_json_listed])
+def test_report_week_pins_plain_output(world, monkeypatch, capsys, pin):
+    pin(world, monkeypatch, capsys)
