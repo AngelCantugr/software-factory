@@ -33,6 +33,7 @@ from tests.fakes.runner import FakeRunner
 from tests.support.raw_db import raw
 
 RUNNER_ID = "claude@local"
+_REAL_RUNNERS = cli._runners  # captured at import, before any fixture replaces it
 ASK = "Bash(sf order dispatch:*)"
 ORDER_ID_RE = r"ord_[0-9a-f]{16}"
 
@@ -482,3 +483,42 @@ def test_marker_check_runs_before_the_core_refusal(world):
         f"FR-004: the marker check must refuse first; got {result.status}: {result.text!r}"
     )
     assert state(world).events == before.events, "FR-004: no dispatch_refused event when the marker refuses"
+
+
+# --- T196 -------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", ["runner-root", "subdirectory", "unset-home"])
+def test_gate_follow_ups(world, case):
+    # FR-004 (plan-sourced: contracts/cli.md step 1 and step 3 "the current repository's
+    # .claude/settings.json").
+    if case == "runner-root":
+        from software_factory import config
+
+        settings = config.load(world.home)
+        runner = _REAL_RUNNERS(world.home, settings)[RUNNER_ID]
+        assert runner._root == world.runner_root, (
+            f"FR-004: the real runner's root must be <data dir>/runners, the directory the marker check "
+            f"watches; got {runner._root}"
+        )
+        return
+
+    before = state(world)
+    if case == "subdirectory":
+        (world.repo / ".claude").mkdir()
+        (world.repo / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"allow": ["Bash(uv run:*)"]}}))
+        sub = world.repo / "sub"
+        sub.mkdir()
+        world.monkeypatch.chdir(sub)
+        result = dispatch(world, env=CLAUDE_CODE)
+        code = "PROMPT_RULE_MISSING"
+    else:
+        world.monkeypatch.delenv("HOME")
+        result = dispatch(world, env=CLAUDE_CODE)
+        code = "RUNNER_CONTEXT"
+
+    why = f"FR-004: {case}"
+    assert result.status == 2, f"{why}: must exit 2, got {result.status}: {result.text!r}"
+    assert result.fields.get("code") == code, f"{why}: must print code={code}; got {result.text!r}"
+    assert_untouched(world, before, why)
+    assert world.fake.launch_count(world.order_id) == 0, f"{why}: 0 launches"
