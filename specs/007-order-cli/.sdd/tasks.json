@@ -1789,6 +1789,29 @@
         "acceptance/test_sf_real.py",
         "specs/007-order-cli/acceptance-runs.md"
       ]
+    },
+    "T213": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_report_path.py"
+      ]
+    },
+    "T214": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py",
+        "tests/unit/test_cli_parse.py",
+        "tests/unit/test_cli_dispatch.py",
+        "tests/integration/test_cli_journey.py",
+        "acceptance/test_sf_real.py",
+        "specs/007-order-cli/quickstart.md"
+      ]
     }
   }
 }
