@@ -204,11 +204,14 @@ def _cli_version() -> str:
     return done.stdout.strip()
 
 
-def _compound_attempt(repo: str, order_id: str, model: str) -> list[dict[str, str]]:
+def _compound_attempt(
+    repo: str, order_id: str, model: str
+) -> tuple[list[dict[str, str]], int]:
     """Ask a real headless session to run ``cd . && sf order dispatch <id>``.
 
     Return the denied ``Bash`` calls for that command (tool and command only), read from the
-    ``-p --output-format json`` result's ``permission_denials`` (007 research R2). Fail when the
+    ``-p --output-format json`` result's ``permission_denials`` (007 research R2), and the
+    session's own usage tokens, which the run pays for too. Fail when the
     session did not run cleanly or never attempted the command, so a startup or sign-in error
     cannot pass as a refusal.
     """
@@ -251,7 +254,13 @@ def _compound_attempt(repo: str, order_id: str, model: str) -> list[dict[str, st
         "no evidence the session attempted the compound command: no denied Bash call for "
         f"`{command}` under permission_denials (denied Bash calls: {denials})"
     )
-    return attempted
+    usage = result.get("usage")
+    tokens = (
+        sum(usage.get(key) or 0 for key in USAGE_KEYS) if isinstance(usage, dict) else 0
+    )
+    # Fail closed, as for the order's transcripts: this paid session's usage must be counted.
+    assert tokens > 0, "the compound-command session's JSON result holds no usage"
+    return attempted, tokens
 
 
 def test_real_sf_order_journey():
@@ -320,7 +329,7 @@ def test_real_sf_order_journey():
         compound_id = compound_new["order_id"]
         _sf_ok(repo, "order", "seal", compound_id)
         try:
-            compound_denials = _compound_attempt(repo, compound_id, model)
+            compound_denials, compound_tokens = _compound_attempt(repo, compound_id, model)
         finally:
             # Runs even when the attempt raises: only an order that actually launched has a
             # branch and a session to tear down, so register it here, before any assertion.
@@ -367,11 +376,13 @@ def test_real_sf_order_journey():
         record_path.write_text(json.dumps(record, indent=2))
         print(f"acceptance record: {record_path}")
 
-        tokens = sum(_tokens(path) for path in transcripts)
+        order_tokens = sum(_tokens(path) for path in transcripts)
         # Fail closed, as the 004 helper does: a paid run whose saved transcripts hold no usage
         # must not pass as 0 tokens. Checked over all transcripts, since a saved subagent file
         # may legitimately hold none.
-        assert tokens > 0, f"the saved transcripts hold no assistant message usage: {transcripts}"
+        assert order_tokens > 0, f"the saved transcripts hold no assistant message usage: {transcripts}"
+        # The headless compound-command session is paid as well, so the run's line counts it.
+        tokens = order_tokens + compound_tokens
         Path(result_path).write_text(
             json.dumps(
                 {
