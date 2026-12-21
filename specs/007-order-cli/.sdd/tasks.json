@@ -1812,6 +1812,15 @@
         "acceptance/test_sf_real.py",
         "specs/007-order-cli/quickstart.md"
       ]
+    },
+    "T215": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
+      ]
     }
   }
 }
