@@ -1779,6 +1779,16 @@
       "expected_files": [
         "acceptance/test_sf_real.py"
       ]
+    },
+    "T212": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "acceptance/test_sf_real.py",
+        "specs/007-order-cli/acceptance-runs.md"
+      ]
     }
   }
 }
