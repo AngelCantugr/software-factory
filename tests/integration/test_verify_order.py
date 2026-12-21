@@ -60,7 +60,7 @@ def _sealed(core, runner):
 
 def _dispatch(core, order_id):
     sealed_hash = core.seal_order("operator", order_id)
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
 
 def _running(core, runner):

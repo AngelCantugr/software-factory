@@ -28,7 +28,7 @@ from software_factory.safe_paths import open_root
 DB_NAME = "factory.db"
 SIDE_FILES = ("-journal", "-wal", "-shm")
 APPLICATION_ID = 0x53464F52  # "SFOR": marks the file as the factory's store
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MIN_SQLITE = (3, 38, 0)
 DEFAULT_WAIT_SECONDS = 5
 
@@ -39,7 +39,9 @@ _STATES = ", ".join(f"'{state}'" for state in TRANSITIONS)
 _ID_GLOB = "ord_" + "[0-9a-f]" * 16
 # The closed sets of verification results (specs/006-verification-results/data-model.md).
 _VERDICTS = "'delivered', 'partial'"
-_CHECK_KINDS = "'branch', 'commits', 'verify', 'task', 'report', 'pr'"
+# Version 2's kinds are frozen apart from the live set, so widening it cannot change v2's statements.
+_CHECK_KINDS_V2 = "'branch', 'commits', 'verify', 'task', 'report', 'pr'"
+_CHECK_KINDS = f"{_CHECK_KINDS_V2}, 'settings'"
 _CHECK_OUTCOMES = "'pass', 'fail', 'skipped', 'not_evaluated'"
 _UNMET_OUTCOMES = "'fail', 'not_evaluated'"
 # The request hash of the row joined as ``r``; NULL, never an error, for a body that is no object.
@@ -188,22 +190,11 @@ def _v1_statements() -> list[str]:
     return statements
 
 
-def _v2_statements() -> list[str]:
-    """The statements schema version 2 adds: verification results and the verify claim."""
-    immutable = _abort("STORE_IMMUTABLE")
-    statements = [
-        f"""CREATE TABLE verifications (
-            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
-            request_hash TEXT NOT NULL,
-            head_sha TEXT,
-            outcome TEXT NOT NULL CHECK (outcome IN ({_VERDICTS})),
-            started_at TEXT NOT NULL,
-            finished_at TEXT NOT NULL
-        )""",
-        f"""CREATE TABLE verification_checks (
+def _verification_checks_table(name: str, kinds: str) -> str:
+    return f"""CREATE TABLE {name} (
             order_id TEXT NOT NULL REFERENCES verifications (order_id),
             seq INTEGER NOT NULL,
-            kind TEXT NOT NULL CHECK (kind IN ({_CHECK_KINDS})),
+            kind TEXT NOT NULL CHECK (kind IN ({kinds})),
             ref TEXT,
             outcome TEXT NOT NULL CHECK (outcome IN ({_CHECK_OUTCOMES})),
             reason TEXT,
@@ -213,29 +204,13 @@ def _v2_statements() -> list[str]:
             needed INTEGER,
             PRIMARY KEY (order_id, seq),
             CHECK ((reason IS NULL) = (outcome = 'pass'))
-        )""",
-        # The only mutable table. The start times are untyped: ticks or text, as the host gives.
-        """CREATE TABLE verify_claims (
-            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
-            token TEXT NOT NULL,
-            holder_pid INTEGER NOT NULL,
-            holder_started_at,
-            claimed_at TEXT NOT NULL,
-            command_pgid INTEGER,
-            command_started_at
-        )""",
-        "CREATE INDEX verifications_outcome ON verifications (outcome)",
-        "CREATE INDEX verification_checks_kind_reason ON verification_checks (kind, reason)",
-    ]
+        )"""
+
+
+def _verification_checks_triggers() -> list[str]:
+    """The index and the write-once and running-only triggers of ``verification_checks``."""
+    immutable = _abort("STORE_IMMUTABLE")
     triggers = [
-        # Results are write-once: no change, no removal, and no REPLACE over one.
-        ("verifications_no_update", "BEFORE UPDATE ON verifications", None),
-        ("verifications_no_delete", "BEFORE DELETE ON verifications", None),
-        (
-            "verifications_no_replace",
-            "BEFORE INSERT ON verifications",
-            "EXISTS (SELECT 1 FROM verifications WHERE order_id = NEW.order_id)",
-        ),
         ("verification_checks_no_update", "BEFORE UPDATE ON verification_checks", None),
         ("verification_checks_no_delete", "BEFORE DELETE ON verification_checks", None),
         (
@@ -249,6 +224,48 @@ def _v2_statements() -> list[str]:
             "BEFORE INSERT ON verification_checks",
             "(SELECT status FROM orders WHERE order_id = NEW.order_id) IS NOT 'running'",
         ),
+    ]
+    statements = ["CREATE INDEX verification_checks_kind_reason ON verification_checks (kind, reason)"]
+    for name, event, when in triggers:
+        clause = f"WHEN {when} " if when else ""
+        statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {immutable} END")
+    return statements
+
+
+def _v2_statements() -> list[str]:
+    """The statements schema version 2 adds: verification results and the verify claim."""
+    immutable = _abort("STORE_IMMUTABLE")
+    statements = [
+        f"""CREATE TABLE verifications (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            request_hash TEXT NOT NULL,
+            head_sha TEXT,
+            outcome TEXT NOT NULL CHECK (outcome IN ({_VERDICTS})),
+            started_at TEXT NOT NULL,
+            finished_at TEXT NOT NULL
+        )""",
+        _verification_checks_table("verification_checks", _CHECK_KINDS_V2),
+        # The only mutable table. The start times are untyped: ticks or text, as the host gives.
+        """CREATE TABLE verify_claims (
+            order_id TEXT PRIMARY KEY REFERENCES orders (order_id),
+            token TEXT NOT NULL,
+            holder_pid INTEGER NOT NULL,
+            holder_started_at,
+            claimed_at TEXT NOT NULL,
+            command_pgid INTEGER,
+            command_started_at
+        )""",
+        "CREATE INDEX verifications_outcome ON verifications (outcome)",
+    ]
+    triggers = [
+        # Results are write-once: no change, no removal, and no REPLACE over one.
+        ("verifications_no_update", "BEFORE UPDATE ON verifications", None),
+        ("verifications_no_delete", "BEFORE DELETE ON verifications", None),
+        (
+            "verifications_no_replace",
+            "BEFORE INSERT ON verifications",
+            "EXISTS (SELECT 1 FROM verifications WHERE order_id = NEW.order_id)",
+        ),
         # An order reaches a verdict only on the strength of a stored verification that says so.
         (
             "orders_verdict_needs_verification",
@@ -260,12 +277,61 @@ def _v2_statements() -> list[str]:
     for name, event, when in triggers:
         clause = f"WHEN {when} " if when else ""
         statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {immutable} END")
+    return [*statements, *_verification_checks_triggers()]
+
+
+def _v3_statements() -> list[str]:
+    """The statements schema version 3 adds: transcript artefacts and the ``settings`` check kind."""
+    immutable = _abort("STORE_IMMUTABLE")
+    statements = [
+        # The rebuild (research R8): copy first, with no triggers to abort it, and recreate the
+        # index and triggers last. Safe with foreign keys on because nothing references the table.
+        _verification_checks_table("verification_checks_new", _CHECK_KINDS),
+        "INSERT INTO verification_checks_new SELECT order_id, seq, kind, ref, outcome, reason,"
+        " exit_code, duration_ms, found, needed FROM verification_checks",
+        "DROP TABLE verification_checks",
+        "ALTER TABLE verification_checks_new RENAME TO verification_checks",
+        *_verification_checks_triggers(),
+        """CREATE TABLE artefacts (
+            order_id TEXT NOT NULL REFERENCES orders (order_id),
+            seq INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('transcript')),
+            rel_path TEXT NOT NULL CHECK (
+                rel_path NOT GLOB '/*'
+                AND '/' || rel_path || '/' NOT LIKE '%/../%'
+                AND length(CAST(rel_path AS BLOB)) <= 200
+            ),
+            sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+            bytes INTEGER NOT NULL CHECK (bytes >= 0),
+            saved_at TEXT NOT NULL,
+            PRIMARY KEY (order_id, seq),
+            UNIQUE (order_id, kind, rel_path)
+        )""",
+        "CREATE INDEX artefacts_kind ON artefacts (kind)",
+    ]
+    triggers = [
+        # Write-once: no change, no removal, and no REPLACE over a (order_id, seq). A repeat of the
+        # same file (same kind and path, new seq) is ignored by the insert's own ON CONFLICT.
+        ("artefacts_no_update", "BEFORE UPDATE ON artefacts", None),
+        ("artefacts_no_delete", "BEFORE DELETE ON artefacts", None),
+        (
+            "artefacts_no_replace",
+            "BEFORE INSERT ON artefacts",
+            "EXISTS (SELECT 1 FROM artefacts WHERE order_id = NEW.order_id AND seq = NEW.seq)",
+        ),
+    ]
+    for name, event, when in triggers:
+        clause = f"WHEN {when} " if when else ""
+        statements.append(f"CREATE TRIGGER {name} {event} {clause}BEGIN {immutable} END")
     return statements
 
 
-# Version 1 is frozen: later schema changes go in a new list, never into this one.
+# Versions 1 and 2 are frozen: later schema changes go in a new list, never into these.
 _SCHEMA_V1 = tuple(_v1_statements())
 _SCHEMA_V2 = tuple(_v2_statements())
+_SCHEMA_V3 = tuple(_v3_statements())
+# What an in-place upgrade applies, keyed by the version the file is at.
+_MIGRATIONS = {1: (*_SCHEMA_V2, *_SCHEMA_V3), 2: _SCHEMA_V3}
 
 
 def _dumps_handle(handle):
@@ -535,6 +601,7 @@ class SqliteStore:
             self._local.conn = held
             self._local.pid = os.getpid()
         conn = held
+        self._backup_before_upgrade(conn)
         try:
             conn.execute("BEGIN EXCLUSIVE")
         except sqlite3.Error as exc:
@@ -546,7 +613,7 @@ class SqliteStore:
             user_version = conn.execute("PRAGMA user_version").fetchone()[0]
             if tables == 0 and application_id == 0 and user_version == 0:
                 self._point("init:before")
-                for statement in (*_SCHEMA_V1, *_SCHEMA_V2):
+                for statement in (*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3):
                     conn.execute(statement)
                 conn.execute(f"PRAGMA application_id = {APPLICATION_ID}")
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -555,11 +622,12 @@ class SqliteStore:
                 conn.execute("PRAGMA journal_mode = WAL")
                 self._point("init:after")
             else:
-                if application_id == APPLICATION_ID and tables and user_version == 1:
-                    # Inside the exclusive transaction: all of version 2 or none of it, and a
-                    # concurrent opener waits, then finds version 2 (006 research R1).
-                    for statement in _SCHEMA_V2:
+                if application_id == APPLICATION_ID and tables and user_version in _MIGRATIONS:
+                    # Inside the exclusive transaction: all of the new version or none of it, and
+                    # a concurrent opener waits, then finds it (006 research R1).
+                    for statement in _MIGRATIONS[user_version]:
                         conn.execute(statement)
+                    self._check_migrated(conn)
                     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                     self._point("migrate:before")
                     conn.execute("COMMIT")
@@ -587,6 +655,62 @@ class SqliteStore:
                 except sqlite3.Error:
                     pass
         self._secure_side_files()
+
+    def _backup_before_upgrade(self, conn) -> None:
+        """Copy an old store to `factory.db.v<old>.bak` (0600) before it is migrated (007 research R8).
+
+        Newer schemas are refused and nothing downgrades, so this copy is the only rollback. Runs
+        in a read transaction ahead of the exclusive one: the backup API cannot copy a connection
+        that holds a write lock. A fresh store and a current one have nothing to copy.
+        """
+        try:
+            conn.execute("BEGIN")
+            try:
+                application_id = conn.execute("PRAGMA application_id").fetchone()[0]
+                old_version = conn.execute("PRAGMA user_version").fetchone()[0]
+                tables = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+                if application_id != APPLICATION_ID or not tables or old_version not in _MIGRATIONS:
+                    return
+                self._write_backup(conn, f"{DB_NAME}.v{old_version}.bak")
+            finally:
+                conn.execute("ROLLBACK")
+        except sqlite3.Error as exc:
+            raise _map_error(exc) from exc
+
+    def _write_backup(self, conn, name: str) -> None:
+        """Back up to a private temporary file, then rename: a concurrent opener never sees half."""
+        partial = f".{name}.{os.getpid()}.{threading.get_ident()}.tmp"
+        fd = os.open(
+            partial,
+            os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=self._root_fd,
+        )
+        try:
+            try:
+                os.fchmod(fd, 0o600)  # independent of umask
+            finally:
+                os.close(fd)
+            target = sqlite3.connect(os.path.join(self._root_path, partial))
+            try:
+                conn.backup(target)
+            finally:
+                target.close()
+            os.rename(partial, name, src_dir_fd=self._root_fd, dst_dir_fd=self._root_fd)
+        except BaseException:
+            try:
+                os.unlink(partial, dir_fd=self._root_fd)
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
+    def _check_migrated(conn) -> None:
+        """Refuse to commit a migration that left a dangling reference or a damaged file (R8)."""
+        if conn.execute("PRAGMA foreign_key_check").fetchall():
+            raise _refused(ReasonCode.STORE_CORRUPT)
+        if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise _refused(ReasonCode.STORE_CORRUPT)
 
     def close(self) -> None:
         """Checkpoint the WAL and close this thread's connection."""
@@ -758,6 +882,18 @@ class SqliteStore:
         if not isinstance(request, dict):
             raise FactoryError(ReasonCode.HASH_MISMATCH)
         return request
+
+    def read_artefacts(self, order_id):
+        """The order's artefacts as (seq, kind, sha256, bytes, saved_at) tuples in seq order."""
+        self._check_id(order_id)
+        with self._read() as conn:
+            self._load_version(conn, order_id)
+            rows = conn.execute(
+                "SELECT seq, kind, sha256, bytes, saved_at FROM artefacts"
+                " WHERE order_id = ? ORDER BY seq",
+                (order_id,),
+            ).fetchall()
+        return tuple(tuple(row) for row in rows)
 
     @staticmethod
     def _load_version(conn, order_id: str) -> int:

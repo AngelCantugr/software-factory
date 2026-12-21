@@ -1,149 +1,153 @@
 {
-  "schema_version": 1,
   "generated_by": "senior-software-engineer review, tasks-stage",
+  "schema_version": 1,
   "tasks": {
     "T001": {
+      "depends_on_packages": [],
       "expected_files": [
         "tests/contract/test_constitution_version.py"
-      ],
-      "depends_on_packages": []
+      ]
     },
     "T002": {
+      "depends_on_packages": [],
       "expected_files": [
         ".specify/memory/constitution.md"
-      ],
-      "depends_on_packages": []
+      ]
     },
     "T003": {
+      "depends_on_packages": [],
       "expected_files": [
         "docs/architecture.md"
-      ],
-      "depends_on_packages": []
+      ]
     },
     "T004": {
+      "depends_on_packages": [],
       "expected_files": [
         "scripts/spike_runner_home.sh"
-      ],
-      "depends_on_packages": []
+      ]
     },
     "T005": {
-      "expected_files": [],
-      "depends_on_packages": []
+      "depends_on_packages": [],
+      "expected_files": []
     },
     "T006": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
       ]
     },
     "T007": {
-      "expected_files": [
-        "tests/unit/test_store_open.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store_open.py"
       ]
     },
     "T008": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
       ]
     },
     "T009": {
-      "expected_files": [
-        "tests/unit/test_store_immutability.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store_immutability.py"
       ]
     },
     "T010": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
       ]
     },
     "T011": {
-      "expected_files": [
-        "tests/integration/test_store_migration_v3.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_store_migration_v3.py"
       ]
     },
     "T012": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
       ]
     },
     "T013": {
-      "expected_files": [
-        "tests/integration/test_store_migration_v3.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_store_migration_v3.py"
       ]
     },
     "T014": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py",
-        "tests/integration/test_store_migration.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py",
+        "tests/integration/test_store_migration.py",
+        "tests/integration/test_store_open_race.py"
       ]
     },
     "T015": {
-      "expected_files": [
-        "tests/integration/test_store_migration_v3.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_store_migration_v3.py"
       ]
     },
     "T016": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
       ]
     },
     "T017": {
-      "expected_files": [
-        "tests/integration/test_store_migration_v3.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_store_migration_v3.py"
       ]
     },
     "T018": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
       ]
     },
     "T019": {
-      "expected_files": [
-        "tests/contract/test_dispatch_source.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/contract/test_dispatch_source.py"
       ]
     },
     "T020": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/core.py",
         "tests/support/journey.py",
@@ -153,1225 +157,1272 @@
         "tests/support/defects.py",
         "acceptance/test_claude_local_real.py",
         "acceptance/test_claude_local_observe_real.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T021": {
-      "expected_files": [
-        "tests/contract/test_approval_surface.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/contract/test_approval_surface.py"
       ]
     },
     "T022": {
-      "expected_files": [
-        "src/software_factory/core.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py"
       ]
     },
     "T023": {
-      "expected_files": [
-        "tests/contract/test_status_writes.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/contract/test_status_writes.py"
       ]
     },
     "T024": {
-      "expected_files": [
-        "tests/unit/test_order_book.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
       ]
     },
     "T025": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/core.py",
         "src/software_factory/lifecycle.py",
         "tests/unit/test_actors.py",
         "tests/contract/test_store_seam.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T026": {
-      "expected_files": [
-        "tests/unit/test_order_book.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_order_book.py"
       ]
     },
     "T027": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/sqlite_store.py",
         "src/software_factory/core.py",
         "src/software_factory/lifecycle.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T028": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T029": {
-      "expected_files": [
-        "tests/unit/test_errors.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_errors.py"
       ]
     },
     "T030": {
-      "expected_files": [
-        "src/software_factory/errors.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/errors.py"
       ]
     },
     "T031": {
-      "expected_files": [
-        "tests/unit/test_errors.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_errors.py"
       ]
     },
     "T032": {
-      "expected_files": [
-        "src/software_factory/cli_codes.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_codes.py"
       ]
     },
     "T033": {
-      "expected_files": [
-        "tests/unit/test_config.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_config.py"
       ]
     },
     "T034": {
-      "expected_files": [
-        "src/software_factory/config.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/config.py"
       ]
     },
     "T035": {
-      "expected_files": [
-        "tests/unit/test_config.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_config.py"
       ]
     },
     "T036": {
-      "expected_files": [
-        "src/software_factory/config.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/config.py"
       ]
     },
     "T037": {
-      "expected_files": [
-        "tests/unit/test_config.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_config.py"
       ]
     },
     "T038": {
-      "expected_files": [
-        "src/software_factory/config.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/config.py"
       ]
     },
     "T039": {
-      "expected_files": [
-        "tests/unit/test_runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
       ]
     },
     "T040": {
-      "expected_files": [
-        "src/software_factory/runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runner_home.py"
       ]
     },
     "T041": {
-      "expected_files": [
-        "tests/unit/test_runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
       ]
     },
     "T042": {
-      "expected_files": [
-        "src/software_factory/runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runner_home.py"
       ]
     },
     "T043": {
-      "expected_files": [
-        "tests/unit/test_runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
       ]
     },
     "T044": {
-      "expected_files": [
-        "src/software_factory/runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runner_home.py"
       ]
     },
     "T045": {
-      "expected_files": [
-        "tests/unit/test_runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
       ]
     },
     "T046": {
-      "expected_files": [
-        "src/software_factory/runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runner_home.py"
       ]
     },
     "T047": {
-      "expected_files": [
-        "tests/unit/test_runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_runner_home.py"
       ]
     },
     "T048": {
-      "expected_files": [
-        "src/software_factory/runner_home.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runner_home.py"
       ]
     },
     "T049": {
-      "expected_files": [
-        "tests/integration/test_launch_refused.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_launch_refused.py"
       ]
     },
     "T050": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/runner.py",
         "src/software_factory/core.py",
         "tests/fakes/runner.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T051": {
-      "expected_files": [
-        "tests/integration/test_launch_refused.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_launch_refused.py"
       ]
     },
     "T052": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/runners/claude_local.py",
         "tests/integration/test_claude_local_crash.py",
         "acceptance/test_claude_local_real.py",
         "acceptance/test_claude_local_observe_real.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T053": {
-      "expected_files": [
-        "tests/integration/test_claude_local_launch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch.py"
       ]
     },
     "T054": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/runners/claude_local.py",
         "src/software_factory/runners/claude_local_args.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T055": {
-      "expected_files": [
-        "tests/integration/test_claude_local_launch_races.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch_races.py"
       ]
     },
     "T056": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/runners/claude_local.py",
         "src/software_factory/runners/claude_local_control.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T057": {
-      "expected_files": [
-        "tests/integration/test_claude_local_lookup.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_lookup.py"
       ]
     },
     "T058": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
       ]
     },
     "T059": {
-      "expected_files": [
-        "tests/integration/test_observation_release.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_observation_release.py"
       ]
     },
     "T060": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
       ]
     },
     "T061": {
-      "expected_files": [
-        "tests/integration/test_claude_local_text.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_text.py"
       ]
     },
     "T062": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/runner.py",
         "src/software_factory/runners/claude_local_control.py",
         "tests/fakes/runner.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T063": {
-      "expected_files": [
-        "tests/unit/test_verification_checks.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_verification_checks.py"
       ]
     },
     "T064": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/verification_checks.py",
         "src/software_factory/verification.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T065": {
-      "expected_files": [
-        "tests/integration/test_local_git_verifier.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_local_git_verifier.py"
       ]
     },
     "T066": {
-      "expected_files": [
-        "src/software_factory/verifiers/local_git.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
       ]
     },
     "T067": {
-      "expected_files": [
-        "tests/unit/test_acceptance_wrapper.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_acceptance_wrapper.py"
       ]
     },
     "T068": {
-      "expected_files": [
-        "scripts/acceptance_claude_local.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "scripts/acceptance_claude_local.py"
       ]
     },
     "T069": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T070": {
-      "expected_files": [
-        "tests/unit/test_errors.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_errors.py"
       ]
     },
     "T071": {
-      "expected_files": [
-        "src/software_factory/errors.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/errors.py"
       ]
     },
     "T072": {
-      "expected_files": [
-        "tests/unit/test_fake_runner.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_fake_runner.py"
       ]
     },
     "T073": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/runner.py",
         "tests/fakes/runner.py",
         "tests/integration/test_observe.py",
         "tests/integration/test_run_concurrency.py",
         "tests/unit/test_order_book.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T074": {
-      "expected_files": [
-        "tests/unit/test_store_commit.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store_commit.py"
       ]
     },
     "T075": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/sqlite_store.py",
         "tests/support/audit.py",
         "tests/contract/test_store_seam.py",
         "tests/unit/test_book_audit.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T076": {
-      "expected_files": [
-        "tests/unit/test_store_commit.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store_commit.py"
       ]
     },
     "T077": {
-      "expected_files": [
-        "src/software_factory/sqlite_store.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
       ]
     },
     "T078": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T079": {
-      "expected_files": [
-        "src/software_factory/run_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/run_control.py"
       ]
     },
     "T080": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T081": {
-      "expected_files": [
-        "src/software_factory/run_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/run_control.py"
       ]
     },
     "T082": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T083": {
-      "expected_files": [
-        "src/software_factory/run_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/run_control.py"
       ]
     },
     "T084": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T085": {
-      "expected_files": [
-        "src/software_factory/run_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/run_control.py"
       ]
     },
     "T086": {
-      "expected_files": [
-        "tests/integration/test_cancel_teardown.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cancel_teardown.py"
       ]
     },
     "T087": {
-      "expected_files": [
-        "src/software_factory/run_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/run_control.py"
       ]
     },
     "T088": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T089": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
       ]
     },
     "T090": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T091": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
       ]
     },
     "T092": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T093": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
       ]
     },
     "T094": {
-      "expected_files": [
-        "tests/integration/test_transcript_capture.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
       ]
     },
     "T095": {
-      "expected_files": [
-        "src/software_factory/runners/claude_local_control.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
       ]
     },
     "T096": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T097": {
-      "expected_files": [
-        "tests/unit/test_entry_points.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_entry_points.py"
       ]
     },
     "T098": {
-      "expected_files": [
-        "src/software_factory/entry_points.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/entry_points.py"
       ]
     },
     "T099": {
-      "expected_files": [
-        "tests/contract/test_no_entry_points.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/contract/test_no_entry_points.py"
       ]
     },
     "T100": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "pyproject.toml",
         "uv.lock",
         "src/software_factory/cli.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T101": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T102": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T103": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T104": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/cli.py",
         "src/software_factory/cli_codes.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T105": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T106": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T107": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T108": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T109": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T110": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T111": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T112": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T113": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T114": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T115": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T116": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T117": {
-      "expected_files": [
-        "tests/unit/test_user_settings.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_user_settings.py"
       ]
     },
     "T118": {
-      "expected_files": [
-        "src/software_factory/user_settings.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/user_settings.py"
       ]
     },
     "T119": {
-      "expected_files": [
-        "tests/unit/test_user_settings.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_user_settings.py"
       ]
     },
     "T120": {
-      "expected_files": [
-        "src/software_factory/user_settings.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/user_settings.py"
       ]
     },
     "T121": {
-      "expected_files": [
-        "tests/unit/test_user_settings.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_user_settings.py"
       ]
     },
     "T122": {
-      "expected_files": [
-        "src/software_factory/user_settings.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/user_settings.py"
       ]
     },
     "T123": {
-      "expected_files": [
-        "tests/unit/test_cli_parse.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
       ]
     },
     "T124": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T125": {
-      "expected_files": [
-        "tests/contract/test_no_dispatch_allow.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/contract/test_no_dispatch_allow.py"
       ]
     },
     "T126": {
-      "expected_files": [
-        "tests/unit/test_cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_dispatch.py"
       ]
     },
     "T127": {
-      "expected_files": [
-        "src/software_factory/cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_dispatch.py"
       ]
     },
     "T128": {
-      "expected_files": [
-        "tests/unit/test_cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_dispatch.py"
       ]
     },
     "T129": {
-      "expected_files": [
-        "src/software_factory/cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_dispatch.py"
       ]
     },
     "T130": {
-      "expected_files": [
-        "tests/unit/test_cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_dispatch.py"
       ]
     },
     "T131": {
-      "expected_files": [
-        "src/software_factory/cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_dispatch.py"
       ]
     },
     "T132": {
-      "expected_files": [
-        "tests/unit/test_cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_dispatch.py"
       ]
     },
     "T133": {
-      "expected_files": [
-        "src/software_factory/cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_dispatch.py"
       ]
     },
     "T134": {
-      "expected_files": [
-        "tests/unit/test_cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_dispatch.py"
       ]
     },
     "T135": {
-      "expected_files": [
-        "src/software_factory/cli_dispatch.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_dispatch.py"
       ]
     },
     "T136": {
-      "expected_files": [
-        "tests/integration/test_cli_journey.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
       ]
     },
     "T137": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T138": {
-      "expected_files": [
-        "tests/integration/test_cli_journey.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
       ]
     },
     "T139": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T140": {
-      "expected_files": [
-        "tests/integration/test_cli_journey.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
       ]
     },
     "T141": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T142": {
-      "expected_files": [
-        "tests/integration/test_cli_journey.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
       ]
     },
     "T143": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T144": {
-      "expected_files": [
-        "tests/integration/test_cli_journey.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
       ]
     },
     "T145": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T146": {
-      "expected_files": [
-        "tests/integration/test_cli_journey.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
       ]
     },
     "T147": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T148": {
-      "expected_files": [
-        "tests/integration/test_cli_journey.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
       ]
     },
     "T149": {
-      "expected_files": [
-        "src/software_factory/cli.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
       ]
     },
     "T150": {
-      "expected_files": [
-        "tests/unit/test_cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_report.py"
       ]
     },
     "T151": {
-      "expected_files": [
-        "src/software_factory/cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_report.py"
       ]
     },
     "T152": {
-      "expected_files": [
-        "tests/unit/test_cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_report.py"
       ]
     },
     "T153": {
-      "expected_files": [
-        "src/software_factory/cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_report.py"
       ]
     },
     "T154": {
-      "expected_files": [
-        "tests/unit/test_cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_report.py"
       ]
     },
     "T155": {
-      "expected_files": [
-        "src/software_factory/cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_report.py"
       ]
     },
     "T156": {
-      "expected_files": [
-        "tests/unit/test_cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_report.py"
       ]
     },
     "T157": {
-      "expected_files": [
-        "src/software_factory/cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli_report.py"
       ]
     },
     "T158": {
-      "expected_files": [
-        "tests/unit/test_cli_report.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_cli_report.py"
       ]
     },
     "T159": {
+      "depends_on_packages": [
+        "."
+      ],
       "expected_files": [
         "src/software_factory/cli_report.py",
         "src/software_factory/cli.py"
-      ],
-      "depends_on_packages": [
-        "."
       ]
     },
     "T160": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T161": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T162": {
-      "expected_files": [
-        "tests/unit/test_acceptance_wrapper.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/unit/test_acceptance_wrapper.py"
       ]
     },
     "T163": {
-      "expected_files": [
-        "scripts/acceptance_claude_local.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "scripts/acceptance_claude_local.py"
       ]
     },
     "T164": {
-      "expected_files": [
-        "acceptance/test_sf_real.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "acceptance/test_sf_real.py"
       ]
     },
     "T165": {
-      "expected_files": [
-        "specs/007-order-cli/measures.md"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "specs/007-order-cli/measures.md"
       ]
     },
     "T166": {
-      "expected_files": [
-        "tests/contract/test_sc_coverage.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/contract/test_sc_coverage.py"
       ]
     },
     "T167": {
-      "expected_files": [
-        "tests/support/coverage_map.py"
-      ],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": [
+        "tests/support/coverage_map.py"
       ]
     },
     "T168": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T169": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T170": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
-      ]
+      ],
+      "expected_files": []
     },
     "T171": {
-      "expected_files": [],
       "depends_on_packages": [
         "."
+      ],
+      "expected_files": []
+    },
+    "T172": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/contract/test_store_seam.py",
+        "tests/unit/test_order_book.py",
+        "tests/integration/test_cancel_teardown.py",
+        "tests/integration/test_claude_local_crash.py",
+        "tests/integration/test_claude_local_launch.py",
+        "tests/integration/test_core_concurrency.py",
+        "tests/integration/test_core_crash_points.py",
+        "tests/integration/test_crash_points.py",
+        "tests/integration/test_dispatch_concurrency.py",
+        "tests/integration/test_dispatch_launch.py",
+        "tests/integration/test_observe.py",
+        "tests/integration/test_resolve.py",
+        "tests/integration/test_run_concurrency.py",
+        "tests/integration/test_runner_text.py",
+        "tests/integration/test_verify_concurrency.py",
+        "tests/integration/test_verify_order.py",
+        "tests/integration/test_verify_real_git.py",
+        "tests/integration/test_refusal_sweep.py",
+        "tests/integration/test_tamper.py",
+        "tests/unit/test_dispatch_checks.py",
+        "tests/unit/test_procs_kill.py",
+        "tests/unit/test_procs_survivor.py",
+        "tests/journeys/test_crash_recover.py"
+      ]
+    },
+    "T173": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/contract/test_status_writes.py"
+      ]
+    },
+    "T174": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/core.py",
+        "src/software_factory/lifecycle.py"
       ]
     }
   }

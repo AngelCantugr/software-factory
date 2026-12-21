@@ -69,7 +69,7 @@ def make_launching_after_failed_launch(core, runner):
     order_id, sealed_hash = make_sealed(core)
     runner.raise_on_launch(RuntimeError("boom"))
     with pytest.raises(FactoryError) as err:
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     assert err.value.code == "LAUNCH_OUTCOME_UNKNOWN", f"precondition failed: {err.value.code!r}"
     return order_id
 
@@ -126,7 +126,7 @@ def test_resolve_not_found_goes_failed(core, store, runner):
     ), "failed event: actor core, launching -> failed, reason LAUNCH_NOT_FOUND (FR-020; plan-sourced)"
 
     with pytest.raises(FactoryError) as again:
-        core.dispatch("operator", order_id, {"request_hash": order_hash(core, store, order_id)})
+        core.dispatch("operator", order_id, {"request_hash": order_hash(core, store, order_id), "source": "operator_signal"})
     assert again.value.code == "ALREADY_DISPATCHED", "a failed order is not dispatched again"
     assert runner.launch_count(order_id) == 1
 
@@ -165,7 +165,7 @@ def test_resolve_wrong_state_and_actor(core, store, runner):
     draft_id = core.create_order("model", dict(FIELDS))
     sealed_id, _ = make_sealed(core)
     running_id, running_hash = make_sealed(core)
-    core.dispatch("operator", running_id, {"request_hash": running_hash})
+    core.dispatch("operator", running_id, {"request_hash": running_hash, "source": "operator_signal"})
     assert store.read_order(running_id)["status"] == "running", "precondition"
 
     for label, oid in (("draft", draft_id), ("sealed", sealed_id), ("running", running_id)):
@@ -213,7 +213,7 @@ def test_live_marker_makes_resolve_inconclusive(core, store, runner, fixed_clock
 
     def dispatcher():
         try:
-            result["status"] = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+            result["status"] = core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
         except BaseException as exc:  # noqa: BLE001 - surfaced by the assertions below
             result["error"] = exc
 

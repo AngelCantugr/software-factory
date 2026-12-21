@@ -47,7 +47,7 @@ def swarm_dispatch(root, log, targets, results_path):
         for order_id, request_hash in targets:
             outcome = _outcome(
                 lambda o=order_id, h=request_hash: core.dispatch(
-                    "operator", o, {"request_hash": h}
+                    "operator", o, {"request_hash": h, "source": "operator_signal"}
                 )
             )
             _write_line(out, {"order_id": order_id, "outcome": outcome})
@@ -71,7 +71,7 @@ def _mixed_op(core, op, order_id, request_hash):
             "operator", order_id, {"intent": FIELDS["intent"] + "!"}
         ),
         "dispatch": lambda: core.dispatch(
-            "operator", order_id, {"request_hash": request_hash}
+            "operator", order_id, {"request_hash": request_hash, "source": "operator_signal"}
         ),
         "cancel": lambda: core.cancel_order("operator", order_id),
         "resolve": lambda: core.resolve("core", order_id),

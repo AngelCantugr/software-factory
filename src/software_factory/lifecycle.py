@@ -16,6 +16,8 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "closed": frozenset(),
 }
 
+# The one status no transition targets: where every order starts (create_order's first status).
+INITIAL_STATUS = "draft"
 
 ACTORS: frozenset[str] = frozenset({"model", "operator", "core"})
 
@@ -35,6 +37,8 @@ ALLOWED_ACTORS: dict[str, frozenset[str]] = {
     "get_order": ACTORS,
     "get_events": ACTORS,
     "list_orders": ACTORS,
+    "sealed_hash": frozenset({"operator"}),
+    "list_artefacts": frozenset({"operator"}),
 }
 
 

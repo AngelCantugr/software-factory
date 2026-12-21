@@ -120,11 +120,11 @@ def _orders_by_status(core, runner):
     draft = core.create_order("operator", dict(FIELDS))
     sealed, _ = _sealed(core)
     running, running_hash = _sealed(core)
-    core.dispatch("operator", running, {"request_hash": running_hash})
+    core.dispatch("operator", running, {"request_hash": running_hash, "source": "operator_signal"})
     launching, launching_hash = _sealed(core)
     runner.raise_on_launch(RuntimeError("boom"))
     with pytest.raises(FactoryError):
-        core.dispatch("operator", launching, {"request_hash": launching_hash})
+        core.dispatch("operator", launching, {"request_hash": launching_hash, "source": "operator_signal"})
     return {"draft": draft, "sealed": sealed, "running": running, "launching": launching}
 
 
@@ -174,7 +174,7 @@ def _running_order(core, runner, clock):
     fields = {**FIELDS, "launch_description": dict(SEALED_LAUNCH)}
     order_id = core.create_order("operator", fields)
     sealed_hash = core.seal_order("operator", order_id)
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     return order_id
 
 
@@ -444,7 +444,7 @@ def test_timeout_records_then_stops(
     fixed_clock.advance(seconds=1000)
     dispatched_at = fixed_clock.now
     runner.hook = lambda: fixed_clock.advance(seconds=30)
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     runner.poll_returns(Poll(state, None))
     at_cancel = []
     runner.on_cancel = lambda: at_cancel.append(
@@ -644,7 +644,7 @@ def _failed_with_late_handle(core, store, runner, clock):
     order_id = core.create_order("operator", {**FIELDS, "launch_description": dict(SEALED_LAUNCH)})
     sealed_hash = core.seal_order("operator", order_id)
     runner.hook = lambda: _seed(store, order_id, "failed", "failed", reason="LAUNCH_NOT_FOUND")
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     return order_id
 
 

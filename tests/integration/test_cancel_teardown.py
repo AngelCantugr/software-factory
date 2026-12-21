@@ -106,7 +106,7 @@ def _sealed(core):
 def _running(core, runner):
     runner.launch_returns(HANDLE)
     order_id, sealed_hash = _sealed(core)
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     return order_id
 
 
@@ -523,7 +523,7 @@ def _late_handle(core, store, runner):
     runner.launch_returns(HANDLE)
     order_id, sealed_hash = _sealed(core)
     runner.hook = lambda: _end(store, order_id, "failed", "LAUNCH_NOT_FOUND")
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     assert _types(store, order_id)[-1] == "late_handle", "setup: the handle arrived late"
     return order_id
 
@@ -532,7 +532,7 @@ def _failed_without_handle(core, store, runner):
     runner.raise_on_launch(RuntimeError("launch outcome unknown"))
     order_id, sealed_hash = _sealed(core)
     with pytest.raises(FactoryError):
-        core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+        core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     core.resolve("core", order_id)  # the fake's lookup finds nothing
     return order_id
 

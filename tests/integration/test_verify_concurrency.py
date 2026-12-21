@@ -123,7 +123,7 @@ class _World:
         setup = self.core()
         self.order_id = setup.create_order("operator", dict(FIELDS))
         sealed = setup.seal_order("operator", self.order_id)
-        setup.dispatch("operator", self.order_id, {"request_hash": sealed})
+        setup.dispatch("operator", self.order_id, {"request_hash": sealed, "source": "operator_signal"})
         self.runner.poll_returns(Poll("finished", None))
         setup.observe_order("core", self.order_id)
         _script(self.verifier, self.order_id, exit_code)

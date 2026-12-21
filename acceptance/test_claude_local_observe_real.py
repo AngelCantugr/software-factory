@@ -122,7 +122,7 @@ def test_real_observe_cancel_timeout(tmp_path):
         request_hash = core.seal_order("operator", order_id)
         # Before the launch, so that a failed one is torn down too.
         order_ids.append(order_id)
-        status = core.dispatch("operator", order_id, {"request_hash": request_hash})
+        status = core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
         assert status == "running", f"dispatch must end running, got {status!r}"
         return order_id
 
