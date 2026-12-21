@@ -462,3 +462,60 @@ def test_seal_still_accepts_correctly_typed_draft(core_factory, store_root):
     core.seal_order("operator", order_id)
 
     assert Store(store_root).read_order(order_id)["status"] == "sealed"
+
+
+# --- Sealing fills the predicate branch (FR-003) ------------------------------------------
+# FR-003 says the deliverable predicate is the branch, at least one commit past base, and the
+# verify commands. Filling a missing branch from target_branch (factory/<order id>) is
+# plan-sourced, not FR-003 text: specs/006-verification-results/spec.md lines 218-221 (a
+# missing `branch` is `invalid_predicate`), core.py seal setting target_branch =
+# factory/<order id> before request_hash, and tasks.md T193/T194.
+
+def _branchless_predicate():
+    return {k: v for k, v in FIELDS["deliverable_predicate"].items() if k != "branch"}
+
+
+def test_seal_fills_the_predicate_branch(core_factory, store_root):
+    core = core_factory()
+    order_id = _draft(core, deliverable_predicate=_branchless_predicate())
+    core.seal_order("operator", order_id)
+
+    request = Store(store_root).read_request(order_id)
+    expected_branch = f"factory/{order_id}"
+
+    # FR-003: a branchless predicate gets the target branch as its branch
+    assert request["target_branch"] == expected_branch
+    assert request["deliverable_predicate"].get("branch") == expected_branch, (
+        "sealing a draft whose predicate has no branch must set predicate branch to "
+        f"factory/<order id> = {expected_branch!r} (FR-003); "
+        f"got predicate {request['deliverable_predicate']!r}"
+    )
+    # the rest of the predicate is untouched
+    assert {k: v for k, v in request["deliverable_predicate"].items() if k != "branch"} == (
+        _branchless_predicate()
+    ), "filling the branch must not alter the other predicate parts (FR-003)"
+
+    # Plan-sourced (see section comment): the filled branch is hashed with the request
+    stored_hash = request["request_hash"]
+    assert stored_hash == request_hash(request)
+    other = {**request, "deliverable_predicate": {**request["deliverable_predicate"],
+                                                  "branch": "factory/other"}}
+    # Guards request_hash's coverage of the predicate branch, not seal itself.
+    assert request_hash(other) != stored_hash, (
+        "the predicate branch must be covered by request_hash (FR-003)"
+    )
+
+
+def test_seal_keeps_a_named_predicate_branch(core_factory, store_root):
+    core = core_factory()
+    order_id = _draft(core)  # FIELDS predicate names branch "factory/x"
+    core.seal_order("operator", order_id)
+
+    request = Store(store_root).read_request(order_id)
+
+    # FR-003: a predicate that already names a branch keeps it unchanged
+    assert request["deliverable_predicate"]["branch"] == "factory/x", (
+        "sealing must not overwrite a branch the draft predicate already names (FR-003)"
+    )
+    assert request["deliverable_predicate"] == FIELDS["deliverable_predicate"]
+    assert request["target_branch"] == f"factory/{order_id}"

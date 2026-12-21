@@ -1,6 +1,9 @@
-"""FR-018: the repository ships no entry point a model session can reach."""
+"""FR-001 (amends 001 FR-018): the repository ships exactly one entry point, the `sf` console script."""
 
+import ast
 import importlib
+import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,9 +16,33 @@ def _find(project_dir: Path) -> list:
     return [str(f) for f in fn(project_dir)]
 
 
-def test_repo_has_no_entry_points():
+def test_repo_has_exactly_the_sf_entry_point():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project.get("scripts") == {"sf": "software_factory.cli:main"}, (
+        f"FR-001: [project.scripts] must be exactly the sf script; got: {project.get('scripts')!r}"
+    )
+    assert "gui-scripts" not in project, "FR-001: no [project.gui-scripts] allowed"
+    assert "entry-points" not in project, "FR-001: no [project.entry-points] allowed"
+    assert not list((ROOT / "src").rglob("__main__.py")), "FR-001: no __main__.py module allowed"
+
     findings = _find(ROOT)
-    assert findings == [], f"FR-018: repository must ship no entry point; found: {findings}"
+    assert findings == [], f"FR-001: the scanner must report nothing beyond sf; found: {findings}"
+
+    cli = ROOT / "src" / "software_factory" / "cli.py"
+    assert cli.is_file(), "FR-001: src/software_factory/cli.py (target of sf) must exist"
+    tree = ast.parse(cli.read_text(encoding="utf-8"), filename=str(cli))
+    imported = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imported.append(node.module)
+    foreign = sorted(
+        {n.split(".")[0] for n in imported}
+        - set(sys.stdlib_module_names)
+        - {"software_factory", "__future__"}
+    )
+    assert foreign == [], f"FR-001: cli.py may import only software_factory and the stdlib; found {foreign}"
 
 
 def test_scan_ignores_venv_git_and_test_fixtures(tmp_path):

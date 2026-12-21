@@ -121,3 +121,56 @@ def test_relative_from_import_is_ignored(tmp_path):
     assert "rel_sibling.py" not in text, f"'from .mcp import x' was flagged: {text!r}"
     assert "rel_dot_only.py" not in text, f"'from . import server' was flagged: {text!r}"
     assert "rel_parent.py" not in text, f"'from ..http import server' was flagged: {text!r}"
+
+
+SF_SCRIPT = '[project.scripts]\nsf = "software_factory.cli:main"\n'
+_HEADER = '[project]\nname = "demo"\nversion = "0"\n\n'
+
+
+def _write_pyproject(project_dir: Path, body: str) -> None:
+    (project_dir / "pyproject.toml").write_text(_HEADER + body)
+
+
+def test_allows_only_the_sf_script(tmp_path):
+    """FR-001 (amends 001 FR-018): exactly `sf = software_factory.cli:main` is allowed; all else reported."""
+    # The one allowed entry point alone is clean.
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    _write_pyproject(allowed, SF_SCRIPT)
+    assert _find(allowed) == "", f"FR-001: the sf script alone must be clean; got: {_find(allowed)!r}"
+
+    # An extra console script next to sf is reported by name.
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    _write_pyproject(extra, SF_SCRIPT + 'factory-cli = "demo.cli:main"\n')
+    text = _find(extra)
+    assert "factory-cli" in text, f"FR-001: a second console script not reported; got: {text!r}"
+
+    # The name `sf` pointing anywhere else is not the allowed entry point.
+    wrong_target = tmp_path / "wrong_target"
+    wrong_target.mkdir()
+    _write_pyproject(wrong_target, '[project.scripts]\nsf = "evil.module:main"\n')
+    assert _count(wrong_target) >= 1, "FR-001: sf with a target other than software_factory.cli:main must be reported"
+
+    # `sf` under gui-scripts or an entry-point group is not the allowed console script.
+    gui = tmp_path / "gui"
+    gui.mkdir()
+    _write_pyproject(gui, '[project.gui-scripts]\nsf = "software_factory.cli:main"\n')
+    assert _count(gui) >= 1, "FR-001: sf as a [project.gui-scripts] entry must be reported"
+
+    group = tmp_path / "group"
+    group.mkdir()
+    _write_pyproject(group, SF_SCRIPT + '[project.entry-points."factory.plugins"]\nplug = "demo.plug:load"\n')
+    text = _find(group)
+    assert "factory.plugins" in text, f"FR-001: an entry-point group not reported beside sf; got: {text!r}"
+
+    # A __main__.py and a server/MCP import are still reported when the sf script is present.
+    src = tmp_path / "src_case"
+    pkg = src / "src" / "demo"
+    pkg.mkdir(parents=True)
+    _write_pyproject(src, SF_SCRIPT)
+    (pkg / "__main__.py").write_text("print('hi')\n")
+    (pkg / "srv_mcp.py").write_text("import mcp\n")
+    text = _find(src)
+    assert "__main__.py" in text, f"FR-001: __main__.py not reported beside sf; got: {text!r}"
+    assert "srv_mcp.py" in text, f"FR-001: MCP import not reported beside sf; got: {text!r}"

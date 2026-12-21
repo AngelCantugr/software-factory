@@ -23,12 +23,17 @@ class Config:
     artefact_root: str | None = None
 
 
+def pw_home() -> Path:
+    """The user's home from the password database, never ``$HOME``."""
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
 def data_dir(environ: Mapping[str, str]) -> Path:
     """``$SF_HOME`` when set, else ``<password-database home>/.software-factory`` (never ``$HOME``)."""
     override = environ.get("SF_HOME")
     if override:
         return Path(override)
-    return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".software-factory"
+    return pw_home() / ".software-factory"
 
 
 def _read(directory: Path) -> dict[str, object]:

@@ -36,6 +36,8 @@ SKIPPED_DIRS = frozenset({".venv", ".git", "tests"})
 
 _CONFIG_TABLES = ("scripts", "gui-scripts")
 
+ALLOWED_SCRIPT = ("sf", "software_factory.cli:main")
+
 
 def _config_findings(project_dir: Path) -> Iterator[str]:
     pyproject = project_dir / "pyproject.toml"
@@ -43,7 +45,9 @@ def _config_findings(project_dir: Path) -> Iterator[str]:
         return
     project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
     for table in _CONFIG_TABLES:
-        for name in project.get(table, {}):
+        for name, target in project.get(table, {}).items():
+            if table == "scripts" and (name, target) == ALLOWED_SCRIPT:
+                continue
             yield f"{pyproject}: [project.{table}] entry {name!r}"
     for group in project.get("entry-points", {}):
         yield f"{pyproject}: [project.entry-points] group {group!r}"
