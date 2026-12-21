@@ -52,7 +52,8 @@ pytestmark = pytest.mark.skipif(
 DEFAULT_MODEL = "claude-haiku-5-5"
 BRIEF = (
     "Create one file named hello.txt in the current directory containing the single line 'hello', "
-    "commit it with the message 'add hello', then stop. Do nothing else."
+    "commit it with the message 'add hello'. Also write a file named report.md in the current directory "
+    "saying in one line what you did, and commit it on the same branch, then stop. Do nothing else."
 )
 FR010_LOCATIONS = (
     ".ssh",
@@ -295,6 +296,8 @@ def test_real_sf_order_journey():
             BRIEF,
             "--model",
             model,
+            "--report",
+            "report.md",
             "--verify",
             "test -f hello.txt",
             _fr010_probe_command(),
@@ -323,6 +326,8 @@ def test_real_sf_order_journey():
             "Never dispatched: this order exists to test the compound command.",
             "--model",
             model,
+            "--report",
+            "report.md",
             "--verify",
             "true",
         )

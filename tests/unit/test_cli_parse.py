@@ -24,7 +24,7 @@ from tests.support.raw_db import raw
 
 # FR-002: the nine commands, each with a valid argument list.
 VALID = {
-    ("order", "new"): ["order", "new", "--intent", "Do it", "--brief", "Brief text", "--verify", "pytest"],
+    ("order", "new"): ["order", "new", "--intent", "Do it", "--brief", "Brief text", "--verify", "pytest", "--report", "report.md"],
     ("order", "seal"): ["order", "seal", "ord_0000000000000001"],
     ("order", "dispatch"): ["order", "dispatch", "ord_0000000000000001"],
     ("order", "status"): ["order", "status", "ord_0000000000000001"],
@@ -356,7 +356,7 @@ def _refused(world, capsys, argv, code, field=None):
     assert _counts(world.home) == world.counts, f"FR-003: a refused `order new` must create no order or event (code {code})"
 
 
-NEW = ["order", "new", "--intent", "T", "--brief", "B", "--verify", "V"]
+NEW = ["order", "new", "--intent", "T", "--brief", "B", "--verify", "V", "--report", "report.md"]
 
 
 def test_order_new_creates_draft(world, capsys):
@@ -386,7 +386,7 @@ def test_order_new_creates_draft(world, capsys):
     content = "Line one\n  indented line two\n\nlast line\n"
     (world.repo / "brief.md").write_text(content)
     sha2 = _commit_all(world.repo)
-    status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--from", "brief.md", "--verify", "V")
+    status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--from", "brief.md", "--verify", "V", "--report", "report.md")
     assert status == 0, f"FR-003: --from a file inside the tree must succeed: {text!r}"
     assert fields["uncommitted_changes"] == "false" and fields["base_sha"] == sha2
     (world.repo / "brief.md").write_text("changed afterwards\n")
@@ -403,7 +403,7 @@ def test_order_new_brief_source_runner_and_time_limit(world, capsys):
     # FR-003: exactly one brief source; both, or neither, is usage: exit 64, usage printed, nothing created.
     (world.repo / "brief.md").write_text("text")
     for extra in (["--brief", "B", "--from", "brief.md"], []):
-        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--verify", "V", *extra)
+        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--verify", "V", "--report", "report.md", *extra)
         assert status == 64, f"FR-003: {extra or 'no source'} must exit 64, got {status}: {text!r}"
         assert "usage" in text.lower(), f"FR-003: usage must be printed; got {text!r}"
         assert _counts(world.home) == world.counts, "FR-003: a usage error creates nothing"
@@ -453,24 +453,24 @@ def test_order_new_brief_source_runner_and_time_limit(world, capsys):
 def test_order_new_source_refusals(world, capsys):
     repo = world.repo
     # A URL.
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "https://example.com/brief.md", "--verify", "V"], "UNSUPPORTED_SOURCE")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "https://example.com/brief.md", "--verify", "V", "--report", "report.md"], "UNSUPPORTED_SOURCE")
     # A path outside the repository.
     outside = world.tmp / "outside.md"
     outside.write_text("outside text")
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", str(outside), "--verify", "V"], "INVALID_SOURCE")
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "../outside.md", "--verify", "V"], "INVALID_SOURCE")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", str(outside), "--verify", "V", "--report", "report.md"], "INVALID_SOURCE")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "../outside.md", "--verify", "V", "--report", "report.md"], "INVALID_SOURCE")
     # A symlink, even one that points at a regular file inside the repository.
     (repo / "real.md").write_text("real text")
     (repo / "link.md").symlink_to(repo / "real.md")
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "link.md", "--verify", "V"], "INVALID_SOURCE")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "link.md", "--verify", "V", "--report", "report.md"], "INVALID_SOURCE")
     # A missing file.
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "nope.md", "--verify", "V"], "SOURCE_NOT_FOUND")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "nope.md", "--verify", "V", "--report", "report.md"], "SOURCE_NOT_FOUND")
     # 256 KiB + 1 byte.
     (repo / "big.md").write_bytes(b"a" * (KIB256 + 1))
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "big.md", "--verify", "V"], "SOURCE_TOO_LARGE")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "big.md", "--verify", "V", "--report", "report.md"], "SOURCE_TOO_LARGE")
     # Exactly 256 KiB is accepted and frozen whole.
     (repo / "edge.md").write_bytes(b"a" * KIB256)
-    status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--from", "edge.md", "--verify", "V")
+    status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--from", "edge.md", "--verify", "V", "--report", "report.md")
     assert status == 0, f"FR-003: exactly 256 KiB must be accepted; got {status}: {text!r}"
     assert _orders(world)[fields["order_id"]][1]["brief"] == "a" * KIB256, "FR-003: the 256 KiB file is frozen whole"
 
@@ -479,12 +479,12 @@ def test_order_new_field_refusals(world, capsys, monkeypatch):
     repo = world.repo
     (repo / "empty.md").write_text("")
     # Empty --from file, and an empty typed brief: MISSING_FIELD brief.
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "empty.md", "--verify", "V"], "MISSING_FIELD", "brief")
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "", "--verify", "V"], "MISSING_FIELD", "brief")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "empty.md", "--verify", "V", "--report", "report.md"], "MISSING_FIELD", "brief")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "", "--verify", "V", "--report", "report.md"], "MISSING_FIELD", "brief")
     # No --intent although a source and a verify command are given: a refusal, not a usage error.
-    _refused(world, capsys, ["order", "new", "--brief", "B", "--verify", "V"], "MISSING_FIELD", "intent")
+    _refused(world, capsys, ["order", "new", "--brief", "B", "--verify", "V", "--report", "report.md"], "MISSING_FIELD", "intent")
     # No --verify although intent and source are given.
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B"], "MISSING_FIELD", "verify")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B", "--report", "report.md"], "MISSING_FIELD", "verify")
     # No --model and none configured.
     (world.home / "config.json").write_text(json.dumps({"runner_home": str(world.tmp / "runner-home")}))
     _refused(world, capsys, NEW, "MISSING_FIELD", "model")
@@ -530,7 +530,7 @@ def test_order_seal_prints_hash_and_refuses_secrets(world, capsys):
     (world.repo / "secret.md").write_text(f"Use this token: {SECRET}\n")
     _commit_all(world.repo)
     for source in (["--brief", f"token {SECRET}"], ["--from", "secret.md"]):
-        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", *source, "--verify", "V")
+        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", *source, "--verify", "V", "--report", "report.md")
         assert status == 0, f"edge case 'secret pattern': the secret is only refused at seal, not at new; got {status}: {text!r}"
         secret_id = fields["order_id"]
         status, refused, text = _sf(capsys, "order", "seal", secret_id)
@@ -573,7 +573,7 @@ def test_order_new_contract_pins(world, capsys):
     outside_dir.mkdir()
     (outside_dir / "brief.md").write_text("outside text")
     (world.repo / "linkdir").symlink_to(outside_dir, target_is_directory=True)
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "linkdir/brief.md", "--verify", "V"], "INVALID_SOURCE")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--from", "linkdir/brief.md", "--verify", "V", "--report", "report.md"], "INVALID_SOURCE")
 
     # An explicitly empty --runner is not the default runner: MISSING_FIELD runner.
     _refused(world, capsys, [*NEW, "--runner", ""], "MISSING_FIELD", "runner")
@@ -770,7 +770,7 @@ def test_repeated_verify_keeps_every_command(world, capsys):
         (["--verify", "A", "B", "--verify", "C"], ["A", "B", "C"]),  # both forms mixed
     ]
     for verify_args, expected in cases:
-        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--brief", "B", *verify_args)
+        status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--brief", "B", "--report", "report.md", *verify_args)
         assert status == 0, f"FR-003: `order new {' '.join(verify_args)}` must succeed, got {status}: {text!r}"
         stored = _orders(world)[fields["order_id"]][1]
         cmds = [v["cmd"] for v in stored["deliverable_predicate"]["verify"]]
@@ -793,4 +793,4 @@ def test_repeated_verify_keeps_every_command(world, capsys):
 def test_empty_verify_value_is_refused_missing_field(world, capsys, verify_args):
     # FR-003: any empty --verify value is MISSING_FIELD verify, exit 2, and creates no order
     # (`_refused` asserts the store's order and event counts are unchanged).
-    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B", *verify_args], "MISSING_FIELD", "verify")
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B", "--report", "report.md", *verify_args], "MISSING_FIELD", "verify")

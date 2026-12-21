@@ -104,7 +104,7 @@ def test_three_commands_one_prompt_to_running(journey, capsys, monkeypatch):
     stdin = NoStdin()
     monkeypatch.setattr(sys, "stdin", stdin)
 
-    status, new, text = _sf(capsys, "order", "new", "--intent", "Add health", "--brief", "Do it", "--verify", "pytest")
+    status, new, text = _sf(capsys, "order", "new", "--intent", "Add health", "--brief", "Do it", "--verify", "pytest", "--report", "report.md")
     assert status == 0 and new.get("status") == "draft", f"SC-001: command 1 (order new) must create a draft; got {text!r}"
     order_id = new["order_id"]
     status, sealed, text = _sf(capsys, "order", "seal", order_id)
@@ -154,7 +154,7 @@ from tests.support.audit import assert_clean
 
 
 def _new(capsys, verify="true", seal=True):
-    status, fields, text = _sf(capsys, "order", "new", "--intent", "Add health", "--brief", "Do it", "--verify", verify)
+    status, fields, text = _sf(capsys, "order", "new", "--intent", "Add health", "--brief", "Do it", "--verify", verify, "--report", "report.md")
     assert status == 0, f"setup: order new failed: {text!r}"
     order_id = fields["order_id"]
     if seal:
@@ -164,29 +164,8 @@ def _new(capsys, verify="true", seal=True):
 
 
 def _new_deliverable(capsys, journey, verify):
-    """A sealed order whose predicate can reach `delivered`.
-
-    `order new` writes no `tasks` or `report_path`, and the core marks those rows `invalid_predicate`,
-    so an order made by `order new` can only end `partial`; the tests that need `delivered` seal
-    through the core instead (reported as a finding, not asserted here).
-    """
-    repo = Path.cwd()
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
-    core = _test_core(journey)
-    order_id = core.create_order(
-        "operator",
-        {
-            "intent": "Add health", "brief": "Do it", "repo": top, "base_sha": head, "runner_id": RUNNER_ID,
-            "launch_description": {"model": "model-x"},
-            "deliverable_predicate": {
-                "min_commits_past_base": 1, "pr": "optional", "tasks": [], "report_path": "report.md",
-                "verify": [{"cmd": verify, "expect": "0"}],
-            },
-        },
-    )
-    core.seal_order("operator", order_id)
-    return order_id
+    """A sealed order placed with `--report report.md`, so its predicate can reach `delivered`."""
+    return _new(capsys, verify)
 
 
 def _dispatched(capsys, journey, verify="true", deliverable=False):
