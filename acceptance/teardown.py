@@ -9,19 +9,33 @@ every step is attempted for every order id, the errors are collected and raised 
 import json
 import os
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 
 
-def _run(argv: Sequence[str], cwd: str | PathLike[str]) -> str:
+def _run(
+    argv: Sequence[str],
+    cwd: str | PathLike[str],
+    env: Mapping[str, str] | None = None,
+) -> str:
     return subprocess.run(
-        list(argv), cwd=cwd, check=True, capture_output=True, text=True
+        list(argv),
+        cwd=cwd,
+        env=None if env is None else dict(env),
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
 
 
-def _session_ids(claude: str, names: set[str], repo: str | PathLike[str]) -> list[str]:
-    listing = json.loads(_run([claude, "agents", "--json", "--all"], repo))
+def _session_ids(
+    claude: str,
+    names: set[str],
+    repo: str | PathLike[str],
+    env: Mapping[str, str] | None = None,
+) -> list[str]:
+    listing = json.loads(_run([claude, "agents", "--json", "--all"], repo, env))
     try:
         return [s["id"] for s in listing if s.get("name") in names]
     except (AttributeError, KeyError, TypeError) as exc:
@@ -64,8 +78,13 @@ def teardown(
     order_ids: Sequence[str],
     root: str | PathLike[str],
     repo: str | PathLike[str],
+    env: Mapping[str, str] | None = None,
 ) -> None:
-    """Raise one error after attempting everything when any step failed or a session remains."""
+    """Raise one error after attempting everything when any step failed or a session remains.
+
+    ``env`` is the environment of every ``claude`` call: the acceptance run passes the runner's, with
+    ``HOME`` the runner home, so the sessions the runner started are the ones listed and removed.
+    """
     for oid in order_ids:
         _check_order_id(oid)
     worktrees = {oid: _worktree(root, oid) for oid in order_ids}
@@ -74,18 +93,18 @@ def teardown(
 
     def attempt(argv: Sequence[str]) -> None:
         try:
-            _run(argv, repo)
+            _run(argv, repo, env if argv[0] == claude else None)
         except (OSError, subprocess.CalledProcessError) as exc:
             errors.append(f"{' '.join(argv[:2])}: {exc}")
 
     try:
-        ids = _session_ids(claude, names, repo)
+        ids = _session_ids(claude, names, repo, env)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         ids = []
         errors.append(f"initial listing: {exc}")
     for session_id in ids:
         try:
-            _run([claude, "stop", session_id], repo)
+            _run([claude, "stop", session_id], repo, env)
         except (OSError, subprocess.CalledProcessError) as exc:
             errors.append(f"stop {session_id}: {exc}")
         else:
@@ -100,7 +119,7 @@ def teardown(
             attempt(["git", "worktree", "remove", "--force", str(worktrees[oid])])
         attempt(["git", "branch", "-D", f"factory/{oid}"])
     try:
-        remaining = _session_ids(claude, names, repo)
+        remaining = _session_ids(claude, names, repo, env)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         errors.append(f"final listing: {exc}")
     else:

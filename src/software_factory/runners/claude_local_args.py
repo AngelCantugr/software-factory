@@ -1,5 +1,6 @@
 """Launch-argument validation for the claude-local runner (FR-004, FR-005, FR-006, FR-007, FR-011)."""
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -8,6 +9,15 @@ from pathlib import PurePosixPath
 from software_factory.runners._proc import RunnerError
 
 ENV_ALLOWLIST = ("PATH", "HOME", "USER")
+# What the session's own settings file denies (FR-011), as hashing.py canonicalises it.
+SETTINGS_FILE = "settings.json"
+SETTINGS_BYTES = json.dumps(
+    {"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}},
+    sort_keys=True,
+    separators=(",", ":"),
+    ensure_ascii=False,
+    allow_nan=False,
+).encode("utf-8")
 # A session id as the CLI lists it, which is also the handle the runner returns.
 SESSION_ID = re.compile(r"[0-9a-f]{8}")
 # An order's checkout is <root>/<order_id>/<CHECKOUT_DIR>.
@@ -94,3 +104,13 @@ def parse_launch_args(order_id: str, launch_description: object) -> LaunchArgs:
 def build_env(environ: Mapping[str, str]) -> dict[str, str]:
     """Return only the allowlisted variables that are set in ``environ`` (FR-006)."""
     return {name: environ[name] for name in ENV_ALLOWLIST if name in environ}
+
+
+def build_runner_env(environ: Mapping[str, str], runner_home: str) -> dict[str, str]:
+    """The allowlisted variables with ``HOME`` replaced by the runner home (research R11)."""
+    return {**build_env(environ), "HOME": runner_home}
+
+
+def build_launch_env(environ: Mapping[str, str], runner_home: str) -> dict[str, str]:
+    """``build_runner_env`` plus the runner-context marker, for the ``--bg`` call only."""
+    return {**build_runner_env(environ, runner_home), "SF_RUNNER_CONTEXT": "1"}

@@ -13,6 +13,7 @@ from tests.integration._claude_local_helpers import (
     make_repo,
     make_runner,
     make_wrapper,
+    runner_home_kwargs,
     start_calls,
 )
 
@@ -60,6 +61,7 @@ def _lookup_runner(base, claude, sleeps, **extra):
         claude=str(claude),
         env=_env(base),
         sleep=sleeps.append,
+        **runner_home_kwargs(base),
         **extra,
     )
 
@@ -242,3 +244,110 @@ def test_lookup_refuses_unsafe_order_ids_without_touching_the_cli(tmp_path):
         with pytest.raises(RunnerError):
             runner.lookup(bad)
     assert calls(log) == [], "an unsafe id must be refused before the CLI is invoked"
+
+
+_HOME_RECORDING_GIT = """#!{python}
+import json, os, sys
+with open({out!r}, "a") as handle:
+    handle.write(json.dumps({{"argv": sys.argv[1:], "home": os.environ.get("HOME")}}) + "\\n")
+os.execv({git!r}, [{git!r}] + sys.argv[1:])
+"""
+
+
+def test_claude_subprocesses_use_runner_home(tmp_path, monkeypatch):
+    """FR-008, research R11: claude calls and `_last_activity` use the runner home; factory git keeps the operator home."""
+    import os
+    import re
+    import shutil
+    from datetime import datetime, timezone
+
+    from software_factory.runners._proc import RunnerError
+    from tests.fakes.claude_stub import set_state
+    from tests.support import signal_guard
+
+    guard = signal_guard.install(monkeypatch)  # `cancel` signals real processes in the checkout
+    operator_home = str(tmp_path)
+    runner_home = runner_home_kwargs(tmp_path)["runner_home"]
+    git_out_path = tmp_path / "git-homes.jsonl"
+    git_bin = tmp_path / "bin" / "git"
+    git_bin.parent.mkdir(exist_ok=True)
+    git_bin.write_text(
+        _HOME_RECORDING_GIT.format(
+            python=sys.executable, out=str(git_out_path), git=shutil.which("git")
+        )
+    )
+    git_bin.chmod(0o755)
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    runner = make_runner(tmp_path, wrapper, _env(tmp_path), git=git_bin)
+    description = launch_description(repo, sha)
+
+    handle = runner.launch(ORDER_ID, description)
+    set_state(log, handle, "done", keep_process=False)
+    checkout = tmp_path / "runner-root" / ORDER_ID / "work"
+    (checkout / "left-by-the-run.txt").write_text("uncommitted\n")
+    session_id = json.loads((tmp_path / "stub.log.sessions").read_text())[0]["sessionId"]
+    project = re.sub(r"[/._]", "-", os.path.realpath(checkout))  # research R5
+    wanted, decoy = 1_700_000_000, 1_600_000_000
+    for home, mtime in ((runner_home, wanted), (tmp_path, decoy)):
+        transcript = home / ".claude" / "projects" / project / f"{session_id}.jsonl"
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        transcript.write_text("{}\n")
+        os.utime(transcript, (mtime, mtime))
+
+    looked_up = runner.lookup(ORDER_ID)
+    polled = runner.poll(ORDER_ID, handle)
+    runner.cancel(ORDER_ID, handle)
+    try:
+        runner.collect(ORDER_ID, handle, description)
+        collect_error = None
+    except RunnerError as exc:
+        collect_error = exc
+    runner.release(ORDER_ID, handle, description)
+
+    assert looked_up == handle, "lookup must still find the launched session (FR-008)"
+    assert guard.refused == [], "no foreign process may be signalled"
+    homes: dict[str, set[str]] = {}
+    for call in calls(log):
+        homes.setdefault(call["argv"][0], set()).add(call["env"]["HOME"])
+    assert {"agents", "stop", "rm"} <= set(homes), (
+        f"the sequence must have run `agents`, `stop` and `rm`, saw {sorted(homes)}"
+    )
+    for command in ("agents", "stop", "rm"):
+        assert homes[command] == {str(runner_home)}, (
+            f"`claude {command}` must run with HOME=<runner home> {str(runner_home)!r}, "
+            f"got {sorted(homes[command])} (FR-008; plan-sourced: research R11)"
+        )
+    started = [c for c in calls(log) if "--bg" in c["argv"]]
+    assert [c["env"]["HOME"] for c in started] == [str(runner_home)], (
+        "`claude --bg` must run with HOME=<runner home> (FR-008)"
+    )
+    assert polled.last_activity == datetime.fromtimestamp(wanted, timezone.utc), (
+        "`_last_activity` must read the transcript under the runner home's .claude/projects, "
+        f"not the operator home's; poll returned {polled.last_activity!r} "
+        "(FR-008; plan-sourced: research R11)"
+    )
+
+    git_calls = [
+        json.loads(line) for line in git_out_path.read_text().splitlines() if line
+    ]
+    assert git_calls, "the factory's own git calls must have been recorded"
+    assert {c["home"] for c in git_calls} == {operator_home}, (
+        "the factory's git calls (worktree, branch reads, leftovers commit) must keep the operator "
+        f"HOME {operator_home!r}, saw {sorted({c['home'] for c in git_calls})} "
+        "(FR-008; plan-sourced: research R11)"
+    )
+    commits = [c["argv"] for c in git_calls if "commit" in c["argv"]]
+    assert collect_error is None, (
+        "collect must commit the leftovers although the operator HOME holds no git identity: the "
+        f"identity is passed with -c (research R11); it raised {collect_error!r}"
+    )
+    assert commits, "collect must have committed the leftovers with a git commit call"
+    for argv in commits:
+        config = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "-c"]
+        assert any(c.startswith("user.name=") for c in config) and any(
+            c.startswith("user.email=") for c in config
+        ), (
+            "the leftovers commit must pass its identity explicitly with `-c user.name=` and "
+            f"`-c user.email=`, got {argv} (plan-sourced: research R11, tasks.md T057)"
+        )

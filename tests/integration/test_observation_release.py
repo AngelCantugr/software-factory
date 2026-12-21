@@ -35,6 +35,7 @@ from tests.integration._claude_local_helpers import (
     make_git_logger,
     make_repo,
     make_wrapper,
+    runner_home_kwargs,
     start_calls,
 )
 from tests.support import signal_guard
@@ -144,7 +145,12 @@ def _timeouts(**bounds):
 def _runner(base, claude, **extra):
     from software_factory.runners.claude_local import ClaudeLocalRunner
 
-    kwargs = {"root": base / "runner-root", "env": _env(base), "claude": str(claude)}
+    kwargs = {
+        "root": base / "runner-root",
+        "env": _env(base),
+        "claude": str(claude),
+        **runner_home_kwargs(base),
+    }
     return ClaudeLocalRunner(**{**kwargs, **extra})
 
 
@@ -199,7 +205,7 @@ def _assert_cancelled(runner, handle, what):
 
 @pytest.mark.parametrize("session_count", [0, 1, 2])
 def test_cancel_stops_only_this_orders_sessions(tmp_path, signals, session_count):
-    """FR-004, FR-007, SC-002: `stop` then `rm` once per session of the order, no other session."""
+    """FR-004, FR-007, SC-002, FR-013: `stop` once per session of the order, never `rm`, no other session."""
     wrapper, log, handle = _launched(tmp_path)
     (entry,) = _sessions(log)
     second = "00000000" if handle != "00000000" else "11111111"
@@ -216,8 +222,32 @@ def test_cancel_stops_only_this_orders_sessions(tmp_path, signals, session_count
     ]  # fmt: skip
     _write_sessions(log, [*ours, *others])
     runner = _runner(tmp_path, wrapper)
-    # SC-002: with two sessions, 20 cancels in all, the first four of them concurrent.
-    concurrent, repeats = (4, 16) if session_count == 2 else (1, 1)
+    # SC-002: with two sessions, 20 cancels in all: the first one alone, then four concurrent, then
+    # the rest.
+    concurrent, repeats = (4, 15) if session_count == 2 else (1, 1)
+
+    outcomes = [_try(runner.cancel, ORDER_ID, handle)]
+
+    assert outcomes == [(None, None)], (
+        f"cancel of {session_count} session(s) must return normally, got {outcomes}"
+    )
+    ran = _stops_and_removals(log)
+    assert [argv for argv in ran if argv[0] == "rm"] == [], (
+        f"cancel must never run `claude rm` (FR-013; research R10), ran {ran}"
+    )
+    assert sorted(ran) == sorted(["stop", session["id"]] for session in ours), (
+        f"the first cancel must run `stop` exactly once for each of this order's {session_count} "
+        f"session(s) and nothing else (FR-013, R10), ran {ran}"
+    )
+    other_ids = {s["id"] for s in others}
+    stopped = [
+        {k: v for k, v in session.items() if k not in ("pid", "status")}
+        for session in ours
+    ]
+    assert _sessions(log) == [*stopped, *others], (
+        "after a stop-only cancel this order's sessions stay listed (stopped, no process) and "
+        "every session that is not this order's is left exactly as it was"
+    )
 
     with ThreadPoolExecutor(max_workers=concurrent) as pool:
         outcomes = list(
@@ -225,35 +255,69 @@ def test_cancel_stops_only_this_orders_sessions(tmp_path, signals, session_count
         )
 
     assert outcomes == [(None, None)] * concurrent, (
-        f"cancel of {session_count} session(s) must return normally, got {outcomes}"
+        f"concurrent cancels must each return normally, got {outcomes}"
     )
-    ran = _stops_and_removals(log)
-    for session in ours:
-        for_session = [argv for argv in ran if argv[1:] == [session["id"]]]
-        assert for_session == [["stop", session["id"]], ["rm", session["id"]]], (
-            f"cancel must run `stop` then `rm` once each for session {session['id']}, "
-            f"ran {for_session}"
-        )
-    assert len(ran) == 2 * session_count, (
-        f"cancel must stop and remove only this order's {session_count} session(s), "
-        f"ran {ran}"
-    )
-    assert _sessions(log) == others, (
-        "every session that is not this order's must be left exactly as it was"
-    )
-
     outcomes = [_try(runner.cancel, ORDER_ID, handle) for _ in range(repeats)]
 
     assert outcomes == [(None, None)] * repeats, (
         f"a repeated cancel must succeed again, got {outcomes}"
     )
-    assert _stops_and_removals(log) == ran, (
-        "once the order has no session, repeated cancels must stop and remove nothing"
+    assert not [argv for argv in _stops_and_removals(log) if argv[0] == "rm"], (
+        "repeated cancels must never run `claude rm` either (FR-013)"
     )
-    assert _sessions(log) == others
+    assert not [argv for argv in _stops_and_removals(log) if argv[1] in other_ids]
+    assert _sessions(log) == [*stopped, *others]
     assert signals.refused == [], (
         f"cancel signalled a foreign process: {signals.refused}"
     )
+
+
+@pytest.mark.parametrize("state", ["working", "done"])
+def test_cancel_stops_only_and_rm_runs_in_release(tmp_path, signals, state):
+    """FR-013, research R10: cancel runs `stop` only and confirms from the listing; `rm` runs in release."""
+    repo, wrapper, log, handle, description = _launched_with_work(tmp_path)
+    if state == "working":
+        (entry,) = _sessions(log)
+        _write_sessions(log, [{**entry, "state": "working", "pid": 999999, "status": "busy"}])
+    runner = _runner(tmp_path, wrapper)
+    before = len(calls(log))
+
+    _assert_cancelled(runner, handle, f"a {state} session")
+
+    during_cancel = calls(log)[before:]
+    commands = [c["argv"] for c in during_cancel]
+    assert ["stop", handle] in commands, (
+        f"cancel must run `claude stop {handle}`, ran {commands}"
+    )
+    assert not [argv for argv in commands if argv[:1] == ["rm"]], (
+        f"cancel must not run `claude rm`; it belongs to release (FR-013, R10), ran {commands}"
+    )
+    stop_at = commands.index(["stop", handle])
+    assert any(argv[:1] == ["agents"] for argv in commands[stop_at + 1 :]), (
+        "cancel must read the listing again after `stop` to confirm the stop (FR-013, R10), "
+        f"ran {commands}"
+    )
+    (still_listed,) = _sessions(log)
+    assert still_listed["id"] == handle and "pid" not in still_listed and (
+        "status" not in still_listed
+    ), (
+        "after cancel the session stays listed, stopped and without a process: nothing removed it"
+    )
+    assert _checkout(tmp_path).is_dir(), "cancel must leave the checkout for release"
+
+    _assert_released(runner, handle, description, f"release after cancel of a {state} session")
+
+    after_release = [c["argv"] for c in calls(log)[before + len(during_cancel) :]]
+    assert ["stop", handle] in after_release and ["rm", handle] in after_release, (
+        f"release must run `claude stop` and `claude rm` for the session, ran {after_release}"
+    )
+    assert after_release.index(["stop", handle]) < after_release.index(["rm", handle]), (
+        "release must stop the session before it removes it"
+    )
+    assert [argv for argv in _stops_and_removals(log) if argv[0] == "rm"] == [["rm", handle]], (
+        "`claude rm` must have run exactly once in all, and in release (FR-013, R10)"
+    )
+    assert _sessions(log) == [], "release must leave no session of the order listed"
 
 
 # Reads its faults on every call, so a test can clear them between two cancels.
@@ -407,7 +471,13 @@ from tests.support import signal_guard
 
 config = json.loads(sys.argv[1])
 guard = signal_guard.install(pytest.MonkeyPatch(), killable=config["killable"])
-runner = ClaudeLocalRunner(root=config["root"], env=config["env"], claude=config["claude"])
+runner = ClaudeLocalRunner(
+    root=config["root"],
+    env=config["env"],
+    claude=config["claude"],
+    runner_home=config["runner_home"],
+    artefact_root=config["artefact_root"],
+)
 try:
     runner.cancel(config["order_id"], config["handle"])
     error = None
@@ -440,6 +510,8 @@ def test_cancel_spares_its_own_ancestors(tmp_path, spawn):
         "root": str(tmp_path / "runner-root"),
         "env": _env(tmp_path),
         "claude": str(wrapper),
+        "runner_home": str(runner_home_kwargs(tmp_path)["runner_home"]),
+        "artefact_root": str(runner_home_kwargs(tmp_path)["artefact_root"]),
         "order_id": ORDER_ID,
         "handle": handle,
         "report": str(report),

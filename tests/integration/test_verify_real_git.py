@@ -103,7 +103,7 @@ def test_story_one_on_a_real_repository(
         {"stub": runner},
         clock=fixed_clock,
         ids=fixed_ids,
-        verifier=LocalGitVerifier(root=verify_root),
+        verifier=LocalGitVerifier(root=verify_root, runner_home=tmp_path / "verify-home"),
     )
 
     def finished(branch: str) -> str:

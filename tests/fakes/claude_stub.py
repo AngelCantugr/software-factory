@@ -30,6 +30,8 @@ State files live next to ``STUB_LOG`` so they survive across processes (each cal
 of listing calls, used by mode ``delay``).
 """
 
+import contextlib
+import fcntl
 import json
 import os
 import sys
@@ -69,6 +71,25 @@ def _record(argv):
         handle.write(json.dumps(entry) + "\n")
 
 
+@contextlib.contextmanager
+def _state_lock(log=None):
+    """Hold an exclusive flock on ``<STUB_LOG>.lock`` so concurrent stub processes serialise."""
+    log = log or _log_path()
+    if log is None:
+        yield
+        return
+    with _sibling(log, ".lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def _write_atomic(path, text):
+    """Write via a temp file and ``os.replace`` so a reader never sees a half-written file."""
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp.write_text(text)
+    os.replace(temp, path)
+
+
 def _load_sessions(path):
     if path is None or not path.exists():
         return []
@@ -77,7 +98,7 @@ def _load_sessions(path):
 
 def _save_sessions(path, sessions):
     if path is not None:
-        path.write_text(json.dumps(sessions))
+        _write_atomic(path, json.dumps(sessions))
 
 
 def _entry(session_id, name, cwd):
@@ -98,14 +119,16 @@ def _start(argv):
     name = argv[argv.index("-n") + 1] if "-n" in argv else "unnamed"
     path = _state_path(".sessions")
     entry = _entry(uuid.uuid4().hex[:8], name, os.path.realpath(os.getcwd()))
-    _save_sessions(path, [*_load_sessions(path), entry])
+    with _state_lock():
+        _save_sessions(path, [*_load_sessions(path), entry])
     print(f"backgrounded · {entry['id']} · {name}")
 
 
 def _drop(session_id):
     """`claude rm <id>`: remove the session from the listing state."""
     path = _state_path(".sessions")
-    _save_sessions(path, [s for s in _load_sessions(path) if s["id"] != session_id])
+    with _state_lock():
+        _save_sessions(path, [s for s in _load_sessions(path) if s["id"] != session_id])
 
 
 def _drop_process(session):
@@ -116,24 +139,26 @@ def _drop_process(session):
 def _stop(session_id):
     """`claude stop <id>`: a finished or failed session keeps its state (s7-findings.md Q1, Q4)."""
     path = _state_path(".sessions")
-    sessions = _load_sessions(path)
-    for session in sessions:
-        if session["id"] == session_id:
-            if session["state"] in ("working", "blocked"):
-                session["state"] = "stopped"
-            _drop_process(session)
-    _save_sessions(path, sessions)
+    with _state_lock():
+        sessions = _load_sessions(path)
+        for session in sessions:
+            if session["id"] == session_id:
+                if session["state"] in ("working", "blocked"):
+                    session["state"] = "stopped"
+                _drop_process(session)
+        _save_sessions(path, sessions)
 
 
 def set_state(log_path, session_id, state, *, keep_process):
     """Test control, not a CLI command: set one session's ``state`` without logging a call."""
     path = _sibling(Path(log_path), ".sessions")
-    sessions = _load_sessions(path)
-    session = next(s for s in sessions if s["id"] == session_id)
-    session["state"] = state
-    if not keep_process:
-        _drop_process(session)
-    _save_sessions(path, sessions)
+    with _state_lock(Path(log_path)):
+        sessions = _load_sessions(path)
+        session = next(s for s in sessions if s["id"] == session_id)
+        session["state"] = state
+        if not keep_process:
+            _drop_process(session)
+        _save_sessions(path, sessions)
 
 
 def _next_listing_count():
@@ -141,8 +166,9 @@ def _next_listing_count():
     path = _state_path(".listings")
     if path is None:
         return 1
-    count = (int(path.read_text()) if path.exists() else 0) + 1
-    path.write_text(str(count))
+    with _state_lock():
+        count = (int(path.read_text()) if path.exists() else 0) + 1
+        _write_atomic(path, str(count))
     return count
 
 
@@ -155,7 +181,8 @@ def _list(argv, mode):
     if mode == "delay" and count <= int(os.environ.get("STUB_DELAY", "0")):
         print("[]")
         return
-    sessions = _load_sessions(_state_path(".sessions"))
+    with _state_lock():
+        sessions = _load_sessions(_state_path(".sessions"))
     entries = [s for s in sessions if cwd is None or s["cwd"] == cwd]
     if mode == "dup":
         entries = entries + [
