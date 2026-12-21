@@ -794,3 +794,20 @@ def test_empty_verify_value_is_refused_missing_field(world, capsys, verify_args)
     # FR-003: any empty --verify value is MISSING_FIELD verify, exit 2, and creates no order
     # (`_refused` asserts the store's order and event counts are unchanged).
     _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B", "--report", "report.md", *verify_args], "MISSING_FIELD", "verify")
+
+
+@pytest.mark.parametrize("report", ["docs/out.md", "reports/run-1.md"])
+def test_order_new_stores_the_given_report_path(world, capsys, report):
+    # FR-003 (A-001): report_path is the --report value as given, not a default, and tasks is [].
+    status, fields, text = _sf(capsys, "order", "new", "--intent", "T", "--brief", "B", "--verify", "V", "--report", report)
+    assert status == 0, f"FR-003: `order new --report {report}` must succeed, got {status}: {text!r}"
+    _, _, draft = _new_order(world, fields)
+    predicate = draft["deliverable_predicate"]
+    assert predicate["report_path"] == report, f"FR-003: report_path must be the --report value {report!r}; got {predicate}"
+    assert predicate["tasks"] == [], f"FR-003: the predicate's tasks must be an empty list; got {predicate}"
+
+
+@pytest.mark.parametrize("report", [" ", "\t"])
+def test_whitespace_report_is_refused_missing_field(world, capsys, report):
+    # FR-003 (A-001): a blank --report is an empty report path: MISSING_FIELD report, exit 2, nothing created.
+    _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B", "--verify", "V", "--report", report], "MISSING_FIELD", "report")
