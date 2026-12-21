@@ -7,6 +7,7 @@
 # PAID: steps 3 and 4 start two short Claude sessions. Prints one PASS/FAIL/INFO line per step and no
 # secret, path content or model text. Paste the output into research.md R3 "Result".
 # The runner home is kept (it becomes the real one); the throwaway repo is removed.
+# This script is the documented way to create and sign in the runner home until spec 007 PR 5 replaces it.
 set -u
 
 real_home=$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
