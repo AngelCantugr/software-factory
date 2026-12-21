@@ -589,3 +589,53 @@ def test_non_object_claude_json_fails_launch_untouched(tmp_path):
     assert start_calls(log) == [], "no `claude --bg` may run when .claude.json is not an object"
     assert document.read_text() == "[]", "the non-object .claude.json must be left as it was"
     assert set(home.iterdir()) == before, "no temporary file may be left in the runner home"
+
+
+def test_runner_home_lock_is_shared_across_runner_roots(tmp_path):
+    """plan-sourced: contract runner-hardening.md step 2a.
+
+    Step 2a: "Under a runner-home-wide lock (`realpath(runner_home)`, not the order lock), read-modify-write
+    the trust flag ... then re-read it and raise a bare `RunnerError` if the flag is missing." The lock
+    protects the runner home's `.claude.json`, so it must be one lock per runner home, whatever runner
+    root a runner uses: a second runner (another root, same home) must wait behind the first.
+    """
+    from software_factory.runners._proc import RunnerError
+    from software_factory.runners.claude_local import ClaudeLocalRunner, Timeouts
+
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    home = runner_home_kwargs(tmp_path)["runner_home"]
+    holder = make_runner(tmp_path, wrapper, _env(tmp_path))
+    other = ClaudeLocalRunner(
+        root=tmp_path / "other-runner-root",
+        claude=str(wrapper),
+        env=_env(tmp_path),
+        timeouts=Timeouts(lock=0.5),
+        **runner_home_kwargs(tmp_path),
+    )
+
+    (tmp_path / "runner-root").mkdir(mode=0o700)  # a launch makes the root; the bare lock needs it
+    with holder._runner_home_lock():
+        handle, exc = try_launch(other, "ord-0002", launch_description(repo, sha, "ord-0002"))
+
+    assert handle is None and type(exc) is RunnerError, (
+        "a runner with another root but the same runner home must wait behind the held runner-home "
+        f"lock and fail with a bare RunnerError once its bounded wait is spent, got {handle!r}/{exc!r} "
+        "(plan-sourced: contract runner-hardening.md step 2a)"
+    )
+    assert exc.args == () and exc.__cause__ is None, (
+        "the lock-wait failure must be a bare RunnerError (plan-sourced: contract runner-hardening.md step 2a)"
+    )
+    assert start_calls(log) == [], (
+        "no `claude --bg` may start while another runner holds the runner-home lock "
+        "(plan-sourced: contract runner-hardening.md step 2a)"
+    )
+
+    # Once released, the same runner proceeds and its trust flag is written to the shared home.
+    handle, exc = try_launch(other, "ord-0003", launch_description(repo, sha, "ord-0003"))
+    assert exc is None and handle, f"after release the launch must succeed, raised {exc!r}"
+    projects = _trusted(home)[1]
+    assert _is_trusted(projects, tmp_path / "other-runner-root" / "ord-0003" / "work"), (
+        "the trust flag must be in the shared <runner home>/.claude.json "
+        "(plan-sourced: contract runner-hardening.md step 2a; research R11)"
+    )

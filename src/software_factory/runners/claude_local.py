@@ -286,32 +286,45 @@ class ClaudeLocalRunner(ClaudeLocalControl):
         return self._lock("repo", os.path.realpath(repo))
 
     def _runner_home_lock(self) -> contextlib.AbstractContextManager[None]:
-        """Exclusive lock for read-modify-write of the runner home's ``.claude.json`` (R11)."""
-        return self._lock("runner-home", os.path.realpath(self._runner_home))
+        """Exclusive lock, shared by every runner on this runner home, for ``.claude.json`` (R11)."""
+        return self._flocked(Path(os.path.realpath(self._runner_home)), None)
 
     def _order_lock(self, order_id: str) -> contextlib.AbstractContextManager[None]:
         """Exclusive lock held across one order's whole launch decision (one session per order)."""
         return self._lock("order", order_id)
 
-    @contextlib.contextmanager
-    def _lock(self, kind: str, name: str) -> Iterator[None]:
-        """Hold an exclusive flock, kept under the runner root and never in the repository.
+    def _lock(self, kind: str, name: str) -> contextlib.AbstractContextManager[None]:
+        """Hold an exclusive flock, kept under the runner root and never in the repository."""
+        key = hashlib.sha256(os.fsencode(name)).hexdigest()
+        return self._flocked(self._root / ".locks", f"{kind}-{key}.lock", private_dir=True)
 
-        A symlink at the lock directory or file is refused and any failure to lock, including
-        a holder that outlasts the bounded wait (FR-016), is a bare RunnerError.
+    @contextlib.contextmanager
+    def _flocked(
+        self, directory: Path, filename: str | None, *, private_dir: bool = False
+    ) -> Iterator[None]:
+        """Hold an exclusive flock on ``directory/filename``, or on ``directory`` itself.
+
+        With no ``filename`` the (already canonical) directory is the lock object, so a runner
+        home is locked without adding an entry to it. A symlink at the lock directory (when
+        ``private_dir`` makes it) or file is refused and any failure to lock, including a
+        holder that outlasts the bounded wait (FR-016), is a bare RunnerError.
         """
         fd = -1
         failed = False
         try:
-            locks = self._root / ".locks"
-            self._ensure_private_dir(locks)
-            key = hashlib.sha256(os.fsencode(name)).hexdigest()
-            fd = os.open(
-                locks / f"{kind}-{key}.lock",
-                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
-                0o600,
-            )
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
+            if private_dir:
+                self._ensure_private_dir(directory)
+            if filename is None:
+                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                is_expected = stat.S_ISDIR(os.fstat(fd).st_mode)
+            else:
+                fd = os.open(
+                    directory / filename,
+                    os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    0o600,
+                )
+                is_expected = stat.S_ISREG(os.fstat(fd).st_mode)
+            if not is_expected:
                 failed = True
             else:
                 self._flock_within_bound(fd)

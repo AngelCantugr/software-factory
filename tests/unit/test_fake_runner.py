@@ -261,3 +261,57 @@ def test_observation_methods_are_logged_and_scriptable(tmp_path):
         for other in OBSERVATION_PARAMETERS:
             if other != failing:
                 _call(raising, other, "order-r")
+
+
+def test_save_transcripts_scripted_and_counted(tmp_path):
+    from software_factory.runners._proc import RunnerError
+
+    # FR-013: save_transcripts is a required Runner method taking these parameters.
+    declared = getattr(port.Runner, "save_transcripts", None)
+    assert declared is not None, "FR-013: the Runner interface must declare save_transcripts"
+    assert list(inspect.signature(declared).parameters) == [
+        "self", "order_id", "handle", "launch_description",
+    ], "FR-013: Runner.save_transcripts must take order_id, handle, launch_description"
+    missing_types = [n for n in ("Saved", "SavedFile") if not hasattr(port, n)]
+    assert missing_types == [], f"FR-013: software_factory.runner must export {missing_types}"
+
+    saved_file = port.SavedFile(rel_path="transcripts/main.jsonl", sha256="ab" * 32, bytes=12)
+    assert (saved_file.rel_path, saved_file.sha256, saved_file.bytes) == (
+        "transcripts/main.jsonl", "ab" * 32, 12,
+    )
+    scripted = port.Saved((saved_file,), ("TRANSCRIPT_UNSAFE",))
+    assert (scripted.files, scripted.problems) == ((saved_file,), ("TRANSCRIPT_UNSAFE",))
+
+    log = tmp_path / "save.jsonl"
+    runner = FakeRunner(log)
+    description = {"cmd": "x"}
+
+    # Default: nothing scripted means a session with no transcript.
+    assert runner.save_transcripts("order-s", "h", description) == port.Saved(
+        (), ("TRANSCRIPT_ABSENT",)
+    ), "FR-015/FR-013: the unscripted fake reports Saved((), ('TRANSCRIPT_ABSENT',))"
+
+    # Scripted result is returned as given.
+    runner.save_transcripts_returns(scripted)
+    assert runner.save_transcripts("order-s", "h", description) == scripted
+
+    # Scripted failure raises RunnerError, and the attempt is still counted.
+    runner.raise_on_save_transcripts(RunnerError())
+    with pytest.raises(RunnerError):
+        runner.save_transcripts("order-s", "h", description)
+    assert runner.save_transcripts_count("order-s") == 3
+    assert runner.save_transcripts_count("order-other") == 0
+
+    # Shared call log: counted beside cancel and release, in call order, durable across instances.
+    runner.cancel("order-t", "h")
+    runner.save_transcripts("order-t", "h", description)
+    runner.release("order-t", "h", description)
+    assert [r["method"] for r in _records(log) if r["order_id"] == "order-t"] == [
+        "cancel", "save_transcripts", "release",
+    ]
+    again = FakeRunner(log)
+    assert (
+        again.cancel_count("order-t"),
+        again.save_transcripts_count("order-t"),
+        again.release_count("order-t"),
+    ) == (1, 1, 1)

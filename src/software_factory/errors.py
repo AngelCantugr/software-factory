@@ -41,6 +41,8 @@ class ReasonCode(StrEnum):
     RUNNER_HOME_UNSET = "RUNNER_HOME_UNSET"
     RUNNER_HOME_UNSAFE = "RUNNER_HOME_UNSAFE"
     RUNNER_AUTH_MISSING = "RUNNER_AUTH_MISSING"
+    # Added by 007-order-cli (a transcript that could not be saved or recorded).
+    TRANSCRIPT_NOT_SAVED = "TRANSCRIPT_NOT_SAVED"
 
 
 class FactoryError(Exception):

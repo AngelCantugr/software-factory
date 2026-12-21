@@ -16,6 +16,8 @@ EXPECTED_CODES = {
     "VERIFY_IN_PROGRESS",
     # Added by 007-order-cli PR 3 (FR-008, FR-010): the runner-home launch refusals.
     "RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING",
+    # Added by 007-order-cli PR 4 (FR-014): a failed transcript save refuses teardown.
+    "TRANSCRIPT_NOT_SAVED",
 }
 
 
@@ -115,3 +117,15 @@ def test_cli_only_codes_kept_out_of_reason_code():
     core_values = {str(m.value) for m in _errors_module().ReasonCode}
     leaked = sorted(values & core_values)
     assert not leaked, f"CLI-only codes must not be ReasonCode values, found {leaked}"
+
+
+def test_reason_codes_include_transcript_not_saved():
+    reason_code = _errors_module().ReasonCode
+    names = {m.name for m in reason_code}
+
+    # FR-014: a failed transcript save refuses teardown with TRANSCRIPT_NOT_SAVED, so the code exists.
+    assert "TRANSCRIPT_NOT_SAVED" in names, "ReasonCode must define TRANSCRIPT_NOT_SAVED (FR-014)"
+    assert reason_code["TRANSCRIPT_NOT_SAVED"].value == "TRANSCRIPT_NOT_SAVED", (
+        "TRANSCRIPT_NOT_SAVED must be returned as its named code (FR-014)"
+    )
+    assert "TRANSCRIPT_NOT_SAVED" in EXPECTED_CODES

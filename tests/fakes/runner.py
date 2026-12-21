@@ -8,6 +8,8 @@ import json
 import os
 import threading
 
+from software_factory.runner import Saved
+
 
 class FakeRunner:
     def __init__(self, log_path) -> None:
@@ -54,6 +56,15 @@ class FakeRunner:
     def release(self, order_id, handle, launch_description):
         return self._observe(order_id, "release")
 
+    def save_transcripts(self, order_id, handle, launch_description):
+        try:
+            saved = self._observe(order_id, "save_transcripts")
+        except Exception:
+            # A scripted save failure fires once, so a later save (or another order's) succeeds.
+            self._observation_errors.pop("save_transcripts", None)
+            raise
+        return Saved((), ("TRANSCRIPT_ABSENT",)) if saved is None else saved
+
     def launch_count(self, order_id) -> int:
         return self._count(order_id, "launch")
 
@@ -71,6 +82,9 @@ class FakeRunner:
 
     def release_count(self, order_id) -> int:
         return self._count(order_id, "release")
+
+    def save_transcripts_count(self, order_id) -> int:
+        return self._count(order_id, "save_transcripts")
 
     def raise_on_launch(self, exc) -> None:
         self._raise_on_launch = exc
@@ -95,6 +109,13 @@ class FakeRunner:
 
     def release_returns(self, value) -> None:
         self._observation_returns["release"] = value
+
+    def save_transcripts_returns(self, value) -> None:
+        self._observation_returns["save_transcripts"] = value
+
+    def raise_on_save_transcripts(self, exc) -> None:
+        """Script one failure: the next save_transcripts call raises it, then it clears."""
+        self._observation_errors["save_transcripts"] = exc
 
     def raise_on_poll(self, exc) -> None:
         self._observation_errors["poll"] = exc

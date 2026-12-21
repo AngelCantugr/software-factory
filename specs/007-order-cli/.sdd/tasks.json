@@ -1522,6 +1522,92 @@
         "acceptance/test_claude_local_observe_real.py",
         "acceptance/teardown.py"
       ]
+    },
+    "T184": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_store_commit.py"
+      ]
+    },
+    "T185": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T186": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cancel_teardown.py",
+        "tests/integration/test_observe.py",
+        "tests/integration/test_run_concurrency.py",
+        "tests/unit/test_order_book.py",
+        "tests/journeys/test_book.py",
+        "tests/integration/test_transcript_capture.py"
+      ]
+    },
+    "T187": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_claude_local_launch_races.py"
+      ]
+    },
+    "T188": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T189": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
+      ]
+    },
+    "T190": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
+      ]
+    },
+    "T191": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_transcript_capture.py"
+      ]
+    },
+    "T192": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py"
+      ]
     }
   }
 }

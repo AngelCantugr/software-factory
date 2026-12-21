@@ -45,7 +45,7 @@ EXPECTED_STATUSES = ["draft", "cancelled", "cancelled", "running", "running", "f
 EXPECTED_EVENT_TYPES = [
     ["created", "draft_updated"],
     ["created", "sealed", "cancelled"],
-    ["created", "sealed", "dispatched", "launched", "cancelled", "released"],
+    ["created", "sealed", "dispatched", "launched", "cancelled", "usage_missing", "released"],
     ["created", "sealed", "dispatch_refused", "dispatched", "launched"],
     ["created", "sealed", "dispatched", "launch_outcome_unknown", "launched"],
     ["created", "sealed", "dispatched", "launch_outcome_unknown", "failed"],
