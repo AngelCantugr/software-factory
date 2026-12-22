@@ -96,8 +96,7 @@
         "tests/integration/test_store_open_race.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit"
+        "."
       ]
     },
     "T016": {
@@ -105,8 +104,7 @@
         "src/software_factory/sqlite_store.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit"
+        "."
       ]
     },
     "T017": {
@@ -114,9 +112,7 @@
         "tests/unit/test_seal.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T018": {
@@ -124,9 +120,7 @@
         "src/software_factory/core.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T019": {
@@ -135,9 +129,7 @@
         "tests/unit/test_actors.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T020": {
@@ -146,9 +138,7 @@
         "src/software_factory/lifecycle.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T021": {
@@ -156,9 +146,7 @@
         "tests/unit/test_cli_parse.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T022": {
@@ -166,9 +154,7 @@
         "src/software_factory/cli.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T023": {
@@ -176,9 +162,7 @@
         "tests/integration/test_cli_journey.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T024": {
@@ -186,9 +170,7 @@
         "src/software_factory/cli.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T025": {
@@ -196,9 +178,7 @@
         "tests/integration/test_cli_journey.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T026": {
@@ -206,9 +186,7 @@
         "src/software_factory/cli.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T027": {
@@ -216,9 +194,7 @@
         "tests/integration/test_cli_journey.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T028": {
@@ -226,9 +202,7 @@
         "src/software_factory/cli.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T029": {
@@ -236,9 +210,7 @@
         "tests/integration/test_cli_journey.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T030": {
@@ -246,9 +218,7 @@
         "src/software_factory/cli.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T031": {
@@ -259,17 +229,13 @@
         "docs/architecture.md"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T032": {
       "expected_files": [],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T033": {
@@ -277,9 +243,7 @@
         "tests/integration/test_local_git_verifier.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T034": {
@@ -288,9 +252,7 @@
         "src/software_factory/verifiers/local_git.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T035": {
@@ -298,9 +260,7 @@
         "tests/unit/test_fake_verifier.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T036": {
@@ -308,9 +268,7 @@
         "tests/fakes/verifier.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T037": {
@@ -322,9 +280,7 @@
         "tests/integration/test_local_git_verifier.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T038": {
@@ -332,9 +288,7 @@
         "src/software_factory/verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T039": {
@@ -343,9 +297,7 @@
         "specs/006-verification-results/data-model.md"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T040": {
@@ -353,9 +305,7 @@
         "src/software_factory/verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T041": {
@@ -364,9 +314,7 @@
         "tests/integration/test_verify_real_git.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T042": {
@@ -374,9 +322,7 @@
         "src/software_factory/verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T043": {
@@ -384,9 +330,7 @@
         "tests/unit/test_verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T044": {
@@ -394,9 +338,7 @@
         "src/software_factory/verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T045": {
@@ -404,9 +346,7 @@
         "tests/unit/test_verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T046": {
@@ -414,9 +354,7 @@
         "src/software_factory/verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T047": {
@@ -424,9 +362,7 @@
         "tests/unit/test_verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T048": {
@@ -434,9 +370,7 @@
         "src/software_factory/verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T049": {
@@ -444,9 +378,7 @@
         "tests/unit/test_verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T050": {
@@ -454,9 +386,7 @@
         "src/software_factory/verification_checks.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T051": {
@@ -464,9 +394,7 @@
         "tests/integration/test_cli_journey.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T052": {
@@ -474,9 +402,7 @@
         "src/software_factory/cli.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T053": {
@@ -491,17 +417,13 @@
         "docs/architecture.md"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T054": {
       "expected_files": [],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration"
+        "."
       ]
     },
     "T055": {
@@ -509,10 +431,7 @@
         "tests/contract/test_sc_coverage.py"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration",
-        "tests/fakes"
+        "."
       ]
     },
     "T056": {
@@ -521,19 +440,13 @@
         "specs/008-scope-check/acceptance-runs.md"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration",
-        "tests/fakes"
+        "."
       ]
     },
     "T057": {
       "expected_files": [],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration",
-        "tests/fakes"
+        "."
       ]
     },
     "T058": {
@@ -541,10 +454,7 @@
         "specs/008-scope-check/acceptance-runs.md"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration",
-        "tests/fakes"
+        "."
       ]
     },
     "T059": {
@@ -552,10 +462,7 @@
         "README.md"
       ],
       "depends_on_packages": [
-        "src/software_factory",
-        "tests/unit",
-        "tests/integration",
-        "tests/fakes"
+        "."
       ]
     }
   }
