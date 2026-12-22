@@ -95,3 +95,18 @@ def test_sealed_order_new_request_parses_as_launch_args(journey, capsys, source)
     assert args.permission_mode == "acceptEdits", (
         f"FR-003 (A-002): the permission mode must be acceptEdits; got {args.permission_mode!r}"
     )
+
+
+def test_launch_repo_is_the_root_from_a_subdirectory(journey, capsys, monkeypatch):
+    # FR-003: the repository is the working tree's root, not the directory `order new` runs in.
+    root = Path.cwd()
+    (root / "sub").mkdir()
+    monkeypatch.chdir(root / "sub")
+    status, new, text = _sf(
+        capsys, "order", "new", "--intent", "Add health", "--brief", TYPED, "--verify", "true", "--report", "report.md"
+    )
+    assert status == 0, f"setup: order new failed: {text!r}"
+    with raw(journey.home) as conn:
+        (draft,) = conn.execute("SELECT draft FROM orders WHERE order_id=?", (new["order_id"],)).fetchone()
+    stored = json.loads(draft)["launch_description"]["args"]["repo"]
+    assert Path(stored).resolve() == root.resolve(), f"FR-003: args.repo must be the root {root}; got {stored!r}"

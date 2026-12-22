@@ -285,3 +285,29 @@ def test_absent_branch_is_skipped(tmp_path, monkeypatch):
     assert branch_names(repo) == ["main"], (
         "the existing order branch must still be deleted"
     )
+
+
+def test_failed_branch_listing_is_raised_and_the_delete_still_runs(tmp_path, monkeypatch):
+    """004 FR-013: a failed listing is a teardown failure, never read as "no such branch"."""
+    claude, _log, _ = make_wrapper(tmp_path)
+    repo, sha = make_repo(tmp_path)
+    runner = make_runner(tmp_path, claude, {"PATH": os.environ["PATH"]})
+    runner.launch(ORDER_ID, launch_description(repo, sha, order_id=ORDER_ID))
+    teardown = _teardown_fn()
+    module = importlib.import_module("acceptance.teardown")
+    real_run = module._run
+
+    def failing_listing(argv, *args, **kwargs):
+        if list(argv[:2]) == ["git", "for-each-ref"]:
+            raise subprocess.CalledProcessError(128, argv)
+        return real_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(module, "_run", failing_listing)
+    with pytest.raises(RuntimeError, match=f"branch of {ORDER_ID}"):
+        teardown(
+            claude=str(claude),
+            order_ids=[ORDER_ID],
+            root=tmp_path / "runner-root",
+            repo=repo,
+        )
+    assert branch_names(repo) == ["main"], "the delete must still be attempted"
