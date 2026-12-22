@@ -6,7 +6,7 @@ with an answer other than ``yes`` -> exit 2; otherwise run pytest on the target'
 ``SF_ACCEPTANCE_RESULT`` set, append one line to the target's runs file and exit with pytest's code.
 Unreadable token usage fails the run (fail closed).
 
-Environment seams: ``SF_ACCEPTANCE``, ``SF_ACCEPTANCE_TARGET`` (unset or ``observe``),
+Environment seams: ``SF_ACCEPTANCE``, ``SF_ACCEPTANCE_TARGET`` (unset, ``observe`` or ``sf``),
 ``SF_ACCEPTANCE_RUNS_FILE``, ``SF_ACCEPTANCE_PYTEST``, ``SF_ACCEPTANCE_MODEL``,
 ``SF_ACCEPTANCE_RESULT`` (set by this script for pytest).
 
@@ -35,6 +35,7 @@ TARGETS = {
         "acceptance/test_claude_local_observe_real.py",
         "005-claude-local-observation",
     ),
+    "sf": ("acceptance/test_sf_real.py", "007-order-cli"),
 }
 DEFAULT_MODEL = "claude-haiku-5-5"
 UNREADABLE = "unreadable"
@@ -105,7 +106,7 @@ def main() -> int:
     if name not in TARGETS:
         # Never fall back to the default: that would pay for a run nobody asked for.
         print(
-            "Unknown SF_ACCEPTANCE_TARGET: unset it or use `observe`; nothing was run."
+            "Unknown SF_ACCEPTANCE_TARGET: unset it or use `observe` or `sf`; nothing was run."
         )
         return 2
     test_file, spec_dir = TARGETS[name]

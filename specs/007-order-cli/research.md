@@ -117,10 +117,11 @@ needs Angel's own machine is marked and gated in the plan.
 
 ## R5. The ask rule and the settings Claude Code reads (FR-004)
 
-- **Decision**: `runner setup` merges `{"permissions": {"ask": ["Bash(sf order dispatch:*)"]}}` into the
+- **Decision**: `runner setup` merges `{"permissions": {"ask": ["Bash(sf order dispatch:*)"]}}` into the (amended: A-003)
   user-scope `settings.json` (created if absent; read-modify-write keeping every other key; written to a
-  temp file and renamed, with the file's mode kept). A symlinked settings file is refused with
-  the code `USER_SETTINGS_LINKED`, never replaced; the file is re-read just
+  temp file and renamed, with the file's mode kept). A symlinked settings file whose target already holds
+  the rule is left as it is (nothing to write); one that would need the rule written through the link
+  is refused with the code `USER_SETTINGS_LINKED`, never replaced; the file is re-read just
   before the rename and the write is abandoned (`USER_SETTINGS_CHANGED`) if Claude Code changed it.
 - **Which files are read**: user scope, plus the current repository's `.claude/settings.json` and
   `.claude/settings.local.json` (where a "don't ask again" answer is written). The user home is taken from

@@ -84,11 +84,17 @@ def _read(path: Path) -> bytes | None:
 
 
 def install_ask_rule(pw_home: Path | str) -> bool:
-    """Merge the ask rule into the user-scope file; True when the file changed."""
+    """Merge the ask rule into the user-scope file; True when the file changed.
+
+    A symlinked file is only read: it is accepted when it already holds the rule, never written through.
+    """
     path = Path(pw_home) / SETTINGS_RELATIVE
-    if path.is_symlink():
-        raise FactoryError(CliCode.USER_SETTINGS_LINKED)
-    raw = _read(path)
+    try:
+        raw = _read(path)
+    except OSError:
+        if path.is_symlink():  # a link loop or a link to a directory
+            raise FactoryError(CliCode.USER_SETTINGS_LINKED) from None
+        raise
     if raw is None:
         data: dict = {}
     else:
@@ -102,6 +108,8 @@ def install_ask_rule(pw_home: Path | str) -> bool:
         raise FactoryError(CliCode.PROMPT_RULE_CONFLICT)
     if ASK_RULE in _rules(data, "ask"):
         return False
+    if path.is_symlink():  # a dangling link reads as absent and is refused here too
+        raise FactoryError(CliCode.USER_SETTINGS_LINKED)
     permissions = data.setdefault("permissions", {})
     if not isinstance(permissions, dict):
         raise FactoryError(ReasonCode.INVALID_FIELD, field=path.name)

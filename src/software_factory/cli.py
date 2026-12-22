@@ -126,7 +126,7 @@ def _read_source(raw: str, root: str) -> str:
 
 
 def _order_new(args) -> Mapping[str, object]:
-    """Freeze a draft at the working tree's HEAD; every check runs before the store is opened."""
+    """Freeze a draft at the working tree's HEAD; every refusal comes before the order is created."""
     if not args.intent:
         raise FactoryError(ReasonCode.MISSING_FIELD, field="intent")
     if not args.verify or not all(args.verify):
@@ -139,14 +139,19 @@ def _order_new(args) -> Mapping[str, object]:
     model = args.model or settings.default_model
     if not model:
         raise FactoryError(ReasonCode.MISSING_FIELD, field="model")
+    core = _core(settings)  # opens the store; the refusals below still create no order or event
+    if args.report is None or not args.report.strip():
+        raise FactoryError(ReasonCode.MISSING_FIELD, field="report")
     repo, base_sha, dirty = _repository()
     brief = args.brief if args.source_path is None else _read_source(args.source_path, repo)
     if not brief:
         raise FactoryError(ReasonCode.MISSING_FIELD, field="brief")
-    launch_description: dict[str, object] = {"model": model}
+    # What `claude@local` launches with (004 data-model "Launch args"); seal adds `branch`, which needs the order id.
+    launch_args = {"brief": brief, "repo": repo, "base_sha": base_sha, "permission_mode": "acceptEdits"}
+    launch_description: dict[str, object] = {"model": model, "args": launch_args}
     if args.time_limit is not None:  # recorded as given; the core's range check runs at seal
         launch_description["time_limit_seconds"] = args.time_limit
-    order_id = _core(settings).create_order(
+    order_id = core.create_order(
         OPERATOR,
         {
             "intent": args.intent,
@@ -158,6 +163,8 @@ def _order_new(args) -> Mapping[str, object]:
             "deliverable_predicate": {
                 "min_commits_past_base": 1,
                 "pr": "optional",
+                "tasks": [],
+                "report_path": args.report,
                 "verify": [{"cmd": command, "expect": "0"} for command in args.verify],
             },
         },
@@ -375,6 +382,7 @@ def _build_parser() -> argparse.ArgumentParser:
     new.add_argument("--model")
     new.add_argument("--verify", action="extend", nargs="+")
     new.add_argument("--time-limit", type=int)
+    new.add_argument("--report")
     for verb in ("seal", "dispatch", "status", "teardown", "cancel"):
         leaf(order, verb).add_argument("order_id")
     listing = leaf(order, "list")

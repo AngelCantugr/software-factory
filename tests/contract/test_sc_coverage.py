@@ -302,3 +302,69 @@ def test_every_005_success_criterion_has_named_tests():
                 c.startswith(entry + "[") for c in collected
             )
             assert exists, f"{criterion}: {entry} is not in the collected suite"
+
+
+# 007 success criteria (spec.md SC-001..SC-006) to the artifacts plan.md "SC to artifact" names
+# (plan-sourced, plan.md "SC to artifact"; tasks.md T166/T167). The mapping itself is chosen by the
+# GREEN task: ``SC_COVERAGE_007`` in tests/support/coverage_map.py, keyed ``007/SC-nnn``, each value a
+# list of test node ids and artifact paths.
+_ARTIFACTS_007 = {
+    "007/SC-001": (
+        "tests/integration/test_cli_journey.py",
+        "specs/007-order-cli/acceptance-runs.md",
+        "specs/007-order-cli/measures.md",
+    ),
+    "007/SC-002": (
+        "tests/unit/test_cli_dispatch.py",
+        "specs/007-order-cli/measures.md",
+    ),
+    "007/SC-003": (
+        "specs/007-order-cli/acceptance-runs.md",
+        "tests/unit/test_runner_home.py",
+    ),
+    "007/SC-004": (
+        "tests/integration/test_transcript_capture.py",
+        "tests/integration/test_cli_journey.py",
+    ),
+    "007/SC-005": ("tests/unit/test_cli_report.py",),
+    "007/SC-006": ("specs/007-order-cli/acceptance-runs.md",),
+}
+
+
+def test_007_success_criteria_are_mapped():
+    # 007 SC-001..SC-006: the coverage map holds exactly these six criteria, each mapped to the
+    # artifacts plan.md names for it, and every listed node id exists in real collection.
+    from tests.support import coverage_map
+
+    mapping = getattr(coverage_map, "SC_COVERAGE_007", None)
+    assert mapping is not None, (
+        "tests/support/coverage_map.py must define SC_COVERAGE_007, mapping 007/SC-001 to "
+        "007/SC-006 to the tests and artifacts that hold them"
+    )
+    assert sorted(mapping) == sorted(_ARTIFACTS_007), (
+        "SC_COVERAGE_007 must hold exactly 007/SC-001 to 007/SC-006"
+    )
+    collected = _collected_node_ids()
+    for criterion, artifacts in _ARTIFACTS_007.items():
+        entries = mapping[criterion]
+        assert entries, f"{criterion} maps to no test or artifact"
+        assert len(set(entries)) == len(entries), f"{criterion} lists an entry twice"
+        for artifact in artifacts:
+            if artifact.endswith(".py"):
+                assert any(e.startswith(artifact + "::") for e in entries), (
+                    f"{criterion} must map to a test in {artifact}"
+                )
+            else:
+                assert artifact in entries, f"{criterion} must map to {artifact}"
+                # acceptance-runs.md is written by the attested paid run (T168), not by this PR's code.
+                if not artifact.endswith("acceptance-runs.md"):
+                    assert (ROOT / artifact).is_file(), (
+                        f"{criterion}: {artifact} does not exist"
+                    )
+        for entry in entries:
+            if "::" not in entry:
+                continue
+            exists = entry in collected or any(
+                c.startswith(entry + "[") for c in collected
+            )
+            assert exists, f"{criterion}: {entry} is not in the collected suite"

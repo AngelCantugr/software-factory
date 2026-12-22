@@ -187,7 +187,7 @@ def set_ancestry(w, *, under_root=False, parent_error=None, directories_error=No
 
 def new_order(w, *, seal):
     """`order new` (and `order seal`) through the CLI; returns (order_id, sealed request hash or None)."""
-    assert cli.main(["order", "new", "--intent", "T", "--brief", "B", "--verify", "V", "--json"]) == 0
+    assert cli.main(["order", "new", "--intent", "T", "--brief", "B", "--verify", "V", "--report", "report.md", "--json"]) == 0
     order_id = None
     for line in reversed(_stdout_lines(w)):
         order_id = line.get("order_id") or order_id

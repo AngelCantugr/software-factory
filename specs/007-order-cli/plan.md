@@ -268,7 +268,7 @@ PR 6's merge, and the acceptance order itself does not count.
 | A transcript copy is partial after a crash | temp, fsync, link; rows after files; retry idempotent |
 | Migration rebuild loses rows or a bad PR 2 has no rollback | integrity checks before commit, 1,000-order test, backup before upgrade |
 | Concurrent launches, releases and live sessions all rewrite the runner home's `.claude.json` | one runner-home-wide lock around every factory write (launch trust flag, release removal); re-read after the rename and refuse to start `--bg` if the flag is missing; Claude's own concurrent writes can still race one factory write, which then shows as an untrusted start (a bare `RunnerError`, retried by a later order), named as a residual |
-| `~/.claude/settings.json` is a symlink or changed by Claude Code during setup | refused with fixed codes, never replaced |
+| `~/.claude/settings.json` is a symlink or changed by Claude Code during setup | a link whose target already holds the rule is left as it is; otherwise refused with fixed codes, never replaced | (amended: A-004)
 | CI must reach PyPI for `uv_build` once `package = true` | PR 5 risk; CI already runs `uv run`, the PR checks it is green |
 
 ## Complexity Tracking

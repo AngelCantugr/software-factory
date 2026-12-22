@@ -519,3 +519,23 @@ def test_seal_keeps_a_named_predicate_branch(core_factory, store_root):
     )
     assert request["deliverable_predicate"] == FIELDS["deliverable_predicate"]
     assert request["target_branch"] == f"factory/{order_id}"
+
+
+def test_seal_keeps_a_named_launch_branch_and_hashes_the_filled_one(core_factory, store_root):
+    # FR-003 (A-002): seal fills args.branch only when the draft names none, before the request hash.
+    core = core_factory()
+    store = Store(store_root)
+
+    named = _draft(core, launch_description={"model": "model-x", "args": {"brief": "b", "branch": "factory/named"}})
+    core.seal_order("operator", named)
+    assert store.read_request(named)["launch_description"]["args"] == {"brief": "b", "branch": "factory/named"}, (
+        "FR-003: a branch the draft names must be kept"
+    )
+
+    filled = _draft(core, launch_description={"model": "model-x", "args": {"brief": "b"}})
+    returned = core.seal_order("operator", filled)
+    request = store.read_request(filled)
+    assert request["launch_description"]["args"] == {"brief": "b", "branch": f"factory/{filled}"}
+    assert returned == request["request_hash"] == request_hash(request), (
+        "FR-003: the stored hash must cover the filled launch branch"
+    )

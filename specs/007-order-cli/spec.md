@@ -274,10 +274,11 @@ denials; compare the report to a hand count.
   calls the runner adapter's setup, and `report week` only reads events and saved artefacts. No
   command may hold lifecycle logic or write to the store directly. A contract test MUST assert that an order's status is written
   only through the lifecycle transition function.
-- **FR-003**: `order new` MUST take: `--intent "<text>"` (required); exactly one brief source,
+- **FR-003**: `order new` MUST take: `--intent "<text>"` (required); exactly one brief source, (amended: A-001, A-002)
   `--brief "<text>"` or `--from <path>`; `--runner <id>` (default `claude@local`); `--model <name>`
   (default from the factory configuration; none configured and no flag → `MISSING_FIELD` naming
-  `model`); one or more `--verify "<command>"` (required, D23); and
+  `model`); one or more `--verify "<command>"` (required, D23); `--report <path>` (required, the
+  repository-relative path of the report file the run must leave on its branch); and
   optionally `--time-limit <seconds>` (default and maximum as in spec 001). The repository is the
   current working tree's root and `base_sha` its HEAD commit at creation. `--from` MUST read a
   regular file inside that working tree and freeze its content into the brief at creation, so the
@@ -285,11 +286,15 @@ denials; compare the report to a hand count.
   `UNSUPPORTED_SOURCE`; a path outside the repository or a symlink → `INVALID_SOURCE`; a missing
   file → `SOURCE_NOT_FOUND`; more than 256 KiB → `SOURCE_TOO_LARGE`; empty brief →
   `MISSING_FIELD` naming `brief`; no intent → `MISSING_FIELD` naming `intent`; no verify command →
-  `MISSING_FIELD` naming `verify`; not a git repository or no commits → `INVALID_FIELD` naming
+  `MISSING_FIELD` naming `verify`; no or empty report path → `MISSING_FIELD` naming `report`; not
+  a git repository or no commits → `INVALID_FIELD` naming
   `repo`. A working tree with uncommitted changes is not refused, but `order new` MUST print the
   fixed field `uncommitted_changes: true`, because the run's checkout starts at `base_sha` and will
-  not see them. The deliverable predicate is the branch, at least one commit past base, and the verify
-  commands; `pr` is `optional` until spec 009.
+  not see them. The deliverable predicate is the branch, at least one commit past base, the verify
+  commands, an empty task list (`tasks: []`) and the `--report` path as `report_path`; `pr` is
+  `optional` until spec 009. The launch description MUST carry the `claude@local` launch arguments
+  (spec 004 data model `args`): the brief, the repository root and `base_sha` as stored at creation,
+  permission mode `acceptEdits`, and the branch `factory/<order id>`, filled at seal.
 - **FR-004**: `order dispatch` MUST be the only command that dispatches, and the core's dispatch
   MUST remain fused with the approval (constitution II). Because orders are placed from the home
   repository (D24), not this one, the `ask` rule matching `sf order dispatch` MUST live in Claude

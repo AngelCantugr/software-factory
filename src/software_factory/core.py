@@ -4,6 +4,7 @@ import os
 import secrets
 import threading
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from software_factory import process_identity
@@ -273,6 +274,9 @@ class OrderCore(RunControl, Verification):
             **draft["launch_description"],
         }
         target_branch = f"factory/{order_id}"
+        args = launch_description.get("args")
+        if isinstance(args, Mapping) and "branch" not in args:  # list-valued or absent `args` seal as given
+            launch_description["args"] = {**args, "branch": target_branch}
         request = {
             **draft,
             "launch_description": launch_description,

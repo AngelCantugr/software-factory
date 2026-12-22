@@ -2,7 +2,8 @@
 
 Stops and removes every session the run started (addressed by the short ``id``), removes each order's
 worktree and branch, and asserts the listing shows none of the orders' sessions. A session or checkout
-that is already gone, as after the factory's own teardown, is not an error (005 FR-018). Best effort:
+that is already gone, as after the factory's own teardown, is not an error (005 FR-018), nor is a
+branch that was never created. Best effort:
 every step is attempted for every order id, the errors are collected and raised together at the end.
 """
 
@@ -72,6 +73,11 @@ def _checkout_is_gone(worktree: Path, repo: str | PathLike[str]) -> bool:
     return False
 
 
+def _branch_exists(branch: str, repo: str | PathLike[str]) -> bool:
+    ref = f"refs/heads/{branch}"
+    return ref in _run(["git", "for-each-ref", "--format=%(refname)", ref], repo).splitlines()
+
+
 def teardown(
     *,
     claude: str,
@@ -117,7 +123,14 @@ def teardown(
             errors.append(f"checkout of {oid}: {exc}")
         if not gone:
             attempt(["git", "worktree", "remove", "--force", str(worktrees[oid])])
-        attempt(["git", "branch", "-D", f"factory/{oid}"])
+        branch = f"factory/{oid}"
+        try:
+            exists = _branch_exists(branch, repo)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            exists = True
+            errors.append(f"branch of {oid}: {exc}")
+        if exists:
+            attempt(["git", "branch", "-D", branch])
     try:
         remaining = _session_ids(claude, names, repo, env)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:

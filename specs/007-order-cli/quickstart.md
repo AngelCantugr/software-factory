@@ -28,7 +28,7 @@ Expected: `auth=ok`, `user_settings_changed=true` the first time and `false` aft
 In the home repository (D24), from a Claude Code session:
 
 ```bash
-sf order new --intent "Add X" --from specs/NNN/spec.md --verify "uv run pytest -q"   # model from config
+sf order new --intent "Add X" --from specs/NNN/spec.md --verify "uv run pytest -q" --report <path>   # model from config
 sf order seal <id>
 sf order dispatch <id>        # Claude Code prompts; answer yes
 sf order status <id>          # repeat until delivered or partial; prints teardown=done
