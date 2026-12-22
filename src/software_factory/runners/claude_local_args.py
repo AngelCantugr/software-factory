@@ -9,10 +9,18 @@ from pathlib import PurePosixPath
 from software_factory.runners._proc import RunnerError
 
 ENV_ALLOWLIST = ("PATH", "HOME", "USER")
-# What the session's own settings file denies (FR-011), as hashing.py canonicalises it.
+# The session's own settings file (FR-011), as hashing.py canonicalises it. Under `dontAsk` anything not
+# allowed is refused at once: edits only inside the checkout (a leading `/` is this file's directory, and
+# an Edit rule covers every file-writing tool). The self-scheduling tools are denied because a session
+# that ends its turn is read as finished.
 SETTINGS_FILE = "settings.json"
 SETTINGS_BYTES = json.dumps(
-    {"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}},
+    {
+        "permissions": {
+            "allow": ["Edit(/work/**)"],
+            "deny": ["Bash(sf:*)", "Bash(git push:*)", "CronCreate", "Monitor", "ScheduleWakeup"],
+        }
+    },
     sort_keys=True,
     separators=(",", ":"),
     ensure_ascii=False,

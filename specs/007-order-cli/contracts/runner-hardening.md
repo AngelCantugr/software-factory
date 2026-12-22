@@ -22,7 +22,7 @@ data dir (`$SF_HOME` or the password-database home's `.software-factory`), never
    `RunnerRefused("RUNNER_AUTH_MISSING")`. A free file check at every launch; the launch never repairs
    the mode (setup does).
 2. Write `<order dir>/settings.json` (0600) with the constant
-   `{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}` in canonical JSON bytes.
+   `{"permissions": {"allow": ["Edit(/work/**)"], "deny": ["Bash(sf:*)", "Bash(git push:*)", "CronCreate", "Monitor", "ScheduleWakeup"]}}` in canonical JSON bytes. (amended: A-002)
 2a. Under a runner-home-wide lock (`realpath(runner_home)`, not the order lock), read-modify-write the
    trust flag for the worktree into `<runner home>/.claude.json` (R11), then re-read it and raise a bare
    `RunnerError` if the flag is missing. `release` removes the entry under the same lock.

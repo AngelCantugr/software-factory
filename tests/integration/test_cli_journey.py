@@ -339,6 +339,24 @@ def test_status_drives_the_core_by_state(case, journey, capsys):
             )
 
 
+@pytest.mark.parametrize("polled", ["running", "waiting", "unknown"])
+def test_status_prints_what_the_run_is_doing(polled, journey, capsys):
+    # FR-005 (A-005): a run waiting for an answer nobody can give must not look like a working one.
+    order_id = _dispatched(capsys, journey)
+    journey.fake.poll_returns(Poll(polled, None))
+
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+
+    assert status == 0 and fields.get("status") == "running", f"FR-005: the order stays running; got {text!r}"
+    assert fields.get("run") == polled, f"FR-005: prints run={polled}; got {text!r}"
+
+
+def test_status_prints_no_run_once_the_order_ended(journey, capsys):
+    status, fields, text = _sf(capsys, "order", "status", _build_finished(capsys, journey))
+    assert status == 0 and fields.get("status") == "delivered", f"setup: got {text!r}"
+    assert "run" not in fields, f"FR-005: only a running order prints run; got {text!r}"
+
+
 class _RoutedStdout:
     """sys.stdout stand-in that keeps each thread's output apart."""
 

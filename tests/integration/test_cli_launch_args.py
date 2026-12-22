@@ -2,8 +2,8 @@
 
 Plan-sourced anchor: specs/004-claude-local-runner/data-model.md "Launch args": the sealed
 `launch_description` of a `claude@local` order carries `model` and `args` = brief, repo (absolute),
-base_sha (40 hex), branch `factory/<order_id>` and permission_mode. FR-003 (amendment A-002) fixes
-`acceptEdits` and the branch filled at seal. Reuses the journey fixture of test_cli_journey.py.
+base_sha (40 hex), branch `factory/<order_id>` and permission_mode. FR-003 (amendments A-002, A-005) fixes
+`dontAsk` and the branch filled at seal. Reuses the journey fixture of test_cli_journey.py.
 """
 
 import json
@@ -92,8 +92,8 @@ def test_sealed_order_new_request_parses_as_launch_args(journey, capsys, source)
     assert args.branch == f"factory/{order_id}", (
         f"FR-003 (A-002): args.branch must be factory/<order id>, filled at seal; got {args.branch!r}"
     )
-    assert args.permission_mode == "acceptEdits", (
-        f"FR-003 (A-002): the permission mode must be acceptEdits; got {args.permission_mode!r}"
+    assert args.permission_mode == "dontAsk", (
+        f"FR-003 (A-005): the permission mode must be dontAsk; got {args.permission_mode!r}"
     )
 
 

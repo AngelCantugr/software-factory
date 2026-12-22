@@ -20,7 +20,8 @@ class RunnerRefused(Exception):  # noqa: N818 - the plan names it RunnerRefused
 class Poll:
     """What a runner reports about a run; the core treats it as untrusted."""
 
-    state: Literal["running", "finished", "failed", "unknown"]
+    # "waiting" is a run stopped at something only a person can answer; it is not over.
+    state: Literal["running", "waiting", "finished", "failed", "unknown"]
     last_activity: datetime | None  # aware UTC
 
 

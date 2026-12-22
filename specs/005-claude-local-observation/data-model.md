@@ -12,7 +12,7 @@ treated as 21600.
 
 | Type | Fields |
 |---|---|
-| `Poll` | `state`: `running`, `finished`, `failed` or `unknown`; `last_activity`: aware UTC `datetime` or `None` |
+| `Poll` | `state`: `running`, `waiting`, `finished`, `failed` or `unknown`; `last_activity`: aware UTC `datetime` or `None` | (amended: A-005)
 | `Outputs` | `branch`: str; `checkout`: str or `None` (absent) |
 
 The core treats runner values as untrusted: a `state` outside the four, or a value that is not a

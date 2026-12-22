@@ -147,7 +147,7 @@ def _order_new(args) -> Mapping[str, object]:
     if not brief:
         raise FactoryError(ReasonCode.MISSING_FIELD, field="brief")
     # What `claude@local` launches with (004 data-model "Launch args"); seal adds `branch`, which needs the order id.
-    launch_args = {"brief": brief, "repo": repo, "base_sha": base_sha, "permission_mode": "acceptEdits"}
+    launch_args = {"brief": brief, "repo": repo, "base_sha": base_sha, "permission_mode": "dontAsk"}
     launch_description: dict[str, object] = {"model": model, "args": launch_args}
     if args.time_limit is not None:  # recorded as given; the core's range check runs at seal
         launch_description["time_limit_seconds"] = args.time_limit
@@ -219,16 +219,21 @@ def _verify_finished(core: OrderCore, order_id: str) -> None:
             raise
 
 
-def _advance(core: OrderCore, order_id: str) -> None:
-    """Make the one core call the order's current status calls for (never a launch)."""
+def _advance(core: OrderCore, order_id: str) -> str | None:
+    """Make the one core call the order's current status calls for (never a launch).
+
+    Returns what the run was seen doing, or None when no run was observed.
+    """
+    run = None
     status = core.get_order(CORE, order_id)["status"]
     if status == "launching":
         core.resolve(CORE, order_id)
     elif status == "running":
-        core.observe_order(CORE, order_id)
+        run = core.observe_order(CORE, order_id)["run"]
         finished = any(e["type"] == "run_finished" for e in core.get_events(CORE, order_id))
         if core.get_order(CORE, order_id)["status"] == "running" and finished:
             _verify_finished(core, order_id)
+    return run
 
 
 def _teardown_field(core: OrderCore, order_id: str, status: str) -> tuple[str, ReasonCode | None]:
@@ -247,7 +252,7 @@ def _teardown_field(core: OrderCore, order_id: str, status: str) -> tuple[str, R
 def _order_status(args) -> Mapping[str, object]:
     """Advance the order as its status calls for, then print where it stands (FR-005)."""
     core, order_id = _core(), args.order_id
-    _advance(core, order_id)
+    run = _advance(core, order_id)
     order = core.get_order(CORE, order_id)
     status = order["status"]
     teardown, refusal = _teardown_field(core, order_id, status)
@@ -258,6 +263,8 @@ def _order_status(args) -> Mapping[str, object]:
         "last_event": last["type"],
         "last_event_at": last["at"],
     }
+    if status == "running" and run is not None:
+        fields["run"] = run
     verification = core.get_verification(CORE, order_id)["verification"]
     if verification is not None:
         counts = Counter(check["outcome"] for check in verification["checks"])
