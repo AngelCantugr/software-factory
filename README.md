@@ -60,9 +60,15 @@ CI runs `uv run pytest -q` on a self-hosted runner for every PR and push to `mai
 
 ## Using the sf CLI
 
-`sf` is the repository's only console script. Run it with `uv run sf ...` from the repository.
-It needs `git` on your `PATH`. Its data lives in `$SF_HOME`, or `~/.software-factory` when that is
-unset.
+`sf` is the repository's only console script. Install it once from this checkout, so that it works in
+every repository you place orders for:
+
+```bash
+uv tool install --editable .
+```
+
+It needs `git` on your `PATH`. Its data lives in `$SF_HOME` (an absolute path), or `~/.software-factory`
+when that is unset.
 
 Every command prints `key=value` lines. Add `--json` for one JSON object with the same keys.
 Exit status: `0` success, `2` refused (the refusal code is printed), `64` usage error, `1` anything else.
@@ -72,33 +78,39 @@ repository's current HEAD as its base commit.
 
 ```bash
 # 0. One time: prepare the runner home and check that the Claude CLI is signed in.
-uv run sf runner setup --model claude-sonnet-5-6
+sf runner setup --model claude-sonnet-5-6
 
 # 1. Place an order. --brief (or --from <file in the repo>), --verify (repeatable) and --report are required.
-uv run sf order new --intent "Add a health check endpoint" \
+sf order new --intent "Add a health check endpoint" \
   --brief "Add GET /health that returns 200 with a JSON body" \
   --verify "uv run pytest -q" --report docs/health-report.md \
   --model claude-sonnet-5-6
 # order_id=ord_... status=draft base_sha=... uncommitted_changes=false
 
 # 2. Seal it. The order is frozen and its request hash is recorded.
-uv run sf order seal ord_...
+sf order seal ord_...
 # order_id=ord_... status=sealed request_hash=...
 
-# 3. Dispatch. You approve exactly this sealed order by typing its id at the prompt.
-uv run sf order dispatch ord_...
+# 3. Dispatch. You approve exactly this sealed order: in a terminal by typing its id, in Claude Code
+#    by answering the permission prompt.
+sf order dispatch ord_...
 
 # 4. Check progress. Each status call advances the order. Once a run finishes, the
-#    status call verifies it and tears its session down.
-uv run sf order status ord_...
+#    status call verifies it and tears its session down. While the order is running, `run=` says
+#    what the session is doing; `run=waiting` means it is stuck at a prompt.
+sf order status ord_...
 ```
+
+The session can edit files in its own checkout and run read-only shell commands. It cannot run tests or
+commit: put tests in `--verify`, and the factory commits what the session leaves. The result is on the
+branch `factory/<order id>`; merging it is up to you.
 
 Other commands:
 
 | Command | What it does |
 |---|---|
 | `sf order list [--repo R] [--status S]` | One line per order, newest activity first. |
-| `sf order cancel ID` | Cancel an order and tear down its run. |
+| `sf order cancel ID` | Cancel an order and tear down its run. Uncommitted work is discarded. |
 | `sf order teardown ID` | Retry teardown after a failure. |
 | `sf report week` | The weekly report across orders. |
 
