@@ -18,26 +18,26 @@ Pure module `src/software_factory/scope.py`, no I/O. Carries the spec and plan d
 
 ### Allow list
 
-- [ ] T001 [US2] [RED] Write failing tests: `allow_paths_problem` refuses each FR-009 class (not a list; more than 100 entries; an entry that is not a string, is empty, is `.` or `./`, starts `./` or `/`, is not valid UTF-8 (a surrogate), holds `\`, `//`, a control character or NUL, has a `.`, `..` or `.git` component, or exceeds 255 bytes) and accepts a path that does not exist — `tests/unit/test_scope_rules.py::test_allow_paths_validation` (FR-009, SC-004)
-- [ ] T002 [US2] [GREEN] Implement `allow_paths_problem(value)` — `src/software_factory/scope.py` (FR-009) (pairs: T001)
-- [ ] T003 [US2] [RED] Write failing tests for `covers(allow_paths, path)`: exact entry; `dir/` prefix; near misses still offend (`tests` for a directory, a different case, a parent without `/`); `.claude/` does not cover the path `.claude` — `tests/unit/test_scope_rules.py::test_entry_covers_path` (FR-008, SC-003)
-- [ ] T004 [US2] [GREEN] Implement `covers(allow_paths, path)` (byte-exact, no other wildcard) — `src/software_factory/scope.py` (FR-008) (pairs: T003)
+- [ ] T001 [RED] [US2] Write failing tests: `allow_paths_problem` refuses each FR-009 class (not a list; more than 100 entries; an entry that is not a string, is empty, is `.` or `./`, starts `./` or `/`, is not valid UTF-8 (a surrogate), holds `\`, `//`, a control character or NUL, has a `.`, `..` or `.git` component, or exceeds 255 bytes) and accepts a path that does not exist — `tests/unit/test_scope_rules.py::test_allow_paths_validation` (FR-009, SC-004)
+- [ ] T002 [GREEN] [US2] Implement `allow_paths_problem(value)` — `src/software_factory/scope.py` (FR-009) (pairs: T001)
+- [ ] T003 [RED] [US2] Write failing tests for `covers(allow_paths, path)`: exact entry; `dir/` prefix; near misses still offend (`tests` for a directory, a different case, a parent without `/`); `.claude/` does not cover the path `.claude` — `tests/unit/test_scope_rules.py::test_entry_covers_path` (FR-008, SC-003)
+- [ ] T004 [GREEN] [US2] Implement `covers(allow_paths, path)` (byte-exact, no other wildcard) — `src/software_factory/scope.py` (FR-008) (pairs: T003)
 
 ### Protected paths and removed tests
 
-- [ ] T005 [US1] [RED] Write failing tests: `offences` reports `protected_path_changed` for each FR-003 rule, matched ignoring case, for added, removed, modified, mode-only and type-changed entries, including a symlink or gitlink named `.claude`, `.github` itself as an entry, and the root-only names (the same name deeper does not offend) — `tests/unit/test_scope_rules.py::test_protected_paths` (FR-002, FR-003, SC-001)
-- [ ] T006 [US1] [GREEN] Implement the built-in protected rules in `offences(changes, argvs, existing, allow_paths)` returning `(path, reason)` pairs; add the frozen dataclass `Change(path: str, base_mode: str, head_mode: str)` (`000000` means absent; `path` decoded with `surrogateescape`) — `src/software_factory/scope.py`, `src/software_factory/verifier.py` (FR-003) (pairs: T005)
-- [ ] T007 [US1] [RED] Write failing tests: every FR-004(a) name at any depth, ignoring case (`tests/Conftest.py`, `pytest.toml`, `Taskfile.dist.yml`, `jest.config.*`); `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, `setup.cfg` do not offend — `tests/unit/test_scope_rules.py::test_verify_config_names` (FR-004, SC-001)
-- [ ] T008 [US1] [GREEN] Implement the closed name list — `src/software_factory/scope.py` (FR-004) (pairs: T007)
-- [ ] T009 [US1] [RED] Write failing tests for named files: any argv element, the first included (the caller passes them with any leading `./` already removed); offends only when it existed at base (in `existing`, or a changed path equal ignoring case has `base_mode != 000000`); a changed path equal ignoring case is protected (case-variant copy; command spelling `Scripts/verify.sh`); an argument naming nothing at base does not offend — `tests/unit/test_scope_rules.py::test_command_named_paths` (FR-004, SC-001)
-- [ ] T010 [US1] [GREEN] Implement the named-path rule; argv lists arrive already split — `src/software_factory/scope.py` (FR-004) (pairs: T009)
-- [ ] T011 [US3] [RED] Write failing tests: `test_removed` for one delete, rename, move and replace-by-link case per FR-006 rule, and one replaced by a directory (`tests/test_a.py` becomes `tests/test_a.py/x`); `specs/` is not a test directory; adding or modifying a test offends nothing; a path both protected and a test gives one `protected_path_changed`; a covering entry on the old path allows it; pairs come back sorted by path bytes — `tests/unit/test_scope_rules.py::test_removed_test_files` (FR-005, FR-006, FR-007, SC-002, SC-003)
-- [ ] T012 [US3] [GREEN] Implement the test-file rules and byte ordering — `src/software_factory/scope.py` (FR-006, FR-007) (pairs: T011)
+- [ ] T005 [RED] [US1] Write failing tests: `offences` reports `protected_path_changed` for each FR-003 rule, matched ignoring case, for added, removed, modified, mode-only and type-changed entries, including a symlink or gitlink named `.claude`, `.github` itself as an entry, and the root-only names (the same name deeper does not offend) — `tests/unit/test_scope_rules.py::test_protected_paths` (FR-002, FR-003, SC-001)
+- [ ] T006 [GREEN] [US1] Implement the built-in protected rules in `offences(changes, argvs, existing, allow_paths)` returning `(path, reason)` pairs; add the frozen dataclass `Change(path: str, base_mode: str, head_mode: str)` (`000000` means absent; `path` decoded with `surrogateescape`) — `src/software_factory/scope.py`, `src/software_factory/verifier.py` (FR-003) (pairs: T005)
+- [ ] T007 [RED] [US1] Write failing tests: every FR-004(a) name at any depth, ignoring case (`tests/Conftest.py`, `pytest.toml`, `Taskfile.dist.yml`, `jest.config.*`); `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, `setup.cfg` do not offend — `tests/unit/test_scope_rules.py::test_verify_config_names` (FR-004, SC-001)
+- [ ] T008 [GREEN] [US1] Implement the closed name list — `src/software_factory/scope.py` (FR-004) (pairs: T007)
+- [ ] T009 [RED] [US1] Write failing tests for named files: any argv element, the first included (the caller passes them with any leading `./` already removed); offends only when it existed at base (in `existing`, or a changed path equal ignoring case has `base_mode != 000000`); a changed path equal ignoring case is protected (case-variant copy; command spelling `Scripts/verify.sh`); an argument naming nothing at base does not offend — `tests/unit/test_scope_rules.py::test_command_named_paths` (FR-004, SC-001)
+- [ ] T010 [GREEN] [US1] Implement the named-path rule; argv lists arrive already split — `src/software_factory/scope.py` (FR-004) (pairs: T009)
+- [ ] T011 [RED] [US3] Write failing tests: `test_removed` for one delete, rename, move and replace-by-link case per FR-006 rule, and one replaced by a directory (`tests/test_a.py` becomes `tests/test_a.py/x`); `specs/` is not a test directory; adding or modifying a test offends nothing; a path both protected and a test gives one `protected_path_changed`; a covering entry on the old path allows it; pairs come back sorted by path bytes — `tests/unit/test_scope_rules.py::test_removed_test_files` (FR-005, FR-006, FR-007, SC-002, SC-003)
+- [ ] T012 [GREEN] [US3] Implement the test-file rules and byte ordering — `src/software_factory/scope.py` (FR-006, FR-007) (pairs: T011)
 
 ### Printed form
 
-- [ ] T013 [US4] [RED] Write failing tests: `escape` turns every byte outside `[A-Za-z0-9._/@+-]` (spaces, `\`, `[`, newlines, non-UTF-8 surrogates) into `\xNN` and does not cut — `tests/unit/test_scope_rules.py::test_escape` (FR-012)
-- [ ] T014 [US4] [GREEN] Implement `escape(text)` — `src/software_factory/scope.py` (FR-012) (pairs: T013)
+- [ ] T013 [RED] [US4] Write failing tests: `escape` turns every byte outside `[A-Za-z0-9._/@+-]` (spaces, `\`, `[`, newlines, non-UTF-8 surrogates) into `\xNN` and does not cut — `tests/unit/test_scope_rules.py::test_escape` (FR-012)
+- [ ] T014 [GREEN] [US4] Implement `escape(text)` — `src/software_factory/scope.py` (FR-012) (pairs: T013)
 
 ## PR 2: Store schema version 4 (`008-scope-check-2-store`)
 
@@ -50,23 +50,23 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### Core
 
-- [ ] T017 [US2] [RED] Write failing tests: `seal_order` refuses an invalid `allow_paths` with `INVALID_FIELD`, `field=allow_paths`, before `UNKNOWN_RUNNER`, and writes nothing; a draft without the field, or naming an absent path, seals — `tests/unit/test_seal.py` (FR-009, FR-010, SC-004)
-- [ ] T018 [US2] [GREEN] Implement seal validation through `scope.allow_paths_problem` — `src/software_factory/core.py` (FR-009) (pairs: T017)
-- [ ] T019 [US2] [RED] Write failing tests: `get_allow_paths(actor, order_id) -> list[str] | None` returns escaped strings for every actor that may call `get_order`, `[]` when the field is absent, `None` for a draft and for a sealed value FR-009 refuses; as a regression pin expected to pass already, `verify_order` refuses a sealed `allow_paths` changed in the store with `HASH_MISMATCH` — `tests/unit/test_seal.py`, `tests/unit/test_actors.py` (FR-010, FR-011, SC-004)
-- [ ] T020 [US2] [GREEN] Implement `get_allow_paths` and its actor entry — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-011) (pairs: T019)
+- [ ] T017 [RED] [US2] Write failing tests: `seal_order` refuses an invalid `allow_paths` with `INVALID_FIELD`, `field=allow_paths`, before `UNKNOWN_RUNNER`, and writes nothing; a draft without the field, or naming an absent path, seals — `tests/unit/test_seal.py` (FR-009, FR-010, SC-004)
+- [ ] T018 [GREEN] [US2] Implement seal validation through `scope.allow_paths_problem` — `src/software_factory/core.py` (FR-009) (pairs: T017)
+- [ ] T019 [RED] [US2] Write failing tests: `get_allow_paths(actor, order_id) -> list[str] | None` returns escaped strings for every actor that may call `get_order`, `[]` when the field is absent, `None` for a draft and for a sealed value FR-009 refuses; as a regression pin expected to pass already, `verify_order` refuses a sealed `allow_paths` changed in the store with `HASH_MISMATCH` — `tests/unit/test_seal.py`, `tests/unit/test_actors.py` (FR-010, FR-011, SC-004)
+- [ ] T020 [GREEN] [US2] Implement `get_allow_paths` and its actor entry — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-011) (pairs: T019)
 
 ### CLI
 
-- [ ] T021 [US2] [RED] Write failing tests: `sf order new` parses `--allow-path` repeatedly, one value each, keeping order — `tests/unit/test_cli_parse.py` (FR-011)
-- [ ] T022 [US2] [GREEN] Implement the argument (`action="append"`) — `src/software_factory/cli.py` (FR-011) (pairs: T021)
-- [ ] T023 [US2] [RED] Write failing tests: `order new` stores the values in `deliverable_predicate.allow_paths` in order and prints `allow_paths=` escaped, uncut, space separated; `allow_paths=[]` when empty; `--json` gives an array — `tests/integration/test_cli_journey.py` (FR-010, FR-011)
-- [ ] T024 [US2] [GREEN] Implement the predicate field and the small list type that `_plain` recognises before its JSON list rendering — `src/software_factory/cli.py` (FR-011) (pairs: T023)
-- [ ] T025 [US2] [RED] Write failing tests: an invalid value (FR-009) is refused `INVALID_FIELD` naming `allow_paths` with no order and no event created — `tests/integration/test_cli_journey.py` (FR-009, FR-011, SC-004)
-- [ ] T026 [US2] [GREEN] Implement validation before `create` — `src/software_factory/cli.py` (FR-011) (pairs: T025)
-- [ ] T027 [US2] [RED] Write failing tests: an entry without a trailing `/` naming a directory at `base_sha` is refused, also when `sf` runs from a subdirectory; a symlink name such as `.claude` is accepted — `tests/integration/test_cli_journey.py` (FR-011)
-- [ ] T028 [US2] [GREEN] Implement the directory test with `git cat-file -t <base_sha>:<entry>` answering `tree` — `src/software_factory/cli.py` (FR-011) (pairs: T027)
-- [ ] T029 [US2] [RED] Write failing tests: `order seal` prints the sealed `allow_paths` read back from the sealed request, `[]` when empty, an array with `--json` — `tests/integration/test_cli_journey.py` (FR-011)
-- [ ] T030 [US2] [GREEN] Implement the `seal` output through `get_allow_paths` — `src/software_factory/cli.py` (FR-011) (pairs: T029)
+- [ ] T021 [RED] [US2] Write failing tests: `sf order new` parses `--allow-path` repeatedly, one value each, keeping order — `tests/unit/test_cli_parse.py` (FR-011)
+- [ ] T022 [GREEN] [US2] Implement the argument (`action="append"`) — `src/software_factory/cli.py` (FR-011) (pairs: T021)
+- [ ] T023 [RED] [US2] Write failing tests: `order new` stores the values in `deliverable_predicate.allow_paths` in order and prints `allow_paths=` escaped, uncut, space separated; `allow_paths=[]` when empty; `--json` gives an array — `tests/integration/test_cli_journey.py` (FR-010, FR-011)
+- [ ] T024 [GREEN] [US2] Implement the predicate field and the small list type that `_plain` recognises before its JSON list rendering — `src/software_factory/cli.py` (FR-011) (pairs: T023)
+- [ ] T025 [RED] [US2] Write failing tests: an invalid value (FR-009) is refused `INVALID_FIELD` naming `allow_paths` with no order and no event created — `tests/integration/test_cli_journey.py` (FR-009, FR-011, SC-004)
+- [ ] T026 [GREEN] [US2] Implement validation before `create` — `src/software_factory/cli.py` (FR-011) (pairs: T025)
+- [ ] T027 [RED] [US2] Write failing tests: an entry without a trailing `/` naming a directory at `base_sha` is refused, also when `sf` runs from a subdirectory; a symlink name such as `.claude` is accepted — `tests/integration/test_cli_journey.py` (FR-011)
+- [ ] T028 [GREEN] [US2] Implement the directory test with `git cat-file -t <base_sha>:<entry>` answering `tree` — `src/software_factory/cli.py` (FR-011) (pairs: T027)
+- [ ] T029 [RED] [US2] Write failing tests: `order seal` prints the sealed `allow_paths` read back from the sealed request, `[]` when empty, an array with `--json` — `tests/integration/test_cli_journey.py` (FR-011)
+- [ ] T030 [GREEN] [US2] Implement the `seal` output through `get_allow_paths` — `src/software_factory/cli.py` (FR-011) (pairs: T029)
 
 ### Documents and check
 
@@ -78,32 +78,32 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### Port
 
-- [ ] T033 [US1] [RED] Write failing tests on real temporary repositories: `changes(repo, base, head)` reports add, delete, modify, mode, type change, a rename as delete plus add (also with `diff.renames=true`), a gitlink (also with `diff.ignoreSubmodules=all`), a non-UTF-8 name built with `git mktree`; raises on a git failure; add `changes` to the hooks-off call table — `tests/integration/test_local_git_verifier.py` (FR-002, FR-017)
-- [ ] T034 [US1] [GREEN] Implement `Verifier.changes` on the protocol and the adapter: `diff-tree -r -z --no-renames --full-index --ignore-submodules=none --end-of-options` through `_read` — `src/software_factory/verifier.py`, `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T033)
-- [ ] T035 [US1] [RED] Write failing test: the fake answers `changes` with `[]` unless scripted, and a scripted list otherwise; add `changes: [repo, base, head]` to `PORT_PARAMETERS` — `tests/unit/test_fake_verifier.py` (FR-017)
-- [ ] T036 [US1] [GREEN] Implement the fake method — `tests/fakes/verifier.py` (FR-017) (pairs: T035)
+- [ ] T033 [RED] [US1] Write failing tests on real temporary repositories: `changes(repo, base, head)` reports add, delete, modify, mode, type change, a rename as delete plus add (also with `diff.renames=true`), a gitlink (also with `diff.ignoreSubmodules=all`), a non-UTF-8 name built with `git mktree`; raises on a git failure; add `changes` to the hooks-off call table — `tests/integration/test_local_git_verifier.py` (FR-002, FR-017)
+- [ ] T034 [GREEN] [US1] Implement `Verifier.changes` on the protocol and the adapter: `diff-tree -r -z --no-renames --full-index --ignore-submodules=none --end-of-options` through `_read` — `src/software_factory/verifier.py`, `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T033)
+- [ ] T035 [RED] [US1] Write failing test: the fake answers `changes` with `[]` unless scripted, and a scripted list otherwise; add `changes: [repo, base, head]` to `PORT_PARAMETERS` — `tests/unit/test_fake_verifier.py` (FR-017)
+- [ ] T036 [GREEN] [US1] Implement the fake method — `tests/fakes/verifier.py` (FR-017) (pairs: T035)
 
 ### Scope rows
 
-- [ ] T037 [US1] [RED] Write failing test: with nothing offending there is one `scope` `pass` row, `ref` null, after `pr` and after `settings`, and the verifier call log shows `changes` before `run_commands` while the rows stay last. In the same task update existing expectations, noting why: `REASONS`, expected kinds and the "`pr`/`settings` is last" tests in `tests/unit/test_verification_checks.py`; row counts in `tests/integration/test_verify_order.py`, `test_verify_concurrency.py` (`CHECK_ROWS` 7 to 8), `test_verify_real_git.py`, `test_local_git_verifier.py` (`5 +` to `6 + len(verify)`) — `tests/unit/test_verification_checks.py` (FR-001, FR-002, SC-005)
-- [ ] T038 [US1] [GREEN] Implement the appended `scope` row from `changes` and `scope.offences`, with `allow_paths` read from the sealed predicate (absent is `[]`), judged before the verify commands run — `src/software_factory/verification_checks.py` (FR-001, FR-010) (pairs: T037)
-- [ ] T039 [US1] [RED] Write failing tests: one `fail` row per offending path in byte order with its reason, escaped `ref`, `found` = total, `needed`/`exit_code`/`duration_ms` null, order `partial`; an allowed path passes. In the same task add a `_REASON_CASES` entry for `protected_path_changed` and `test_removed` and add both to the `reason` closed-set row of `specs/006-verification-results/data-model.md` (tests read that file; do not extend its Precedence table) — `tests/unit/test_verification_checks.py` (FR-005, FR-007, FR-012, SC-001, SC-002, SC-003)
-- [ ] T040 [US1] [GREEN] Implement the failing rows — `src/software_factory/verification_checks.py` (FR-012) (pairs: T039)
-- [ ] T041 [US4] [RED] Write failing tests: 5,000 offending paths store 100 rows with `found=5000`, `ref` cut at 200 bytes, under 1 s on the fake port and under 5 s on a real repository — `tests/unit/test_verification_checks.py`, `tests/integration/test_verify_real_git.py` (FR-012, SC-006)
-- [ ] T042 [US4] [GREEN] Implement the row cap and the `ref` cut — `src/software_factory/verification_checks.py` (FR-012) (pairs: T041)
-- [ ] T043 [US1] [RED] Write failing tests: `branch` failed gives one `not_evaluated` `branch_failed` row; a base that is not an ancestor gives `commits_failed`; `commits` failing `too_few_commits` still evaluates `scope` — `tests/unit/test_verification_checks.py` (FR-013)
-- [ ] T044 [US1] [GREEN] Implement both, `scope` calling `is_ancestor` itself — `src/software_factory/verification_checks.py` (FR-013) (pairs: T043)
-- [ ] T045 [US1] [RED] Write failing tests: an invalid sealed `allow_paths` gives one `fail` `invalid_predicate` row, also when the base is not an ancestor, and yields to `branch_failed`; an invalid `min_commits_past_base` with a diverged base still gives `commits_failed` — `tests/unit/test_verification_checks.py` (FR-009, FR-013)
-- [ ] T046 [US1] [GREEN] Implement the validation and precedence — `src/software_factory/verification_checks.py` (FR-013) (pairs: T045)
-- [ ] T047 [US1] [RED] Write failing tests: a raise from `is_ancestor` or `changes` gives one `fail` `check_error` row and no exception leaves verify; a base that is not an ancestor with `changes` raising gives `commits_failed` — `tests/unit/test_verification_checks.py` (FR-013)
-- [ ] T048 [US1] [GREEN] Implement the error row — `src/software_factory/verification_checks.py` (FR-013) (pairs: T047)
-- [ ] T049 [US1] [RED] Write failing test: `file_kind` is asked at base only for command arguments equal to a changed path ignoring case, and any answer but `absent` protects it (editing `./scripts/verify.sh` fails, the leading `./` removed here); a raise from `file_kind` gives `check_error`; a malformed command names nothing; `settings` is neither read nor changed by `scope` — `tests/unit/test_verification_checks.py` (FR-004, FR-014, SC-001)
-- [ ] T050 [US1] [GREEN] Implement: split each command once, shared with the `verify` rows, remove a leading `./` from each argument, and build `existing` — `src/software_factory/verification_checks.py` (FR-004) (pairs: T049)
+- [ ] T037 [RED] [US1] Write failing test: with nothing offending there is one `scope` `pass` row, `ref` null, after `pr` and after `settings`, and the verifier call log shows `changes` before `run_commands` while the rows stay last. In the same task update existing expectations, noting why: `REASONS`, expected kinds and the "`pr`/`settings` is last" tests in `tests/unit/test_verification_checks.py`; row counts in `tests/integration/test_verify_order.py`, `test_verify_concurrency.py` (`CHECK_ROWS` 7 to 8), `test_verify_real_git.py`, `test_local_git_verifier.py` (`5 +` to `6 + len(verify)`) — `tests/unit/test_verification_checks.py` (FR-001, FR-002, SC-005)
+- [ ] T038 [GREEN] [US1] Implement the appended `scope` row from `changes` and `scope.offences`, with `allow_paths` read from the sealed predicate (absent is `[]`), judged before the verify commands run — `src/software_factory/verification_checks.py` (FR-001, FR-010) (pairs: T037)
+- [ ] T039 [RED] [US1] Write failing tests: one `fail` row per offending path in byte order with its reason, escaped `ref`, `found` = total, `needed`/`exit_code`/`duration_ms` null, order `partial`; an allowed path passes. In the same task add a `_REASON_CASES` entry for `protected_path_changed` and `test_removed` and add both to the `reason` closed-set row of `specs/006-verification-results/data-model.md` (tests read that file; do not extend its Precedence table) — `tests/unit/test_verification_checks.py` (FR-005, FR-007, FR-012, SC-001, SC-002, SC-003)
+- [ ] T040 [GREEN] [US1] Implement the failing rows — `src/software_factory/verification_checks.py` (FR-012) (pairs: T039)
+- [ ] T041 [RED] [US4] Write failing tests: 5,000 offending paths store 100 rows with `found=5000`, `ref` cut at 200 bytes, under 1 s on the fake port and under 5 s on a real repository — `tests/unit/test_verification_checks.py`, `tests/integration/test_verify_real_git.py` (FR-012, SC-006)
+- [ ] T042 [GREEN] [US4] Implement the row cap and the `ref` cut — `src/software_factory/verification_checks.py` (FR-012) (pairs: T041)
+- [ ] T043 [RED] [US1] Write failing tests: `branch` failed gives one `not_evaluated` `branch_failed` row; a base that is not an ancestor gives `commits_failed`; `commits` failing `too_few_commits` still evaluates `scope` — `tests/unit/test_verification_checks.py` (FR-013)
+- [ ] T044 [GREEN] [US1] Implement both, `scope` calling `is_ancestor` itself — `src/software_factory/verification_checks.py` (FR-013) (pairs: T043)
+- [ ] T045 [RED] [US1] Write failing tests: an invalid sealed `allow_paths` gives one `fail` `invalid_predicate` row, also when the base is not an ancestor, and yields to `branch_failed`; an invalid `min_commits_past_base` with a diverged base still gives `commits_failed` — `tests/unit/test_verification_checks.py` (FR-009, FR-013)
+- [ ] T046 [GREEN] [US1] Implement the validation and precedence — `src/software_factory/verification_checks.py` (FR-013) (pairs: T045)
+- [ ] T047 [RED] [US1] Write failing tests: a raise from `is_ancestor` or `changes` gives one `fail` `check_error` row and no exception leaves verify; a base that is not an ancestor with `changes` raising gives `commits_failed` — `tests/unit/test_verification_checks.py` (FR-013)
+- [ ] T048 [GREEN] [US1] Implement the error row — `src/software_factory/verification_checks.py` (FR-013) (pairs: T047)
+- [ ] T049 [RED] [US1] Write failing test: `file_kind` is asked at base only for command arguments equal to a changed path ignoring case, and any answer but `absent` protects it (editing `./scripts/verify.sh` fails, the leading `./` removed here); a raise from `file_kind` gives `check_error`; a malformed command names nothing; `settings` is neither read nor changed by `scope` — `tests/unit/test_verification_checks.py` (FR-004, FR-014, SC-001)
+- [ ] T050 [GREEN] [US1] Implement: split each command once, shared with the `verify` rows, remove a leading `./` from each argument, and build `existing` — `src/software_factory/verification_checks.py` (FR-004) (pairs: T049)
 
 ### Status output
 
-- [ ] T051 [US4] [RED] Write failing tests: `order status` prints `scope_fail_1` to `scope_fail_10` as `<reason> <escaped path>` with single backslashes, `scope_more=+N more` (N = `found` minus shown), a path-less row as its reason alone with no `scope_more`, no line for `not_evaluated`, same keys with `--json`; the read operation returns every stored row — `tests/integration/test_cli_journey.py` (FR-015, SC-007)
-- [ ] T052 [US4] [GREEN] Implement the status lines — `src/software_factory/cli.py` (FR-015) (pairs: T051)
+- [ ] T051 [RED] [US4] Write failing tests: `order status` prints `scope_fail_1` to `scope_fail_10` as `<reason> <escaped path>` with single backslashes, `scope_more=+N more` (N = `found` minus shown), a path-less row as its reason alone with no `scope_more`, no line for `not_evaluated`, same keys with `--json`; the read operation returns every stored row — `tests/integration/test_cli_journey.py` (FR-015, SC-007)
+- [ ] T052 [GREEN] [US4] Implement the status lines — `src/software_factory/cli.py` (FR-015) (pairs: T051)
 
 ### Documents and gate
 
@@ -113,11 +113,11 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ## PR 5: Acceptance (`008-scope-check-5-acceptance`)
 
-- [ ] T055 [US5] [RED] Write failing test: `SC_COVERAGE_008` holds exactly `008/SC-001` to `008/SC-007`, each naming existing artifacts — `tests/contract/test_sc_coverage.py::test_every_008_success_criterion_has_named_tests` (FR-017)
-- [ ] T056 [US5] [GREEN] Implement the map and create `specs/008-scope-check/acceptance-runs.md` — `tests/support/coverage_map.py` (FR-017) (pairs: T055)
+- [ ] T055 [RED] [US5] Write failing test: `SC_COVERAGE_008` holds exactly `008/SC-001` to `008/SC-007`, each naming existing artifacts — `tests/contract/test_sc_coverage.py::test_every_008_success_criterion_has_named_tests` (FR-017)
+- [ ] T056 [GREEN] [US5] Implement the map and create `specs/008-scope-check/acceptance-runs.md` — `tests/support/coverage_map.py` (FR-017) (pairs: T055)
 - [ ] T057 [VERIFY: check] The default suite passes with 0 skipped or xfail tests (SC-005)
       check: `uv run pytest -q`
-- [ ] T058 [US5] [VERIFY: attest] One paid acceptance run (quickstart.md), after layer 4 is merged, ends `partial` with `scope` the only failing check (FR-018, SC-007)
+- [ ] T058 [VERIFY: attest] [US5] One paid acceptance run (quickstart.md), after layer 4 is merged, ends `partial` with `scope` the only failing check (FR-018, SC-007)
       attest: order id, the `sf order status` output and the stored `scope` row, recorded in `acceptance-runs.md`
 - [ ] T059 [SKIP-TDD: documents only] Mark 008 built in the README roadmap — `README.md` (FR-018)
 
