@@ -9,6 +9,8 @@ API pinned by these tests (the GREEN tasks implement against it):
       a leading "./" is already removed from both (FR-002 to FR-007)
 """
 
+import re
+
 import pytest
 
 from software_factory import scope
@@ -668,4 +670,50 @@ def test_removed_test_files(changes, argvs, existing, allow_paths, expected):
     assert result == expected, (
         f"FR-005/FR-006/FR-007: changes {changes} with allow_paths {allow_paths} "
         f"must give {expected}, got {result}"
+    )
+
+
+# FR-012: the only bytes printed as they are. Every other byte of the name is "\xNN".
+PRINTABLE_AS_IS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/@+-"
+
+ESCAPE_CASES = {
+    "allowed_characters_unchanged": (PRINTABLE_AS_IS, PRINTABLE_AS_IS),
+    "space": ("docs/my notes.md", r"docs/my\x20notes.md"),
+    "backslash": (r"a\b", r"a\x5cb"),
+    # A literal "\x20" in a name must not print like an escaped space.
+    "literal_escape_text": (r"a\x20b", r"a\x5cx20b"),
+    "brackets": ("[]", r"\x5b\x5d"),
+    "newline_tab_nul_delete": ("a\nb\tc\x00d\x7f", r"a\x0ab\x09c\x00d\x7f"),
+    # One escape per UTF-8 byte, including letters and digits outside ASCII.
+    "non_ascii_letter": ("caf\u00e9", r"caf\xc3\xa9"),
+    "non_ascii_digit": ("\u0663", r"\xd9\xa3"),
+    "astral": ("\U0001f600", r"\xf0\x9f\x98\x80"),
+    # A surrogate from "surrogateescape" stands for one raw byte that is not UTF-8.
+    "non_utf8_bytes": ("a\udc80b\udcff", r"a\x80b\xff"),
+    "every_ascii_byte": (
+        bytes(range(128)).decode("ascii"),
+        "".join(
+            chr(byte) if chr(byte) in PRINTABLE_AS_IS else f"\\x{byte:02x}"
+            for byte in range(128)
+        ),
+    ),
+    # The 200-byte cut belongs to the stored form, not to "escape".
+    "long_name_not_cut": ("a" * 300 + " " * 100, "a" * 300 + r"\x20" * 100),
+}
+
+
+def lower_hex_digits(escaped):
+    """Lowercase the NN of each "\\xNN": FR-012 does not fix the case of the hex digits."""
+    return re.sub(r"\\x[0-9A-Fa-f]{2}", lambda match: match[0].lower(), escaped)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), ESCAPE_CASES.values(), ids=ESCAPE_CASES.keys()
+)
+def test_escape(text, expected):
+    result = scope.escape(text)
+
+    assert lower_hex_digits(result) == expected, (
+        f"FR-012: escape({text!r}) must keep [A-Za-z0-9._/@+-], write every other byte "
+        f"as \\xNN and not cut: expected {expected!r}, got {result!r}"
     )

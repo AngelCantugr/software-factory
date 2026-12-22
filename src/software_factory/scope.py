@@ -191,3 +191,7 @@ def covers(allow_paths: list[str], path: str) -> bool:
         path.startswith(entry) if entry.endswith("/") else path == entry
         for entry in allow_paths
     )
+
+
+def escape(text: str) -> str:
+    return ""
