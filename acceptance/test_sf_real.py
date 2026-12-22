@@ -207,6 +207,36 @@ def _cli_version() -> str:
     return done.stdout.strip()
 
 
+def _require_operator_signed_in() -> None:
+    """Fail before anything is paid for when ``claude`` is signed out in the operator's environment.
+
+    The compound-command session runs there, not under the runner home, so the runner's own sign-in
+    check does not cover it.
+    """
+    claude = shutil.which("claude")
+    assert claude, "the claude CLI was not found on PATH"
+    done = subprocess.run(
+        [claude, "auth", "status"], env=_sf_env(), capture_output=True, text=True, timeout=60, check=False
+    )
+    try:
+        signed_in = json.loads(done.stdout).get("loggedIn") is True
+    except (json.JSONDecodeError, AttributeError):
+        signed_in = False
+    assert done.returncode == 0 and signed_in, (
+        "`claude` is not signed in for your own user: run `claude auth login`, then start again "
+        "(no order was created)"
+    )
+
+
+def _error_text(stdout: str) -> str:
+    """The CLI's own ``result`` text from a failed ``-p`` run, bounded."""
+    try:
+        result = json.loads(stdout)
+    except json.JSONDecodeError:
+        return "no JSON result"
+    return str(result.get("result") if isinstance(result, dict) else result)[:300]
+
+
 def _compound_attempt(
     repo: str, order_id: str, model: str
 ) -> tuple[list[dict[str, str]], int]:
@@ -234,7 +264,9 @@ def _compound_attempt(
         timeout=300,
         check=False,
     )
-    assert done.returncode == 0, f"the compound-command session failed to run (exit {done.returncode})"
+    assert done.returncode == 0, (
+        f"the compound-command session failed to run (exit {done.returncode}): {_error_text(done.stdout)}"
+    )
     try:
         result = json.loads(done.stdout)
     except json.JSONDecodeError as exc:
@@ -270,6 +302,7 @@ def test_real_sf_order_journey():
     started = time.monotonic()
     assert shutil.which("sf"), "the `sf` script must be on PATH (uv sync installs it)"
     cli_version = _cli_version()
+    _require_operator_signed_in()
     result_path = os.environ.get("SF_ACCEPTANCE_RESULT")
     assert result_path, "SF_ACCEPTANCE_RESULT must be set (run via scripts/acceptance_claude_local.py)"
     runner_home = _runner_home()
