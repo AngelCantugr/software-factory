@@ -36,8 +36,8 @@ Pure module `src/software_factory/scope.py`, no I/O. Carries the spec and plan d
 
 ### Printed form
 
-- [ ] T013 [RED] [US4] Write failing tests: `escape` turns every byte outside `[A-Za-z0-9._/@+-]` (spaces, `\`, `[`, newlines, non-UTF-8 surrogates) into `\xNN` and does not cut — `tests/unit/test_scope_rules.py::test_escape` (FR-012)
-- [ ] T014 [GREEN] [US4] Implement `escape(text)` — `src/software_factory/scope.py` (FR-012) (pairs: T013)
+- [x] T013 [RED] [US4] Write failing tests: `escape` turns every byte outside `[A-Za-z0-9._/@+-]` (spaces, `\`, `[`, newlines, non-UTF-8 surrogates) into `\xNN` and does not cut — `tests/unit/test_scope_rules.py::test_escape` (FR-012)
+- [x] T014 [GREEN] [US4] Implement `escape(text)` — `src/software_factory/scope.py` (FR-012) (pairs: T013)
 
 ## PR 2: Store schema version 4 (`008-scope-check-2-store`)
 

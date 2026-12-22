@@ -1,5 +1,6 @@
 """Scope rules (spec 008): allow lists, protected paths and removed tests."""
 
+import string
 import unicodedata
 from collections.abc import Collection
 from fnmatch import fnmatchcase
@@ -77,6 +78,11 @@ TEST_NAME_PATTERNS = (
 
 ABSENT_MODE = "000000"
 REGULAR_FILE_MODE_PREFIX = "100"
+
+# FR-012: a session chooses file names, so no other byte (whitespace, control) is shown as is.
+UNESCAPED_BYTES = frozenset(
+    (string.ascii_letters + string.digits + "._/@+-").encode("ascii")
+)
 
 
 def allow_paths_problem(value: object) -> str | None:
@@ -194,4 +200,11 @@ def covers(allow_paths: list[str], path: str) -> bool:
 
 
 def escape(text: str) -> str:
-    return ""
+    """Return ``text`` as one token of printable ASCII (FR-012), not cut to any length.
+
+    A surrogate left by ``surrogateescape`` decoding is written as the raw byte it stands for.
+    """
+    return "".join(
+        chr(byte) if byte in UNESCAPED_BYTES else f"\\x{byte:02x}"
+        for byte in text.encode("utf-8", "surrogateescape")
+    )
