@@ -89,11 +89,7 @@
     },
     "T015": {
       "expected_files": [
-        "tests/integration/test_store_migration_v4.py",
-        "tests/unit/test_store_open.py",
-        "tests/integration/test_store_migration.py",
-        "tests/integration/test_store_migration_v3.py",
-        "tests/integration/test_store_open_race.py"
+        "tests/integration/test_store_migration_v4.py"
       ],
       "depends_on_packages": [
         "."
@@ -101,7 +97,11 @@
     },
     "T016": {
       "expected_files": [
-        "src/software_factory/sqlite_store.py"
+        "src/software_factory/sqlite_store.py",
+        "tests/unit/test_store_open.py",
+        "tests/integration/test_store_migration.py",
+        "tests/integration/test_store_migration_v3.py",
+        "tests/integration/test_store_open_race.py"
       ],
       "depends_on_packages": [
         "."
@@ -125,8 +125,7 @@
     },
     "T019": {
       "expected_files": [
-        "tests/unit/test_seal.py",
-        "tests/unit/test_actors.py"
+        "tests/unit/test_seal.py"
       ],
       "depends_on_packages": [
         "."
@@ -135,7 +134,8 @@
     "T020": {
       "expected_files": [
         "src/software_factory/core.py",
-        "src/software_factory/lifecycle.py"
+        "src/software_factory/lifecycle.py",
+        "tests/unit/test_actors.py"
       ],
       "depends_on_packages": [
         "."
@@ -273,7 +273,15 @@
     },
     "T037": {
       "expected_files": [
-        "tests/unit/test_verification_checks.py",
+        "tests/unit/test_verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T038": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py",
         "tests/integration/test_verify_order.py",
         "tests/integration/test_verify_concurrency.py",
         "tests/integration/test_verify_real_git.py",
@@ -283,18 +291,9 @@
         "."
       ]
     },
-    "T038": {
-      "expected_files": [
-        "src/software_factory/verification_checks.py"
-      ],
-      "depends_on_packages": [
-        "."
-      ]
-    },
     "T039": {
       "expected_files": [
-        "tests/unit/test_verification_checks.py",
-        "specs/006-verification-results/data-model.md"
+        "tests/unit/test_verification_checks.py"
       ],
       "depends_on_packages": [
         "."
@@ -302,7 +301,8 @@
     },
     "T040": {
       "expected_files": [
-        "src/software_factory/verification_checks.py"
+        "src/software_factory/verification_checks.py",
+        "specs/006-verification-results/data-model.md"
       ],
       "depends_on_packages": [
         "."
@@ -310,8 +310,7 @@
     },
     "T041": {
       "expected_files": [
-        "tests/unit/test_verification_checks.py",
-        "tests/integration/test_verify_real_git.py"
+        "tests/unit/test_verification_checks.py"
       ],
       "depends_on_packages": [
         "."
@@ -319,7 +318,8 @@
     },
     "T042": {
       "expected_files": [
-        "src/software_factory/verification_checks.py"
+        "src/software_factory/verification_checks.py",
+        "tests/integration/test_verify_real_git.py"
       ],
       "depends_on_packages": [
         "."
