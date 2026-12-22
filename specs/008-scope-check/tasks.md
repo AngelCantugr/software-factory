@@ -18,10 +18,10 @@ Pure module `src/software_factory/scope.py`, no I/O. Carries the spec and plan d
 
 ### Allow list
 
-- [ ] T001 [RED] [US2] Write failing tests: `allow_paths_problem` refuses each FR-009 class (not a list; more than 100 entries; an entry that is not a string, is empty, is `.` or `./`, starts `./` or `/`, is not valid UTF-8 (a surrogate), holds `\`, `//`, a control character or NUL, has a `.`, `..` or `.git` component, or exceeds 255 bytes) and accepts a path that does not exist — `tests/unit/test_scope_rules.py::test_allow_paths_validation` (FR-009, SC-004)
-- [ ] T002 [GREEN] [US2] Implement `allow_paths_problem(value)` — `src/software_factory/scope.py` (FR-009) (pairs: T001)
-- [ ] T003 [RED] [US2] Write failing tests for `covers(allow_paths, path)`: exact entry; `dir/` prefix; near misses still offend (`tests` for a directory, a different case, a parent without `/`); `.claude/` does not cover the path `.claude` — `tests/unit/test_scope_rules.py::test_entry_covers_path` (FR-008, SC-003)
-- [ ] T004 [GREEN] [US2] Implement `covers(allow_paths, path)` (byte-exact, no other wildcard) — `src/software_factory/scope.py` (FR-008) (pairs: T003)
+- [x] T001 [RED] [US2] Write failing tests: `allow_paths_problem` refuses each FR-009 class (not a list; more than 100 entries; an entry that is not a string, is empty, is `.` or `./`, starts `./` or `/`, is not valid UTF-8 (a surrogate), holds `\`, `//`, a control character or NUL, has a `.`, `..` or `.git` component, or exceeds 255 bytes) and accepts a path that does not exist — `tests/unit/test_scope_rules.py::test_allow_paths_validation` (FR-009, SC-004)
+- [x] T002 [GREEN] [US2] Implement `allow_paths_problem(value)` — `src/software_factory/scope.py` (FR-009) (pairs: T001)
+- [x] T003 [RED] [US2] Write failing tests for `covers(allow_paths, path)`: exact entry; `dir/` prefix; near misses still offend (`tests` for a directory, a different case, a parent without `/`); `.claude/` does not cover the path `.claude` — `tests/unit/test_scope_rules.py::test_entry_covers_path` (FR-008, SC-003)
+- [x] T004 [GREEN] [US2] Implement `covers(allow_paths, path)` (byte-exact, no other wildcard) — `src/software_factory/scope.py` (FR-008) (pairs: T003)
 
 ### Protected paths and removed tests
 
