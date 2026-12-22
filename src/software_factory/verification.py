@@ -156,6 +156,7 @@ class Verification:
                     request["base_sha"],
                     self._verifier,
                     budget,
+                    outputs,
                 )
         except Exception:  # noqa: BLE001 - the port's exception is never stored or chained
             pass

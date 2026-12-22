@@ -1,0 +1,22 @@
+# Amendments — contracts
+started: 2026-12-21
+
+## Applied
+
+### A-001 · revision · sf order new --intent
+date: 2026-12-21
+issue: PR #53 Codex P1
+
+#### was
+```markdown
+| `sf order new --intent T (--brief T \| --from P) [--runner R] [--model M] --verify C... [--time-limit S]` | `create_order` | `order_id`, `status=draft`, `base_sha`, `uncommitted_changes` | `MISSING_FIELD(intent\|brief\|verify\|model)`, `UNSUPPORTED_SOURCE`, `INVALID_SOURCE`, `SOURCE_NOT_FOUND`, `SOURCE_TOO_LARGE`, `INVALID_FIELD(repo)` |
+```
+
+#### now
+```markdown
+| `sf order new --intent T (--brief T \| --from P) [--runner R] [--model M] --verify C... --report P [--time-limit S]` | `create_order` (predicate: `branch`, `min_commits_past_base: 1`, `verify`, `tasks: []`, `report_path` from `--report`, `pr: optional`) | `order_id`, `status=draft`, `base_sha`, `uncommitted_changes` | `MISSING_FIELD(intent\|brief\|verify\|report\|model)`, `UNSUPPORTED_SOURCE`, `INVALID_SOURCE`, `SOURCE_NOT_FOUND`, `SOURCE_TOO_LARGE`, `INVALID_FIELD(repo)` |
+```
+
+#### why
+Spec 006's verifier checks a predicate's tasks list and report_path on every order and marks either one invalid_predicate when absent, so orders placed through sf order new could end partial at best (Codex P1 on PR 53); spec.md FR-003 was revised to match (A-001 there). Angel chose "Add a --report option to order new" on 2026-12-21.
+

@@ -1,5 +1,7 @@
 """SqliteStore orders, events and commits (FR-001, FR-002, FR-004, FR-006, FR-007, FR-008, FR-017)."""
 
+import json
+
 import pytest
 
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
@@ -184,3 +186,203 @@ def test_marker_fields_round_trip(store):
     assert store.read_order(ORDER_A)["launch_attempt"] == {
         "pid": 1, "process_token": "t", "started_at": NOW, "pid_start": None
     }
+
+
+# -- commit_artefacts (FR-013, FR-014, FR-015) --------------------------------------------------
+
+from collections import namedtuple  # noqa: E402
+
+# The shape of the runner port's SavedFile (rel_path, sha256, bytes), kept local so these tests
+# need nothing from the runner module.
+File = namedtuple("File", "rel_path sha256 bytes")
+
+SHA_MAIN = "a1" * 32
+SHA_SUB = "b2" * 32
+SHA_CHANGED = "c3" * 32
+SECRET_PATH = "/home/user/.claude/projects/SECRET-PATH-MARKER/session.jsonl"
+
+
+def _events(store_root):
+    """(type, reason, extra-dict) for every event, in seq order, read from the file."""
+    with raw(store_root) as conn:
+        rows = conn.execute("SELECT type, reason, extra FROM events ORDER BY seq").fetchall()
+    return [(t, r, json.loads(x) if x else {}) for t, r, x in rows]
+
+
+def _artefact_rows(store_root):
+    with raw(store_root) as conn:
+        return conn.execute(
+            "SELECT seq, kind, rel_path, sha256, bytes FROM artefacts ORDER BY seq"
+        ).fetchall()
+
+
+def _sealed(store):
+    assert hasattr(store, "commit_artefacts"), (
+        "FR-013: SqliteStore must define commit_artefacts(order_id, files, problems, version)"
+    )
+    seal(store)
+    return store.read_order(ORDER_A)
+
+
+def test_commit_artefacts_rows_and_events(store, store_root):
+    order = _sealed(store)
+    before_events = _events(store_root)
+    main = File("transcripts/main.jsonl", SHA_MAIN, 120)
+    sub = File("transcripts/agent-1.jsonl", SHA_SUB, 45)
+
+    store.commit_artefacts(
+        ORDER_A, (main, sub), ("TRANSCRIPT_UNSAFE", "TRANSCRIPT_UNSAFE"), order["version"]
+    )
+
+    # FR-013: one write-once row per file, seq allocated by the store, sha256 and size recorded.
+    rows = _artefact_rows(store_root)
+    assert [(k, p, h, b) for _, k, p, h, b in rows] == [
+        ("transcript", "transcripts/main.jsonl", SHA_MAIN, 120),
+        ("transcript", "transcripts/agent-1.jsonl", SHA_SUB, 45),
+    ], "FR-013: one artefact row per saved file, with its SHA-256 and byte size"
+    seqs = [r[0] for r in rows]
+    assert len(set(seqs)) == 2 and seqs == sorted(seqs), "FR-013: distinct seq values, in order"
+    assert [a[:4] for a in store.read_artefacts(ORDER_A)] == [
+        (seqs[0], "transcript", SHA_MAIN, 120),
+        (seqs[1], "transcript", SHA_SUB, 45),
+    ]
+
+    # FR-013: one transcript_saved event per new row, naming its seq, sha256 and bytes.
+    new_events = _events(store_root)[len(before_events):]
+    saved = [e for e in new_events if e[0] == "transcript_saved"]
+    assert [e[2] for e in saved] == [
+        {"seq": seqs[0], "sha256": SHA_MAIN, "bytes": 120},
+        {"seq": seqs[1], "sha256": SHA_SUB, "bytes": 45},
+    ], "FR-013: transcript_saved carries extra.seq, extra.sha256, extra.bytes for each row"
+
+    # FR-015: one usage_missing per problem, reason TRANSCRIPT_UNSAFE, a fixed index and never a path.
+    missing = [e for e in new_events if e[0] == "usage_missing"]
+    assert [(e[1], e[2].get("ref")) for e in missing] == [
+        ("TRANSCRIPT_UNSAFE", "path-1"),
+        ("TRANSCRIPT_UNSAFE", "path-2"),
+    ], "FR-015: one usage_missing per unsafe path, extra.ref path-1, path-2"
+    assert len(new_events) == 4, f"FR-013/FR-015: exactly 2 saved + 2 missing events, got {new_events}"
+
+    # The order itself is untouched: same status, same fields.
+    after = store.read_order(ORDER_A)
+    assert after["status"] == order["status"] == "sealed", "the order's status never changes"
+
+    # An absent session records one usage_missing with reason TRANSCRIPT_ABSENT (FR-015).
+    store.commit_artefacts(ORDER_A, (), ("TRANSCRIPT_ABSENT",), after["version"])
+    absent = [e for e in _events(store_root)[len(before_events) + 4:]]
+    assert [(e[0], e[1]) for e in absent] == [("usage_missing", "TRANSCRIPT_ABSENT")]
+
+
+def test_commit_artefacts_never_stores_a_path_in_events(store, store_root):
+    order = _sealed(store)
+    store.commit_artefacts(
+        ORDER_A, (File("transcripts/main.jsonl", SHA_MAIN, 1),), ("TRANSCRIPT_UNSAFE",),
+        order["version"],
+    )
+    with raw(store_root) as conn:
+        blob = repr(conn.execute("SELECT * FROM events").fetchall())
+    assert "/home/" not in blob and SECRET_PATH not in blob, "FR-015: no path in any event"
+
+
+def test_commit_artefacts_stale_version_conflicts_and_writes_nothing(store, store_root):
+    order = _sealed(store)
+    before = (_events(store_root), _artefact_rows(store_root))
+
+    with pytest.raises(StoreConflict):
+        store.commit_artefacts(
+            ORDER_A, (File("transcripts/main.jsonl", SHA_MAIN, 9),), ("TRANSCRIPT_ABSENT",),
+            order["version"] + 5,
+        )
+
+    assert (_events(store_root), _artefact_rows(store_root)) == before, (
+        "a stale version writes no row and no event"
+    )
+    assert store.read_order(ORDER_A) == order
+
+
+def test_commit_artefacts_is_atomic(store, store_root):
+    order = _sealed(store)
+    before = (_events(store_root), _artefact_rows(store_root))
+    good = File("transcripts/main.jsonl", SHA_MAIN, 9)
+    bad = File("/absolute/escapes.jsonl", SHA_SUB, 9)  # the artefacts table refuses an absolute path
+
+    with pytest.raises(FactoryError):
+        store.commit_artefacts(ORDER_A, (good, bad), ("TRANSCRIPT_ABSENT",), order["version"])
+
+    assert (_events(store_root), _artefact_rows(store_root)) == before, (
+        "FR-013: rows and events commit together or not at all"
+    )
+
+
+def test_commit_artefacts_idempotent_and_refuses_hash_change(store, store_root):
+    order = _sealed(store)
+    main = File("transcripts/main.jsonl", SHA_MAIN, 120)
+    sub = File("transcripts/agent-1.jsonl", SHA_SUB, 45)
+    problems = ("TRANSCRIPT_UNSAFE",)
+    store.commit_artefacts(ORDER_A, (main, sub), problems, order["version"])
+    settled = (_events(store_root), _artefact_rows(store_root))
+
+    # US3 scenario 5 / FR-013: the same files and problems again add no row and no event.
+    store.commit_artefacts(
+        ORDER_A, (main, sub), problems, store.read_order(ORDER_A)["version"]
+    )
+    assert (_events(store_root), _artefact_rows(store_root)) == settled, (
+        "US3 scenario 5: committing the same files and problems twice writes nothing the second time"
+    )
+
+    # A new file beside an existing one is added once; the existing one is not duplicated.
+    third = File("transcripts/agent-2.jsonl", "d4" * 32, 7)
+    store.commit_artefacts(
+        ORDER_A, (main, third), problems, store.read_order(ORDER_A)["version"]
+    )
+    assert [r[2] for r in _artefact_rows(store_root)] == [
+        "transcripts/main.jsonl", "transcripts/agent-1.jsonl", "transcripts/agent-2.jsonl",
+    ]
+    settled = (_events(store_root), _artefact_rows(store_root))
+
+    # FR-014: an existing rel_path with a different sha256 refuses, and writes nothing, not even
+    # the genuinely new file committed in the same call.
+    changed = File("transcripts/main.jsonl", SHA_CHANGED, 120)
+    fresh = File("transcripts/agent-3.jsonl", "e5" * 32, 3)
+    with pytest.raises(FactoryError) as refused:
+        store.commit_artefacts(
+            ORDER_A, (changed, fresh), ("TRANSCRIPT_ABSENT",),
+            store.read_order(ORDER_A)["version"],
+        )
+    assert refused.value.code == ReasonCode.TRANSCRIPT_NOT_SAVED, (
+        "FR-014: a changed hash for a saved path refuses with TRANSCRIPT_NOT_SAVED"
+    )
+    assert (_events(store_root), _artefact_rows(store_root)) == settled, (
+        "FR-014: the refused call writes no row and no event"
+    )
+
+
+def test_commit_artefacts_events_carry_the_current_status(store, store_root):
+    # Plan-sourced (data-model.md event-only list; sqlite_store `_event(type_, "core", status,
+    # status, ...)`; tests/support/audit.py `_replay`): an event-only event is written with
+    # from_status == to_status == the order's current status. FR-015 gives the event types.
+    seal(store)
+    order = dispatch(store)
+    assert order["status"] == "launching"
+
+    store.commit_artefacts(
+        ORDER_A, (File("transcripts/main.jsonl", SHA_MAIN, 120),), ("TRANSCRIPT_UNSAFE",),
+        order["version"],
+    )
+    store.commit_artefacts(ORDER_A, (), ("TRANSCRIPT_ABSENT",), order["version"])
+
+    with raw(store_root) as conn:
+        rows = conn.execute(
+            "SELECT type, reason, from_status, to_status FROM events"
+            " WHERE type IN ('transcript_saved', 'usage_missing') ORDER BY seq"
+        ).fetchall()
+    assert [(t, r) for t, r, _, _ in rows] == [
+        ("transcript_saved", None),
+        ("usage_missing", "TRANSCRIPT_UNSAFE"),
+        ("usage_missing", "TRANSCRIPT_ABSENT"),
+    ], "FR-015: one transcript_saved, then one usage_missing per problem"
+    assert [(t, f, s) for t, _, f, s in rows] == [
+        ("transcript_saved", "launching", "launching"),
+        ("usage_missing", "launching", "launching"),
+        ("usage_missing", "launching", "launching"),
+    ], "event-only events carry from_status == to_status == the order's current status, not NULL"

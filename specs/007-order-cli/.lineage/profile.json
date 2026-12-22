@@ -1,0 +1,65 @@
+{
+  "name": "spec-kit-dev",
+  "documents": ["spec.md", "plan.md", "tasks.md"],
+  "anchor": {
+    "pattern": "(?<![\\w-])(?:FR|SC)-\\d{3}(?![\\w-])",
+    "in": "spec.md",
+    "span": "line"
+  },
+  "baseline": [
+    { "in": "subject", "pattern": "\\bRED\\b" },
+    { "in": "body", "pattern": "Task T\\d+ \\[RED\\]" }
+  ],
+  "edges": [
+    {
+      "name": "task",
+      "op": "contains-anchor",
+      "in": "tasks.md",
+      "record": {
+        "start": "^\\s*[-*] \\[[ xX]\\] ",
+        "continuation": "^\\s+"
+      },
+      "capture": "\\[[ xX]\\]\\s+(?P<id>T\\d+)(?:\\s+\\[(?P<tag>RED|GREEN|SKIP-TDD[^\\]]*|VERIFY(?::[^\\]]*)?)\\])?"
+    },
+    {
+      "name": "impl",
+      "op": "references",
+      "from": "task",
+      "in": "tasks.md",
+      "record": {
+        "start": "^\\s*[-*] \\[[ xX]\\] ",
+        "continuation": "^\\s+"
+      },
+      "match": "pairs:\\s*\\{?${id}(?![0-9])",
+      "capture": "\\[[ xX]\\]\\s+(?P<id>T\\d+)(?:\\s+\\[(?P<tag>RED|GREEN|SKIP-TDD[^\\]]*|VERIFY(?::[^\\]]*)?)\\])?"
+    },
+    {
+      "name": "test",
+      "op": "extract-pattern",
+      "from": "task",
+      "capture": "(?P<path>[\\w./-]+)::(?P<node>[\\w.:\\[\\]-]+)"
+    },
+    {
+      "name": "pr",
+      "op": "nearest-preceding-heading",
+      "from": "task",
+      "capture": "^##\\s+(?P<name>PR\\s+\\d+[^\\n]*)$"
+    },
+    {
+      "name": "pr",
+      "op": "nearest-preceding-heading",
+      "from": "impl",
+      "capture": "^##\\s+(?P<name>PR\\s+\\d+[^\\n]*)$"
+    },
+    {
+      "name": "state",
+      "op": "checkbox",
+      "from": "task"
+    },
+    {
+      "name": "state",
+      "op": "checkbox",
+      "from": "impl"
+    }
+  ]
+}

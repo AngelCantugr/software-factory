@@ -34,8 +34,9 @@ work counts as done. Four ideas carry everything else:
 | Core decides done | A runner's exit means "finished"; the core evaluates the sealed deliverable predicate | III |
 | Ports and adapters | The core never branches on runner kind; every outside system sits behind a port | IV |
 
-Scope: one person, one machine, orders placed from Claude Code only (D2, **[planned]**: today only
-tests and acceptance scripts place orders). The factory never merges PRs.
+Scope: one person, one machine, orders placed by Angel from Claude Code or his own terminal (D2; the
+`sf` command is a driving adapter beside the future gateway, **[planned]**: today only tests and
+acceptance scripts place orders). The factory never merges PRs.
 
 | Area | Status |
 |---|---|
@@ -67,10 +68,10 @@ flowchart LR
     core -. "recall at seal, retain on promotion" .-> hs
 ```
 
-Today the gateway does not exist. The core is a library with no entry point, and a contract test
-(`tests/contract/test_no_entry_points.py`, backed by `entry_points.py`) fails if any entry point,
-`__main__` module or server import appears. That is deliberate: the gateway is the only door, and it
-is built last so nothing else can open one first.
+Today neither the gateway nor `sf` exists. The core is a library with no entry point, and a contract
+test (`tests/contract/test_no_entry_points.py`, backed by `entry_points.py`) fails if any entry point,
+`__main__` module or server import appears. The `sf` command (spec 007) and, later, the gateway are
+the driving adapters; no other door is opened.
 
 ## 3. Layers
 
@@ -494,7 +495,7 @@ are RED then GREEN with fakes and call counts; gates are tests or checked-in res
 
 | # | Gap | Effect | Retired by |
 |---|---|---|---|
-| G1 | No gateway or entry point | Nothing can place an order outside tests and acceptance scripts | Gateway spec, after S1 and S2 |
+| G1 | No `sf` command, gateway or other entry point | Nothing can place an order outside tests and acceptance scripts | Gateway spec, after S1 and S2 |
 | G2 | Prompted dispatch unproven: does it prompt in auto mode, and does it show the order? (S1) | The governance claim is a design, not an observed fact | Spike S1, and a rendering the prompt must display |
 | G3 | OAuth purpose undecided (Q1) | Risk of repeating the work plugin's mistake of building it first | Decide Q1, then S2 |
 | G4 | `claude@local` is not a sandbox: Angel's user, credentials under `HOME`, shared `.git`, prompt injection through repo content | Unattended local runs can touch anything Angel can | Sandbox placement, spike S6 |

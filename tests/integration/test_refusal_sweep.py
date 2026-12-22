@@ -210,7 +210,7 @@ def sealed_hash(env, order_id):
 
 
 def approve(env, order_id):
-    return {"request_hash": sealed_hash(env, order_id)}
+    return {"request_hash": sealed_hash(env, order_id), "source": "operator_signal"}
 
 
 # (id, setup, call(env, order_id), code, audited): audited means one dispatch_refused event.
@@ -226,7 +226,7 @@ case("not_found-update_draft", unknown, lambda e, i: e.core.update_draft("model"
      "ORDER_NOT_FOUND")
 case("not_found-seal_order", unknown, lambda e, i: e.core.seal_order("model", i), "ORDER_NOT_FOUND")
 case("not_found-dispatch", unknown,
-     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH}), "ORDER_NOT_FOUND")
+     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH, "source": "operator_signal"}), "ORDER_NOT_FOUND")
 case("not_found-resolve", unknown, lambda e, i: e.core.resolve("core", i), "ORDER_NOT_FOUND")
 case("not_found-cancel_order", unknown, lambda e, i: e.core.cancel_order("model", i),
      "ORDER_NOT_FOUND")
@@ -268,7 +268,7 @@ def draft_bad_sha(env):
 case("invalid_field-seal", draft_bad_sha, lambda e, i: e.core.seal_order("operator", i),
      "INVALID_FIELD")
 case("invalid_field-update_draft", a_draft,
-     lambda e, i: e.core.update_draft("model", i, {"approval": {"request_hash": OTHER_HASH}}),
+     lambda e, i: e.core.update_draft("model", i, {"approval": {"request_hash": OTHER_HASH, "source": "operator_signal"}}),
      "INVALID_FIELD")
 case("invalid_field-create_order", none,
      lambda e, i: e.core.create_order("model", {**FIELDS, "nonsense": 1}), "INVALID_FIELD")
@@ -293,19 +293,19 @@ case("secret_in_brief", draft_secret, lambda e, i: e.core.seal_order("operator",
 case("order_cancelled", a_cancelled,
      lambda e, i: e.core.dispatch("operator", i, approve(e, i)), "ORDER_CANCELLED", audited=True)
 case("not_sealed", a_draft,
-     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH}), "NOT_SEALED",
+     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH, "source": "operator_signal"}), "NOT_SEALED",
      audited=True)
 for _status in ("launching", "running", "failed"):
     case(f"already_dispatched-{_status}", a_status(_status),
          lambda e, i: e.core.dispatch("operator", i, approve(e, i)), "ALREADY_DISPATCHED",
          audited=True)
 case("hash_mismatch", a_tampered,
-     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH}), "HASH_MISMATCH",
+     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH, "source": "operator_signal"}), "HASH_MISMATCH",
      audited=True)
 case("approval_required-none", a_sealed, lambda e, i: e.core.dispatch("operator", i, None),
      "APPROVAL_REQUIRED", audited=True)
 case("approval_required-wrong_hash", a_sealed,
-     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH}),
+     lambda e, i: e.core.dispatch("operator", i, {"request_hash": OTHER_HASH, "source": "operator_signal"}),
      "APPROVAL_REQUIRED", audited=True)
 
 case("invalid_transition-seal", a_sealed, lambda e, i: e.core.seal_order("operator", i),
@@ -383,7 +383,7 @@ def test_dispatch_after_cancel(env):
     order_before = raw_db.order_rows(env.store_root, order_id)["orders"]
 
     with pytest.raises(FactoryError) as caught:
-        env.core.dispatch("operator", order_id, {"request_hash": approved_hash})
+        env.core.dispatch("operator", order_id, {"request_hash": approved_hash, "source": "operator_signal"})
 
     assert str(caught.value.code) == "ORDER_CANCELLED"
     assert raw_db.order_rows(env.store_root, order_id)["orders"] == order_before

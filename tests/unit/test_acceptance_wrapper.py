@@ -85,6 +85,13 @@ class Env:
             "SF_ACCEPTANCE_MODEL": MODEL,
             "STUB_PYTEST_LOG": str(self.log),
         }
+        # 007 FR-008: a confirmed run needs a runner home in the factory config.
+        sf_home = tmp_path / "sf-home"
+        sf_home.mkdir()
+        (sf_home / "config.json").write_text(
+            json.dumps({"runner_home": str(tmp_path / "runner-home")})
+        )
+        self.base["SF_HOME"] = str(sf_home)
 
     def _env(self, env: dict) -> dict:
         full = {**self.base, **env}
@@ -336,6 +343,8 @@ def _fake_repo_env(tmp_path: Path) -> tuple[Env, Path, dict[str, Path]]:
     e.wrapper = repo / "scripts" / WRAPPER.name
     e.wrapper.parent.mkdir(parents=True)
     e.wrapper.write_text(WRAPPER.read_text())
+    # The copied wrapper puts <repo>/src on sys.path to import the config; make the package visible there.
+    (repo / "src").symlink_to(REPO / "src", target_is_directory=True)
     runs = {name: repo / name for name in (RUNS_004, RUNS_005)}
     for path in runs.values():
         path.parent.mkdir(parents=True)
@@ -397,3 +406,194 @@ def test_target_selects_test_and_runs_file(tmp_path, target, test_file, runs_fil
         f"target {target!r}: the prompt must name the model and say the run is paid: {_out(proc)!r}"
     )
     assert_nothing_ran(e, runs, 2, proc, "answer other than `yes`")
+
+
+# 007 FR-008. Seam chosen by this test, not stated in the spec or plan (the plan only says the wrapper
+# "reads `runner_home` from `config.json`", contracts/runner-hardening.md): the wrapper hands the two
+# values to the acceptance pytest run as these environment variables, which the GREEN task (T068) must
+# honour and the acceptance tests then build the runner and verifier from.
+ENV_RUNNER_HOME = "SF_ACCEPTANCE_RUNNER_HOME"
+ENV_ARTEFACT_ROOT = "SF_ACCEPTANCE_ARTEFACT_ROOT"
+
+# A pytest stand-in that also records the two seam variables, then behaves like PYTEST_STUB.
+ENV_PYTEST_STUB = (
+    "import json, os\n"
+    'with open(os.environ["STUB_ENV_LOG"], "a") as _f:\n'
+    '    _f.write(json.dumps({k: os.environ.get(k) for k in '
+    f'["{ENV_RUNNER_HOME}", "{ENV_ARTEFACT_ROOT}"]}}) + "\\n")\n'
+) + PYTEST_STUB
+
+# A `claude` stand-in that records every call; the real CLI is never reachable from these tests.
+LOGGING_CLAUDE = """#!/bin/sh
+echo "$@" >> "$STUB_CLAUDE_LOG"
+echo '9.8.7-test (Claude Code)'
+"""
+
+
+def _config_env(tmp_path: Path) -> tuple[Env, Path, Path]:
+    e = Env(tmp_path)
+    stub = tmp_path / "pytest_env_stub.py"
+    stub.write_text(ENV_PYTEST_STUB)
+    e.base["SF_ACCEPTANCE_PYTEST"] = f"{sys.executable} {stub}"
+    e.base["STUB_ENV_LOG"] = str(tmp_path / "env-calls.jsonl")
+    e.base["STUB_CLAUDE_LOG"] = str(tmp_path / "claude-calls.log")
+    claude = e.bin / "claude"
+    claude.write_text(LOGGING_CLAUDE)
+    claude.chmod(0o755)
+    data_dir = tmp_path.resolve() / "data"
+    data_dir.mkdir()
+    return e, data_dir, tmp_path / "env-calls.jsonl"
+
+
+def test_wrapper_reads_runner_home_from_config(tmp_path):
+    """FR-008: the wrapper reads `runner_home` and `artefact_root` from `<data dir>/config.json` (data dir
+    from SF_HOME, else the password database, never $HOME) and passes them to the acceptance run; a missing
+    `runner_home` exits non-zero printing RUNNER_HOME_UNSET and makes no `claude` call.
+
+    plan-sourced (contracts/runner-hardening.md "The real auth probe"; tasks.md T067): reading `config.json`
+    and the data-dir rule. Not plan-sourced, chosen here: the two pass-through variables above, that
+    RUNNER_HOME_UNSET goes to stdout or stderr, and that the confirmation need not come first.
+    """
+    yes = {"SF_ACCEPTANCE": "1"}
+
+    # present: the values in config.json reach the run, whatever else is in the environment
+    e, data_dir, env_log = _config_env(tmp_path / "present")
+    runner_home = data_dir / "my-runner-home"
+    artefacts = data_dir / "my-artefacts"
+    runner_home.mkdir()
+    artefacts.mkdir()
+    (data_dir / "config.json").write_text(
+        json.dumps({"runner_home": str(runner_home), "artefact_root": str(artefacts)})
+    )
+    p = e.run_tty("yes\n", **yes, SF_HOME=str(data_dir))
+    assert p.returncode == 0, (
+        f"with runner_home configured the run must go ahead and exit 0, got {p.returncode}: {_out(p)!r}"
+    )
+    assert "RUNNER_HOME_UNSET" not in _out(p), (
+        f"a configured runner_home must not be reported unset: {_out(p)!r}"
+    )
+    seen = [json.loads(x) for x in env_log.read_text().splitlines()] if env_log.exists() else []
+    assert seen == [
+        {ENV_RUNNER_HOME: str(runner_home), ENV_ARTEFACT_ROOT: str(artefacts)}
+    ], (
+        "the wrapper must pass runner_home and artefact_root from <SF_HOME>/config.json to the "
+        f"acceptance run, exactly once, got {seen!r}"
+    )
+
+    # missing: no config file, or a file without runner_home, refuses before anything runs
+    for case, content in (
+        ("no-file", None),
+        ("no-key", json.dumps({"artefact_root": str(artefacts)})),
+    ):
+        e, data_dir, env_log = _config_env(tmp_path / case)
+        if content is not None:
+            (data_dir / "config.json").write_text(content)
+        p = e.run_tty("yes\n", **yes, SF_HOME=str(data_dir))
+        assert p.returncode != 0, (
+            f"({case}) a missing runner_home must exit non-zero, got {p.returncode}: {_out(p)!r}"
+        )
+        assert "RUNNER_HOME_UNSET" in _out(p), (
+            f"({case}) a missing runner_home must print RUNNER_HOME_UNSET: {_out(p)!r}"
+        )
+        assert e.pytest_calls() == [] and not env_log.exists(), (
+            f"({case}) a missing runner_home must start no acceptance pytest run"
+        )
+        assert not Path(e.base["STUB_CLAUDE_LOG"]).exists(), (
+            f"({case}) a missing runner_home must make no `claude` call"
+        )
+
+    # without SF_HOME the data dir is the password database's, never $HOME's
+    e, data_dir, env_log = _config_env(tmp_path / "decoy")
+    decoy_home = tmp_path.resolve() / "decoy" / "operator-home"
+    (decoy_home / ".software-factory").mkdir(parents=True)
+    (decoy_home / ".software-factory" / "config.json").write_text(
+        json.dumps(
+            {
+                "runner_home": str(decoy_home / "decoy-runner"),
+                "artefact_root": str(decoy_home / "decoy-artefacts"),
+            }
+        )
+    )
+    p = e.run_tty("yes\n", **yes, SF_HOME=None, HOME=str(decoy_home))
+    leaked = env_log.exists() and str(decoy_home) in env_log.read_text()
+    assert not leaked, (
+        "with SF_HOME unset the wrapper must find the data dir through the password database, "
+        f"not $HOME, but it used the config under $HOME: {_out(p)!r}"
+    )
+
+
+TEST_007 = "acceptance/test_sf_real.py"
+RUNS_007 = "specs/007-order-cli/acceptance-runs.md"
+
+
+def test_sf_target(tmp_path):
+    """SC-001, SC-003 (tasks.md T162, T163): ``SF_ACCEPTANCE_TARGET=sf`` runs pytest on
+    ``acceptance/test_sf_real.py`` only, handing it the config's runner home (and artefact root), and
+    appends its one line to the 007 runs file; without a configured runner home it prints
+    RUNNER_HOME_UNSET, exits non-zero and starts no pytest.
+
+    plan-sourced (tasks.md T162/T163; the wrapper's existing runner-home seam, tests above): the target
+    name `sf`, the test file, the pass-through of runner_home and the refusal. Chosen here, not stated
+    in the plan: the 007 runs file path (the plan places acceptance-runs.md in specs/007-order-cli/).
+    """
+    sf = {"SF_ACCEPTANCE": "1", "SF_ACCEPTANCE_TARGET": "sf"}
+
+    def setup(case: str, config: dict | None):
+        e, repo, runs = _fake_repo_env(tmp_path / case)
+        runs007 = repo / RUNS_007
+        runs007.parent.mkdir(parents=True)
+        runs007.write_text(HEADER)
+        stub = tmp_path / case / "pytest_env_stub.py"
+        stub.write_text(ENV_PYTEST_STUB)
+        e.base["SF_ACCEPTANCE_PYTEST"] = f"{sys.executable} {stub}"
+        e.base["STUB_ENV_LOG"] = str(tmp_path / case / "env-calls.jsonl")
+        config_file = Path(e.base["SF_HOME"]) / "config.json"
+        if config is None:
+            config_file.unlink()
+        else:
+            config_file.write_text(json.dumps(config))
+        return e, repo, runs007, Path(e.base["STUB_ENV_LOG"])
+
+    # configured: pytest runs on the sf test file only, with the config's runner home
+    runner_home = tmp_path / "configured-runner-home"
+    artefacts = tmp_path / "configured-artefacts"
+    e, repo, runs007, env_log = setup(
+        "configured",
+        {"runner_home": str(runner_home), "artefact_root": str(artefacts)},
+    )
+    p = e.run_tty("yes\n", **sf)
+    calls = e.pytest_calls()
+    assert len(calls) == 1, (
+        f"target sf must run pytest exactly once after `yes`, ran {len(calls)}: {_out(p)!r}"
+    )
+    assert _test_paths(calls[0]["argv"], repo) == [TEST_007], (
+        f"target sf must run {TEST_007} only, argv was {calls[0]['argv']}"
+    )
+    assert p.returncode == 0, f"a passing sf run must exit 0: {_out(p)!r}"
+    seen = [json.loads(x) for x in env_log.read_text().splitlines()] if env_log.exists() else []
+    assert seen == [
+        {ENV_RUNNER_HOME: str(runner_home), ENV_ARTEFACT_ROOT: str(artefacts)}
+    ], f"target sf must pass the config's runner_home and artefact_root to pytest, got {seen!r}"
+    added = runs007.read_text().removeprefix(HEADER).splitlines()
+    assert len(added) == 1 and added[0].endswith("| pass |"), (
+        f"target sf must append one pass line to {RUNS_007}, got {added!r}"
+    )
+    for name in (RUNS_004, RUNS_005):
+        assert (repo / name).read_text() == HEADER, f"target sf must leave {name} untouched"
+
+    # no runner home configured (no file, or a file without the key): refused before pytest
+    for case, config in (("no-file", None), ("no-key", {"artefact_root": str(artefacts)})):
+        e, repo, runs007, env_log = setup(case, config)
+        p = e.run_tty("yes\n", **sf)
+        assert p.returncode != 0, (
+            f"({case}) target sf without a runner_home must exit non-zero, got {p.returncode}: {_out(p)!r}"
+        )
+        assert "RUNNER_HOME_UNSET" in _out(p), (
+            f"({case}) target sf without a runner_home must print RUNNER_HOME_UNSET: {_out(p)!r}"
+        )
+        assert e.pytest_calls() == [] and not env_log.exists(), (
+            f"({case}) target sf without a runner_home must start no pytest"
+        )
+        assert runs007.read_text() == HEADER, (
+            f"({case}) a refused sf run must append no line to {RUNS_007}"
+        )

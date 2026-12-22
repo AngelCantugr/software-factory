@@ -83,7 +83,9 @@ class _ProcessVerifier(FakeVerifier):
 
     def __init__(self, log_path):
         super().__init__(log_path)
-        self._processes = LocalGitVerifier(log_path.parent / "verify-root")
+        self._processes = LocalGitVerifier(
+            log_path.parent / "verify-root", runner_home=log_path.parent / "verify-home"
+        )
 
     def holder_alive(self, pid, started_at):
         return self._processes.holder_alive(pid, started_at)
@@ -123,7 +125,7 @@ class _World:
         setup = self.core()
         self.order_id = setup.create_order("operator", dict(FIELDS))
         sealed = setup.seal_order("operator", self.order_id)
-        setup.dispatch("operator", self.order_id, {"request_hash": sealed})
+        setup.dispatch("operator", self.order_id, {"request_hash": sealed, "source": "operator_signal"})
         self.runner.poll_returns(Poll("finished", None))
         setup.observe_order("core", self.order_id)
         _script(self.verifier, self.order_id, exit_code)

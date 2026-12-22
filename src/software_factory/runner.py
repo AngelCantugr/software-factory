@@ -5,6 +5,17 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 
+REFUSAL_CODES = frozenset({"RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING"})
+
+
+class RunnerRefused(Exception):  # noqa: N818 - the plan names it RunnerRefused
+    """A launch refused before any process started; ``code`` is validated by the core."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 @dataclass(frozen=True)
 class Poll:
     """What a runner reports about a run; the core treats it as untrusted."""
@@ -17,6 +28,29 @@ class Poll:
 class Outputs:
     branch: str
     checkout: str | None  # None when the checkout is absent
+    # Whether the settings file still has the constant's SHA-256; None when not reported.
+    settings_unchanged: bool | None = None
+
+
+Problem = Literal["TRANSCRIPT_UNSAFE", "TRANSCRIPT_ABSENT"]
+PROBLEM_CODES = frozenset({"TRANSCRIPT_UNSAFE", "TRANSCRIPT_ABSENT"})
+
+
+@dataclass(frozen=True)
+class SavedFile:
+    """One transcript file a runner saved under the order's artefacts."""
+
+    rel_path: str  # relative to the artefact root; never absolute
+    sha256: str  # lowercase hex digest of the saved bytes
+    bytes: int
+
+
+@dataclass(frozen=True)
+class Saved:
+    """What ``save_transcripts`` saved, and the problem codes (TRANSCRIPT_*) it ran into."""
+
+    files: tuple[SavedFile, ...]
+    problems: tuple[Problem, ...]
 
 
 class Runner(Protocol):
@@ -25,7 +59,8 @@ class Runner(Protocol):
     def launch(self, order_id: str, launch_description: dict) -> str:
         """Start the order and return a handle.
 
-        The core treats any Exception raised here as an unknown outcome.
+        The core treats any Exception raised here as an unknown outcome, except a
+        ``RunnerRefused`` whose code is in ``REFUSAL_CODES``: that ends the order failed.
         """
         ...
 
@@ -61,5 +96,12 @@ class Runner(Protocol):
         """Tear down what the run holds.
 
         The core treats any Exception raised here as an incomplete teardown.
+        """
+        ...
+
+    def save_transcripts(self, order_id: str, handle: str, launch_description: dict) -> Saved:
+        """Save the run's transcripts and return what was saved and any problem codes.
+
+        The core treats any Exception raised here as transcripts not saved.
         """
         ...

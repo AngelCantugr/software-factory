@@ -1,11 +1,12 @@
 """Controlling a dispatched run (005): a mixin of ``OrderCore`` that never imports its host."""
 
+import re
 from datetime import UTC, datetime
 
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.events import _event
 from software_factory.lifecycle import check_actor, transition
-from software_factory.runner import Poll
+from software_factory.runner import PROBLEM_CODES, Poll, Saved, SavedFile
 
 # Statuses an order has before a launch is known to exist: there is no run to observe.
 _NO_RUN_YET = frozenset({"draft", "sealed", "launching"})
@@ -13,6 +14,9 @@ _NO_RUN_YET = frozenset({"draft", "sealed", "launching"})
 _POLL_STATES = ("running", "finished", "failed", "unknown")
 # An order sealed before the limit existed has none in its request (005 data-model).
 _UNSEALED_TIME_LIMIT_SECONDS = 6 * 60 * 60
+# What a runner may name a saved transcript (007 transcripts contract); no `..` is checked apart.
+_TRANSCRIPT_PATH = re.compile(r"transcripts/[A-Za-z0-9._/-]{1,188}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def _observation(status, run=None, last_activity=None):
@@ -34,6 +38,30 @@ def _poll_once(runner, order_id, handle):
         return poll.state, seen.astimezone(UTC).isoformat()
     except OverflowError:  # at either end of the calendar, the offset leaves no UTC equivalent
         return poll.state, None
+
+
+def _valid_file(file):
+    return (
+        isinstance(file, SavedFile)
+        and isinstance(file.rel_path, str)
+        and _TRANSCRIPT_PATH.fullmatch(file.rel_path) is not None
+        and ".." not in file.rel_path
+        and isinstance(file.sha256, str)
+        and _SHA256.fullmatch(file.sha256) is not None
+        and type(file.bytes) is int
+        and file.bytes >= 0
+    )
+
+
+def _valid_saved(saved):
+    """True only for a ``Saved`` whose every part is well formed: the runner is not trusted."""
+    return (
+        isinstance(saved, Saved)
+        and isinstance(saved.files, tuple)
+        and isinstance(saved.problems, tuple)
+        and all(_valid_file(file) for file in saved.files)
+        and all(isinstance(p, str) and p in PROBLEM_CODES for p in saved.problems)
+    )
 
 
 class RunControl:
@@ -206,11 +234,36 @@ class RunControl:
             if refusal.code is not ReasonCode.HASH_MISMATCH:
                 raise
             return incomplete
+        if not self._save_transcripts(runner, order_id, handle, request["launch_description"]):
+            return "teardown_incomplete", ReasonCode.TRANSCRIPT_NOT_SAVED
         try:
             runner.release(order_id, handle, request["launch_description"])
         except Exception:  # noqa: BLE001 - the runner's exception is never stored or chained
             return incomplete
         return "released", None
+
+    def _save_transcripts(self, runner, order_id, handle, launch_description):
+        """Save and record the session's transcripts; False when that did not succeed (007 FR-013).
+
+        Problems the runner reports are recorded along with the files and do not make it fail.
+        """
+        try:
+            saved = runner.save_transcripts(order_id, handle, launch_description)
+        except Exception:  # noqa: BLE001 - the runner's exception is never stored or chained
+            return False
+        if not _valid_saved(saved):
+            return False
+        try:
+            self._retrying(lambda: self._commit_artefacts(order_id, saved))
+        except FactoryError as refusal:
+            if refusal.code is not ReasonCode.TRANSCRIPT_NOT_SAVED:
+                raise
+            return False
+        return True
+
+    def _commit_artefacts(self, order_id, saved):
+        version = self._store.read_order(order_id)["version"]
+        self._store.commit_artefacts(order_id, saved.files, saved.problems, version)
 
     def _verified_request(self, order_id):
         """The sealed request, only if it still matches its hash: runners must not get altered text."""
@@ -240,9 +293,14 @@ class RunControl:
             self._commit_run_event(order, "run_finished")
 
     def _commit_teardown(self, order_id, type_, reason):
-        """Record each teardown event at most once and none after ``released`` (005 FR-015)."""
+        """Record each teardown event once per type and reason, none after ``released`` (005 FR-015)."""
         order = self._store.read_order(order_id)
-        if not self._event_types(order_id) & {type_, "released"}:
+        code = None if reason is None else reason.value
+        events = self._store.read_events(order_id)
+        if not any(
+            event["type"] == "released" or (event["type"] == type_ and event["reason"] == code)
+            for event in events
+        ):
             self._commit_run_event(order, type_, reason)
         return order["status"]
 

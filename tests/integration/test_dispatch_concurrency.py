@@ -58,7 +58,7 @@ def dispatch_concurrently(core, targets):
     def worker(i, order_id, request_hash):
         try:
             barrier.wait()
-            core.dispatch("operator", order_id, {"request_hash": request_hash})
+            core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
             outcomes[i] = "ok"
         except FactoryError as err:
             outcomes[i] = str(err.code)
@@ -131,7 +131,7 @@ def test_second_dispatch_refused_while_launch_in_flight(core, runner):
 
     def first():
         try:
-            result["status"] = core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+            result["status"] = core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
         except BaseException as exc:  # noqa: BLE001 - surfaced by the assertions below
             result["error"] = exc
 
@@ -147,7 +147,7 @@ def test_second_dispatch_refused_while_launch_in_flight(core, runner):
 
         def second():
             try:
-                core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+                core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
             except FactoryError as err:
                 second_done["code"] = str(err.code)
             except BaseException as exc:  # noqa: BLE001

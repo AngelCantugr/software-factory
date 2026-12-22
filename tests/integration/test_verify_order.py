@@ -60,7 +60,7 @@ def _sealed(core, runner):
 
 def _dispatch(core, order_id):
     sealed_hash = core.seal_order("operator", order_id)
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
 
 
 def _running(core, runner):
@@ -816,7 +816,7 @@ def test_limits_are_injected_and_bound_the_whole_verify(tmp_path, fixed_clock, f
         {"stub": runner},
         clock=fixed_clock,
         ids=fixed_ids,
-        verifier=LocalGitVerifier(root / "verify-root"),
+        verifier=LocalGitVerifier(root / "verify-root", runner_home=root / "verify-home"),
         verify_limits=VerifyLimits(total_seconds=12),
     )
     runner.launch_returns(HANDLE)

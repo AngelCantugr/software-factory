@@ -7,22 +7,27 @@ import contextlib
 import ctypes
 import errno
 import fcntl
+import hashlib
+import json
 import os
 import re
 import signal
 import stat
 import sys
+import tempfile
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 
 from software_factory.git_hooks import disable_configured_hooks
-from software_factory.runner import Outputs, Poll
+from software_factory.runner import Outputs, Poll, Problem, Saved, SavedFile
 from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
     SESSION_ID,
+    SETTINGS_BYTES,
+    SETTINGS_FILE,
     LaunchArgs,
     is_safe_order_id,
     parse_launch_args,
@@ -68,9 +73,29 @@ _MAXPATHLEN = 1024
 # What Linux appends to the /proc cwd of a directory that has been removed.
 _DELETED = " (deleted)"
 # Added to the host's hook and fsmonitor settings for the factory's own commit (research.md R4).
-_COMMIT_CONFIG = ("-c", "commit.gpgsign=false", "-c", "diff.ignoreSubmodules=all")
+# The identity is explicit because the operator's home may hold none (research R11).
+_COMMIT_CONFIG = (
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "diff.ignoreSubmodules=all",
+    "-c",
+    "user.name=Software Factory",
+    "-c",
+    "user.email=software-factory@localhost",
+)
+_CLAUDE_JSON = ".claude.json"
 # Bound on git listings that must be read whole; a longer one is refused, never cut.
 _GIT_LISTING_MAX_BYTES = 1024 * 1024
+_AGENTS_LISTING_MAX_BYTES = 1024 * 1024
+# What the core accepts as a saved path (contracts/transcripts.md); anything else is unsafe.
+_SAVED_PATH = re.compile(r"transcripts/[A-Za-z0-9._/-]{1,188}")
+_SAVED_PATH_MAX = 200
+_COPY_CHUNK = 1024 * 1024
+# Directory levels below ``<id>/`` that are entered; a deeper one is reported unsafe.
+_MAX_DEPTH = 8
+_UNSAFE: Problem = "TRANSCRIPT_UNSAFE"
+_ABSENT: Problem = "TRANSCRIPT_ABSENT"
 
 
 def _is_stopped(session: dict) -> bool:
@@ -99,6 +124,20 @@ def _is_real_directory(path: Path) -> bool:
     except FileNotFoundError:
         return False
     return stat.S_ISDIR(mode)
+
+
+def _settings_unchanged(path: Path) -> bool:
+    """True only for a regular file (never a link) whose bytes hash to the constant's (FR-011)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return False
+            # One byte past the constant's length is enough to tell a longer file apart.
+            found = fh.read(len(SETTINGS_BYTES) + 1)
+    except OSError:  # missing, a link, unreadable: all changed
+        return False
+    return hashlib.sha256(found).digest() == hashlib.sha256(SETTINGS_BYTES).digest()
 
 
 def _raise(error: OSError) -> None:
@@ -296,11 +335,137 @@ def _require_valid_input(order_id: object, handle: object) -> None:
         raise RunnerError()
 
 
+def _make_private_dir(path: Path) -> None:
+    """Create ``path`` (0700) if absent; an existing entry must be a real directory."""
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(path, 0o700)
+    if not stat.S_ISDIR(os.lstat(path).st_mode):
+        raise RunnerError()
+
+
+def _fsync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _hash_regular_file(path: Path) -> str | None:
+    """SHA-256 of a regular file opened without following a link; None for anything else."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            return None
+        digest = hashlib.sha256()
+        while chunk := fh.read(_COPY_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _scan_names(directory: Path) -> list[tuple[str, int]]:
+    """(name, st_mode) of each entry of ``directory`` by ``lstat``, sorted by name."""
+    with os.scandir(directory) as entries:
+        return sorted(
+            (entry.name, entry.stat(follow_symlinks=False).st_mode) for entry in entries
+        )
+
+
+def _lstat_mode(path: Path) -> int | None:
+    try:
+        return os.lstat(path).st_mode
+    except FileNotFoundError:
+        return None
+
+
+def _valid_transcript_id(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and _TRANSCRIPT_ID.fullmatch(value) is not None
+
+
+def _chain_state(chain: list[Path]) -> str:
+    """``absent`` / ``unsafe`` / ``ok`` for a top-down chain of directories, by ``lstat``.
+
+    A link or any non-directory is unsafe and nothing below it is looked at.
+    """
+    for path in chain:
+        mode = _lstat_mode(path)
+        if mode is None:
+            return "absent"
+        if not stat.S_ISDIR(mode):
+            return "unsafe"
+    return "ok"
+
+
+def _transcript_sources(
+    project: Path, transcript_id: str
+) -> tuple[list[tuple[Path, str]], int]:
+    """The session's regular files as (path, relative name) and the count of unsafe entries.
+
+    The main file and every regular file below ``<id>/`` (research.md R6); a link, FIFO or
+    other type is unsafe and never opened.
+    """
+    sources: list[tuple[Path, str]] = []
+    unsafe = 0
+    main = project / f"{transcript_id}.jsonl"
+    mode = _lstat_mode(main)
+    if mode is not None:
+        if stat.S_ISREG(mode):
+            sources.append((main, f"transcripts/{transcript_id}.jsonl"))
+        else:
+            unsafe += 1
+    session_dir = project / transcript_id
+    mode = _lstat_mode(session_dir)
+    if mode is None:
+        return sources, unsafe
+    if not stat.S_ISDIR(mode):
+        return sources, unsafe + 1
+    found, bad = _walk_session_dir(session_dir, f"transcripts/{transcript_id}", 1)
+    return sources + found, unsafe + bad
+
+
+def _walk_session_dir(
+    directory: Path, rel_prefix: str, depth: int
+) -> tuple[list[tuple[Path, str]], int]:
+    """Every regular file below ``directory`` and the count of unsafe entries.
+
+    Real directories are entered (never a link); a link, FIFO or other type is unsafe, as is
+    an empty directory and one nested deeper than ``_MAX_DEPTH``.
+    """
+    sources: list[tuple[Path, str]] = []
+    unsafe = 0
+    entries = _scan_names(directory)
+    if not entries:
+        return sources, 1
+    for name, mode in entries:
+        rel = f"{rel_prefix}/{os.fsdecode(name)}"
+        if stat.S_ISREG(mode):
+            sources.append((directory / name, rel))
+        elif stat.S_ISDIR(mode) and depth < _MAX_DEPTH:
+            found, bad = _walk_session_dir(directory / name, rel, depth + 1)
+            sources += found
+            unsafe += bad
+        else:
+            unsafe += 1
+    return sources, unsafe
+
+
+def _acceptable_name(rel_path: str) -> bool:
+    return (
+        _SAVED_PATH.fullmatch(rel_path) is not None
+        and ".." not in rel_path
+        and len(rel_path) <= _SAVED_PATH_MAX
+    )
+
+
 class ClaudeLocalControl:
     """``poll``, ``cancel``, ``collect`` and ``release`` for a stored handle."""
 
     _root: Path
+    _runner_home: Path
+    _artefact_root: Path
     _env: dict[str, str]
+    _claude_env: dict[str, str]  # the allowlisted environment with HOME=<runner home>
+    _runner_home_lock: Callable[[], contextlib.AbstractContextManager[None]]
     _listed_sessions: Callable[[str, Path], list[dict]]
     _order_lock: Callable[[str], contextlib.AbstractContextManager[None]]
     _repo_lock: Callable[[str], contextlib.AbstractContextManager[None]]
@@ -320,9 +485,9 @@ class ClaudeLocalControl:
         raise RunnerError()
 
     def cancel(self, order_id: str, handle: str) -> None:
-        """Stop and remove the order's sessions and kill what still works in its checkout.
+        """Stop the order's sessions and kill what still works in its checkout.
 
-        Returns only once both are confirmed; anything else is a bare RunnerError (FR-004).
+        Sessions are removed only by ``release``. Returns only once both are confirmed; anything else is a bare RunnerError (FR-004).
         """
         try:
             self._cancel(order_id, handle)
@@ -356,6 +521,167 @@ class ClaudeLocalControl:
             pass
         raise RunnerError()
 
+    def save_transcripts(
+        self, order_id: str, handle: str, launch_description: dict
+    ) -> Saved:
+        """Copy the session's transcripts to ``<artefact root>/<order id>/transcripts/`` (FR-013).
+
+        Unsafe entries and absent transcripts are fixed problem codes (FR-015); any other
+        failure is a bare RunnerError carrying no path or OS text (FR-014, FR-016).
+        """
+        try:
+            return self._save_transcripts(order_id, handle, launch_description)
+        except Exception:  # noqa: BLE001, S110 - no OS or runner text may escape (FR-016)
+            pass
+        # Raised outside the handler so the error carries no chain.
+        raise RunnerError()
+
+    def _save_transcripts(
+        self, order_id: str, handle: str, launch_description: dict
+    ) -> Saved:
+        _require_valid_input(order_id, handle)
+        checkout = self._root / order_id / CHECKOUT_DIR
+        listed = self._listed_sessions(order_id, checkout)
+        handled = [s for s in listed if s.get("id") == handle]
+        if len(handled) != 1 or not _valid_transcript_id(handled[0].get("sessionId")):
+            return Saved((), (_ABSENT,))
+        # `release` removes the order's sessions, so every session listed for the checkout is
+        # saved first; one that cannot be identified cannot be saved, which refuses (FR-014).
+        transcript_ids = {
+            handled[0]["sessionId"],
+            *self._checkout_transcript_ids(checkout),
+        }
+        projects = Path(self._claude_env["HOME"]) / ".claude" / "projects"
+        project = projects / _MANGLED.sub("-", os.path.realpath(checkout))
+        chain = _chain_state([projects.parent, projects, project])
+        if chain == "absent":
+            return Saved((), (_ABSENT,))
+        if chain == "unsafe":
+            return Saved((), (_UNSAFE,))
+        sources: list[tuple[Path, str]] = []
+        unsafe = 0
+        for transcript_id in sorted(transcript_ids):
+            found, bad = _transcript_sources(project, transcript_id)
+            sources += found
+            unsafe += bad
+        files: list[SavedFile] = []
+        for source, rel_path in sources:
+            if not _acceptable_name(rel_path):
+                unsafe += 1
+                continue
+            saved = self._save_one(order_id, source, rel_path)
+            if saved is None:
+                unsafe += 1
+            else:
+                files.append(saved)
+        if not files and not unsafe:
+            return Saved((), (_ABSENT,))
+        files.sort(key=lambda f: f.rel_path)
+        return Saved(tuple(files), (_UNSAFE,) * unsafe)
+
+    def _checkout_transcript_ids(self, checkout: Path) -> list[str]:
+        """The ``sessionId`` of every session listed for ``checkout``, whatever its name.
+
+        Mirrors ``ClaudeLocalRunner._listed_sessions`` (command, parse, cwd match) minus its
+        name filter, which lives in claude_local.py and cannot be reused from here.
+
+        A malformed listing, or a listed session without a usable id, raises RunnerError.
+        """
+        out = run_bounded(
+            [self._claude_exe(), "agents", "--json", "--all", "--cwd", str(checkout)],
+            timeout=self._timeouts.start,
+            env=self._claude_env,
+            max_bytes=_AGENTS_LISTING_MAX_BYTES,
+        )
+        try:
+            entries = json.loads(out)
+        except ValueError:
+            entries = None
+        if not isinstance(entries, list) or not all(
+            isinstance(e, dict) for e in entries
+        ):
+            raise RunnerError()  # outside the handler: no cause or context
+        where = os.path.realpath(checkout)
+        ids = []
+        for entry in entries:
+            cwd = entry.get("cwd")
+            if not isinstance(cwd, str) or os.path.realpath(cwd) != where:
+                continue
+            if not _valid_transcript_id(entry.get("sessionId")):
+                raise RunnerError()
+            ids.append(entry["sessionId"])
+        return ids
+
+    def _save_one(self, order_id: str, source: Path, rel_path: str) -> SavedFile | None:
+        """Copy one file to its final name without replacing; None when it is unsafe.
+
+        Copied to a temp name in the target directory while hashing, fsynced, then linked into
+        place (so a crash leaves either nothing or a complete file) and the directory fsynced.
+        """
+        order_dir = self._artefact_root / order_id
+        target = order_dir / rel_path
+        # Ancestors above the artefact root keep os.makedirs' default mode; the root and
+        # everything below it are 0700.
+        os.makedirs(self._artefact_root.parent, exist_ok=True)
+        chain = [self._artefact_root, order_dir]
+        _make_private_dir(self._artefact_root)
+        _make_private_dir(order_dir)
+        directory = order_dir
+        for part in Path(rel_path).parent.parts:
+            directory = directory / part
+            _make_private_dir(directory)
+            chain.append(directory)
+        tmp = directory / f".tmp-{os.urandom(8).hex()}"
+        try:
+            copied = self._copy_hashing(source, tmp)
+            if copied is None:
+                return None
+            digest, size = copied
+            try:
+                os.link(tmp, target)
+            except FileExistsError:
+                # Kept when it holds the same bytes; anything else is not ours to replace.
+                mode = _lstat_mode(target)
+                if mode is None or not stat.S_ISREG(mode):
+                    return None  # a link or another type at the target is unsafe
+                if _hash_regular_file(target) != digest:
+                    return None
+                _fsync_directory(directory)  # the first attempt's fsync may have failed
+            else:
+                _fsync_directory(directory)
+            # A directory's entry is durable only once its parent is fsynced. Done on every
+            # call, created here or not, so a retry after a failed fsync still makes them
+            # durable. Ancestors above the root that an earlier failed call created are
+            # covered only through the root's parent.
+            for parent in (self._artefact_root.parent, *chain[:-1]):
+                _fsync_directory(parent)
+            return SavedFile(rel_path, digest, size)
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+
+    @staticmethod
+    def _copy_hashing(source: Path, tmp: Path) -> tuple[str, int] | None:
+        """Copy ``source`` to the new file ``tmp`` (0600) and fsync it; None if not a regular file."""
+        src_fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(src_fd, "rb") as src:
+            if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
+                return None
+            dst_fd = os.open(
+                tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+            )
+            with os.fdopen(dst_fd, "wb") as dst:
+                os.fchmod(dst.fileno(), 0o600)
+                digest = hashlib.sha256()
+                size = 0
+                while chunk := src.read(_COPY_CHUNK):
+                    digest.update(chunk)
+                    dst.write(chunk)
+                    size += len(chunk)
+                dst.flush()
+                os.fsync(dst.fileno())
+        return digest.hexdigest(), size
+
     def _poll(self, order_id: str, handle: str) -> Poll:
         _require_valid_input(order_id, handle)
         checkout = self._root / order_id / CHECKOUT_DIR
@@ -376,7 +702,7 @@ class ClaudeLocalControl:
         checkout = self._root / order_id / CHECKOUT_DIR
         with self._order_lock(order_id):
             for session in self._listed_sessions(order_id, checkout):
-                self._stop_and_remove(session["id"])
+                self._run_claude("stop", session["id"])
             self._kill_processes_in(checkout)
             if not all(map(_is_stopped, self._listed_sessions(order_id, checkout))):
                 raise RunnerError()
@@ -389,10 +715,11 @@ class ClaudeLocalControl:
         # Before the lock, which would otherwise write through a linked root.
         _require_no_symlink(order_dir)
         with self._order_lock(order_id):
+            settings_unchanged = _settings_unchanged(order_dir / SETTINGS_FILE)
             if not _is_real_directory(checkout):
-                return Outputs(args.branch, None)
+                return Outputs(args.branch, None, settings_unchanged)
             self._commit_leftovers(args, checkout)
-        return Outputs(args.branch, str(checkout))
+        return Outputs(args.branch, str(checkout), settings_unchanged)
 
     def _commit_leftovers(self, args: LaunchArgs, checkout: Path) -> None:
         _require_no_nested_git(checkout)
@@ -426,10 +753,74 @@ class ClaudeLocalControl:
             if not all(s.get("state") in _STOPPED_STATES for s in sessions):
                 raise RunnerError()
             for session in sessions:
-                self._stop_and_remove(session["id"])
+                self._run_claude("stop", session["id"])
+                self._run_claude("rm", session["id"])
             if self._listed_sessions(order_id, checkout):
                 raise RunnerError()  # a listed session keeps its checkout
             self._remove_checkout(args.repo, checkout)
+            self._untrust_worktree(checkout)
+
+    def _update_claude_json(self, change: Callable[[dict], None]) -> dict:
+        """Read-modify-write ``<runner home>/.claude.json`` under the runner-home lock.
+
+        Temp file and rename, so a reader never sees a half-written document; returns the
+        document as re-read from disk.
+        """
+        path = self._runner_home / _CLAUDE_JSON
+        with self._runner_home_lock():
+            try:
+                data = json.loads(path.read_text())
+            except FileNotFoundError:
+                data = {}
+            if not isinstance(data, dict):
+                raise RunnerError()
+            change(data)
+            fd, tmp = tempfile.mkstemp(dir=self._runner_home, prefix=".claude-json-")
+            try:
+                with os.fdopen(fd, "w") as fh:
+                    os.fchmod(fh.fileno(), 0o600)
+                    json.dump(data, fh)
+                os.replace(tmp, path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                raise
+            reread = json.loads(path.read_text())
+        if not isinstance(reread, dict):
+            raise RunnerError()
+        return reread
+
+    def _trust_worktree(self, worktree: Path) -> None:
+        """Mark ``worktree`` trusted for the runner home's CLI; a flag not found after is an error."""
+        key = os.path.realpath(worktree)
+
+        def mark(data: dict) -> None:
+            projects = data.get("projects")
+            if not isinstance(projects, dict):
+                projects = data["projects"] = {}
+            entry = projects.get(key)
+            if not isinstance(entry, dict):
+                entry = projects[key] = {}
+            entry["hasTrustDialogAccepted"] = True
+
+        document = self._update_claude_json(mark)
+        projects = document.get("projects")
+        entry = projects.get(key) if isinstance(projects, dict) else None
+        if not (isinstance(entry, dict) and entry.get("hasTrustDialogAccepted") is True):
+            raise RunnerError()
+
+    def _untrust_worktree(self, worktree: Path) -> None:
+        """Drop the worktree's entry from the runner home's ``.claude.json``, if it has one."""
+        key = os.path.realpath(worktree)
+        if not (self._runner_home / _CLAUDE_JSON).exists():
+            return
+
+        def drop(data: dict) -> None:
+            projects = data.get("projects")
+            if isinstance(projects, dict):
+                projects.pop(key, None)
+
+        self._update_claude_json(drop)
 
     def _remove_checkout(self, repo: str, checkout: Path) -> None:
         """Remove this one worktree: no ``prune``, which would reach the user's other entries."""
@@ -474,15 +865,14 @@ class ClaudeLocalControl:
             raise RunnerError()
         return out
 
-    def _stop_and_remove(self, session_id: str) -> None:
-        for command in ("stop", "rm"):
-            # The exit status proves nothing either way: the next listing decides.
-            with contextlib.suppress(RunnerError):
-                run_bounded(
-                    [self._claude_exe(), command, session_id],
-                    timeout=self._timeouts.stop,
-                    env=self._env,
-                )
+    def _run_claude(self, command: str, session_id: str) -> None:
+        # The exit status proves nothing either way: the next listing decides.
+        with contextlib.suppress(RunnerError):
+            run_bounded(
+                [self._claude_exe(), command, session_id],
+                timeout=self._timeouts.stop,
+                env=self._claude_env,
+            )
 
     def _kill_processes_in(self, checkout: Path) -> None:
         """SIGKILL the user's processes working in ``checkout`` until a scan finds none.
@@ -527,7 +917,7 @@ class ClaudeLocalControl:
             return None
         try:
             transcript = (
-                Path(self._env["HOME"])
+                Path(self._claude_env["HOME"])
                 / ".claude"
                 / "projects"
                 / _MANGLED.sub("-", os.path.realpath(checkout))

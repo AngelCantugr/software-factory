@@ -51,7 +51,7 @@ def dispatch_then_crash(store_root, log_path, order_id, request_hash, point):
         # After the runner call, before the handle is stored: the fake logs the launch, then exits.
         runner.exit_after_launch(CRASH_EXIT_CODE)
     core = OrderCore(store_root, {"stub": runner})
-    core.dispatch("operator", order_id, {"request_hash": request_hash})
+    core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
 
 
 def log_methods(log_path, order_id):
@@ -143,7 +143,7 @@ def dispatch_crash_at(store_root, log_path, order_id, request_hash, point):
     core = OrderCore(
         store_root, {"stub": FakeRunner(log_path)}, store_options={"fault": _die_at(point)}
     )
-    core.dispatch("operator", order_id, {"request_hash": request_hash})
+    core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
 
 
 def run_child(target, args):
@@ -181,7 +181,7 @@ def test_crash_before_commit(tmp_path, store_root, fixed_ids):
     assert log_methods(log_path, order_id) == [], "no launch reached the fake's durable log"
 
     status = OrderCore(store_root, {"stub": parent_runner}).dispatch(
-        "operator", order_id, {"request_hash": sealed_hash}
+        "operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"}
     )
     assert status == "running", f"a later dispatch still succeeds, got {status!r}"
     assert log_methods(log_path, order_id) == ["launch"], "exactly one launch after the retry"

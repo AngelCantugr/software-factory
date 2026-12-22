@@ -6,9 +6,14 @@ with an answer other than ``yes`` -> exit 2; otherwise run pytest on the target'
 ``SF_ACCEPTANCE_RESULT`` set, append one line to the target's runs file and exit with pytest's code.
 Unreadable token usage fails the run (fail closed).
 
-Environment seams: ``SF_ACCEPTANCE``, ``SF_ACCEPTANCE_TARGET`` (unset or ``observe``),
+Environment seams: ``SF_ACCEPTANCE``, ``SF_ACCEPTANCE_TARGET`` (unset, ``observe`` or ``sf``),
 ``SF_ACCEPTANCE_RUNS_FILE``, ``SF_ACCEPTANCE_PYTEST``, ``SF_ACCEPTANCE_MODEL``,
 ``SF_ACCEPTANCE_RESULT`` (set by this script for pytest).
+
+007 FR-008: ``runner_home`` and ``artefact_root`` are read from ``<data dir>/config.json`` (``SF_HOME``,
+else the password database's home). Without ``runner_home`` the script prints ``RUNNER_HOME_UNSET`` and
+exits 1 before any ``claude`` call or pytest run; otherwise pytest gets ``SF_ACCEPTANCE_RUNNER_HOME`` and
+``SF_ACCEPTANCE_ARTEFACT_ROOT`` (set by this script, to build the runner and the verifier from).
 """
 
 import json
@@ -30,6 +35,7 @@ TARGETS = {
         "acceptance/test_claude_local_observe_real.py",
         "005-claude-local-observation",
     ),
+    "sf": ("acceptance/test_sf_real.py", "007-order-cli"),
 }
 DEFAULT_MODEL = "claude-haiku-5-5"
 UNREADABLE = "unreadable"
@@ -100,13 +106,21 @@ def main() -> int:
     if name not in TARGETS:
         # Never fall back to the default: that would pay for a run nobody asked for.
         print(
-            "Unknown SF_ACCEPTANCE_TARGET: unset it or use `observe`; nothing was run."
+            "Unknown SF_ACCEPTANCE_TARGET: unset it or use `observe` or `sf`; nothing was run."
         )
         return 2
     test_file, spec_dir = TARGETS[name]
     model = os.environ.get("SF_ACCEPTANCE_MODEL", DEFAULT_MODEL)
     if not _confirmed(model):
         return 2
+    # Imported here, from the checkout's src/, because the package need not be installed.
+    sys.path.insert(0, str(REPO / "src"))
+    from software_factory import config
+
+    settings = config.load(config.data_dir(os.environ))
+    if not settings.runner_home:
+        print("RUNNER_HOME_UNSET: runner_home is not set in the factory config.json.")
+        return 1
 
     runs_file = Path(
         os.environ.get("SF_ACCEPTANCE_RUNS_FILE")
@@ -122,7 +136,12 @@ def main() -> int:
             **os.environ,
             "SF_ACCEPTANCE_RESULT": str(result_path),
             "SF_ACCEPTANCE_MODEL": model,
+            "SF_ACCEPTANCE_RUNNER_HOME": settings.runner_home,
         }
+        if settings.artefact_root:
+            env["SF_ACCEPTANCE_ARTEFACT_ROOT"] = settings.artefact_root
+        else:
+            env.pop("SF_ACCEPTANCE_ARTEFACT_ROOT", None)
         code = subprocess.run(
             [*command, test_file, "-p", "no:cacheprovider"],
             cwd=REPO,

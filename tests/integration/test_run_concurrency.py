@@ -75,7 +75,7 @@ def store(store_root, core):
 def _running(core):
     order_id = core.create_order("operator", dict(FIELDS))
     sealed_hash = core.seal_order("operator", order_id)
-    core.dispatch("operator", order_id, {"request_hash": sealed_hash})
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
     return order_id
 
 
@@ -155,9 +155,10 @@ def test_twenty_concurrent_calls_record_once(core, store, runner):
         f"every observe of the cancelled order returns it without failing, got {observations} "
         f"(FR-009, FR-013)"
     )
-    history = [*_DISPATCHED, "cancelled", "released"]
+    history = [*_DISPATCHED, "cancelled", "usage_missing", "released"]
     assert _types(store, order_id) == history, (
-        f"20 concurrent calls leave exactly 1 cancelled transition and 1 released event, got "
+        f"20 concurrent calls leave exactly 1 cancelled transition, 1 usage_missing and 1 released "
+        f"event, got "
         f"{_types(store, order_id)} (FR-015, SC-002)"
     )
 
@@ -230,12 +231,16 @@ def test_conflict_while_recording_release(core, store, runner, monkeypatch, comm
     assert conflicts == ["released"], f"setup: the released write must conflict, got {conflicts}"
     assert result == "cancelled", f"the cancel still returns cancelled, got {result!r} (FR-012)"
     calls = _calls(runner)[calls_before:]
-    assert calls == [("cancel", order_id), ("release", order_id)], (
+    assert calls == [
+        ("cancel", order_id),
+        ("save_transcripts", order_id),
+        ("release", order_id),
+    ], (
         f"a conflict while recording must not repeat a runner call, got {calls} "
         f"(contracts/core-operations.md)"
     )
     events = _types(store, order_id)
-    expected = [*_DISPATCHED, "cancelled", committed_meanwhile]
+    expected = [*_DISPATCHED, "cancelled", "usage_missing", committed_meanwhile]
     if committed_meanwhile != "released":
         expected.append("released")
     assert events == expected, (

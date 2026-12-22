@@ -14,6 +14,10 @@ EXPECTED_CODES = {
     "RUN_TIMED_OUT", "RUN_FAILED", "STOP_UNCONFIRMED", "TEARDOWN_INCOMPLETE",
     "OUTPUTS_UNAVAILABLE",
     "VERIFY_IN_PROGRESS",
+    # Added by 007-order-cli PR 3 (FR-008, FR-010): the runner-home launch refusals.
+    "RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING",
+    # Added by 007-order-cli PR 4 (FR-014): a failed transcript save refuses teardown.
+    "TRANSCRIPT_NOT_SAVED",
 }
 
 
@@ -78,3 +82,50 @@ def test_reason_codes_exact_and_error_is_structured():
         factory_error(reason_code.INVALID_FIELD, message="runner said: boom")
     with pytest.raises(TypeError):
         factory_error(reason_code.INVALID_FIELD, detail="runner said: boom")
+
+
+def test_reason_codes_include_runner_refusals():
+    # plan-sourced: data-model.md "New refusal codes" and tasks.md T029 for the exact set.
+    # FR-008 and FR-010: launch refusals are RUNNER_HOME_UNSET and RUNNER_HOME_UNSAFE; the
+    # runner-home sign-in refusal is RUNNER_AUTH_MISSING (FR-009).
+    reason_code = _errors_module().ReasonCode
+    names = {m.name for m in reason_code}
+    for code in ("RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING"):
+        assert code in names, f"ReasonCode must define {code} (FR-008/FR-010 launch refusal)"
+        assert reason_code[code].value == code, f"{code} must be returned as its named code"
+    assert names == EXPECTED_CODES, (
+        f"ReasonCode differs: missing {sorted(EXPECTED_CODES - names)}, extra {sorted(names - EXPECTED_CODES)}"
+    )
+
+
+def test_cli_only_codes_kept_out_of_reason_code():
+    # plan-sourced: data-model.md "New refusal codes" (cli_codes.py module, CLI-only split).
+    try:
+        cli_codes = importlib.import_module("software_factory.cli_codes")
+    except ModuleNotFoundError:
+        pytest.fail(
+            "software_factory.cli_codes must exist and define CLI_CODES holding "
+            "RUNNER_PROBE_FAILED (FR-009)"
+        )
+    codes = getattr(cli_codes, "CLI_CODES", None)
+    assert codes is not None, "cli_codes must define CLI_CODES (FR-009)"
+    values = {str(c.value if hasattr(c, "value") else c) for c in codes}
+    assert "RUNNER_PROBE_FAILED" in values, (
+        "CLI_CODES must contain RUNNER_PROBE_FAILED, the no-answer-for-another-reason outcome (FR-009)"
+    )
+    # FR-004 (and data-model.md): CLI-only codes stay out of the core's reason set.
+    core_values = {str(m.value) for m in _errors_module().ReasonCode}
+    leaked = sorted(values & core_values)
+    assert not leaked, f"CLI-only codes must not be ReasonCode values, found {leaked}"
+
+
+def test_reason_codes_include_transcript_not_saved():
+    reason_code = _errors_module().ReasonCode
+    names = {m.name for m in reason_code}
+
+    # FR-014: a failed transcript save refuses teardown with TRANSCRIPT_NOT_SAVED, so the code exists.
+    assert "TRANSCRIPT_NOT_SAVED" in names, "ReasonCode must define TRANSCRIPT_NOT_SAVED (FR-014)"
+    assert reason_code["TRANSCRIPT_NOT_SAVED"].value == "TRANSCRIPT_NOT_SAVED", (
+        "TRANSCRIPT_NOT_SAVED must be returned as its named code (FR-014)"
+    )
+    assert "TRANSCRIPT_NOT_SAVED" in EXPECTED_CODES

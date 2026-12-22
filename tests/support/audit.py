@@ -44,6 +44,8 @@ _EVENT_ONLY = frozenset(
         "released",
         "stop_unconfirmed",
         "teardown_incomplete",
+        "usage_missing",
+        "transcript_saved",
     }
 )
 

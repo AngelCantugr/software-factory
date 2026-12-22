@@ -4,17 +4,22 @@ import os
 import secrets
 import threading
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from software_factory import process_identity
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
 from software_factory.events import _event
 from software_factory.hashing import check_sealed_values, request_hash
-from software_factory.lifecycle import TRANSITIONS, check_actor, transition
+from software_factory.lifecycle import INITIAL_STATUS, TRANSITIONS, check_actor, transition
 from software_factory.run_control import RunControl
+from software_factory.runner import REFUSAL_CODES, RunnerRefused
 from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 from software_factory.verification import Verification
+
+# The closed set of approval sources a dispatch may name (FR-004).
+APPROVAL_SOURCES = frozenset({"operator_prompt", "operator_terminal", "operator_signal"})
 
 # The FR-001 draft field names; anything else (an approval, a hash, a status) is INVALID_FIELD.
 DRAFT_FIELDS = frozenset(
@@ -206,7 +211,7 @@ class OrderCore(RunControl, Verification):
             "actor": actor,
             "reason": None,
             "from_status": None,
-            "to_status": "draft",
+            "to_status": INITIAL_STATUS,
             "at": now,
         }
         # The id is drawn here; a store that already holds it raises IdCollision and the record
@@ -217,7 +222,7 @@ class OrderCore(RunControl, Verification):
                 return self._store.create_order(
                     {
                         "order_id": order_id,
-                        "status": "draft",
+                        "status": INITIAL_STATUS,
                         "repo": fields.get("repo"),
                         "created_at": now,
                         "updated_at": now,
@@ -255,7 +260,7 @@ class OrderCore(RunControl, Verification):
 
     def _seal_order(self, actor, order_id):
         order = self._store.read_order(order_id)
-        transition(order["status"], "sealed")
+        sealed = transition(order["status"], "sealed")
         draft = order["draft"]
         _check_required(draft)
         _check_valid(draft)
@@ -268,14 +273,20 @@ class OrderCore(RunControl, Verification):
             "time_limit_seconds": _DEFAULT_TIME_LIMIT_SECONDS,
             **draft["launch_description"],
         }
+        target_branch = f"factory/{order_id}"
+        args = launch_description.get("args")
+        if isinstance(args, Mapping) and "branch" not in args:  # list-valued or absent `args` seal as given
+            launch_description["args"] = {**args, "branch": target_branch}
         request = {
             **draft,
             "launch_description": launch_description,
+            # A new dict, so the stored draft is never mutated; the filled branch is hashed.
+            "deliverable_predicate": {"branch": target_branch, **draft["deliverable_predicate"]},
             "order_id": order_id,
-            "target_branch": f"factory/{order_id}",
+            "target_branch": target_branch,
         }
         request["request_hash"] = request_hash(request)
-        record = {**order, "status": "sealed", "draft": None, "updated_at": now}
+        record = {**order, "status": sealed, "draft": None, "updated_at": now}
         event = _event("sealed", actor, "draft", "sealed", now)
         # The request is written inside the commit, before the order record (FR-014).
         self._store.commit(order_id, record, event, order["version"], request=request)
@@ -295,15 +306,22 @@ class OrderCore(RunControl, Verification):
         # ALREADY_DISPATCHED meanwhile, and the in-flight marker tells resolve a launch is live.
         # The token was registered in `_commit_launching`, before the commit became visible, and
         # stays live until the second phase has cleared the marker (so resolve never sees a gap).
-        handle, unknown = None, False
+        handle, unknown, refusal = None, False, None
         try:
             try:
                 handle = runner.launch(order_id, request["launch_description"])
+            except RunnerRefused as refused:
+                if refused.code in REFUSAL_CODES:
+                    refusal = refused.code
+                else:
+                    unknown = True
             except Exception:  # noqa: BLE001 - any runner failure is an unknown outcome (R6)
                 # Record only that it happened; the runner's exception is never stored or chained.
                 unknown = True
             try:
-                if unknown:
+                if refusal is not None:
+                    status = self._retrying(lambda: self._record_refusal(order_id, refusal))
+                elif unknown:
                     status = self._retrying(lambda: self._record_unknown_outcome(order_id))
                 else:
                     status = self._retrying(lambda: self._store_handle(order_id, handle, actor))
@@ -333,7 +351,9 @@ class OrderCore(RunControl, Verification):
             self._audit_refusal(order_id, order, refusal.code)
             raise
         runner = self._runners[request["runner_id"]]
-        token = self._commit_launching(order_id, order, request["request_hash"], actor)
+        token = self._commit_launching(
+            order_id, order, request["request_hash"], actor, approval["source"]
+        )
         return runner, request, token
 
     def resolve(self, actor, order_id):
@@ -427,6 +447,18 @@ class OrderCore(RunControl, Verification):
             listed.append({name: order.get(name) for name in _LIST_FIELDS})
         return listed
 
+    def sealed_hash(self, actor, order_id):
+        """The sealed request hash of a `sealed` order, else None; read-only (FR-002, FR-004)."""
+        check_actor("sealed_hash", actor)
+        if self._store.read_order(order_id)["status"] != "sealed":
+            return None
+        return self._store.read_request(order_id).get("request_hash")
+
+    def list_artefacts(self, actor, order_id):
+        """The order's artefacts as (seq, kind, sha256, bytes, saved_at), no paths; read-only (FR-002)."""
+        check_actor("list_artefacts", actor)
+        return self._store.read_artefacts(order_id)
+
     def _launch_in_flight(self, marker):
         """True while a marker may belong to a launch that is still running or too young to doubt."""
         if marker is None:
@@ -464,17 +496,18 @@ class OrderCore(RunControl, Verification):
         """Commit launching -> running (handle found) or failed (LAUNCH_NOT_FOUND)."""
         now = self._clock().isoformat()
         found = target == "running"
+        new_status = transition("launching", target)
         event = _event(
             "launched" if found else "failed",
             "core",
             "launching",
-            transition("launching", target),
+            new_status,
             now,
             reason=None if found else ReasonCode.LAUNCH_NOT_FOUND.value,
         )
         record = {
             **order,
-            "status": target,
+            "status": new_status,
             "response": {"handle": handle, "launched_at": now} if found else None,
             "reason": event["reason"],
             "launch_attempt": None,
@@ -483,23 +516,24 @@ class OrderCore(RunControl, Verification):
         self._store.commit(order_id, record, event, order["version"])
         return target
 
-    def _commit_launching(self, order_id, order, sealed_hash, actor):
+    def _commit_launching(self, order_id, order, sealed_hash, actor, source):
         """Commit sealed -> launching: approval recorded, attempt consumed, marker set."""
         now = self._clock().isoformat()
         token = secrets.token_hex(8)
+        launching = transition("sealed", "launching")
         event = _event(
             "dispatched",
             actor,
             "sealed",
-            "launching",
+            launching,
             now,
             request_hash=sealed_hash,
-            approval_source="operator_signal",
+            approval_source=source,
         )
         record = {
             **order,
-            "status": "launching",
-            "approval": {"source": "operator_signal", "request_hash": sealed_hash, "at": now},
+            "status": launching,
+            "approval": {"source": source, "request_hash": sealed_hash, "at": now},
             "launch_attempt": {
                 "pid": os.getpid(),
                 "process_token": token,
@@ -529,17 +563,30 @@ class OrderCore(RunControl, Verification):
             self._clear_marker(order_id, order)
             return status
         response = {"handle": handle, "launched_at": now}
+        record = {**order, "response": response, "launch_attempt": None, "updated_at": now}
         if status == "launching":
-            event = _event("launched", actor, "launching", transition("launching", "running"), now)
-            new_status = event["to_status"]
+            new_status = transition("launching", "running")
+            event = _event("launched", actor, "launching", new_status, now)
+            record["status"] = new_status
         else:
             # The order moved on while the runner call was in flight: keep the handle, no transition.
             event = _event("late_handle", "core", status, status, now)
-            new_status = status
+        self._store.commit(order_id, record, event, order["version"])
+        return record["status"]
+
+    def _record_refusal(self, order_id, code):
+        """Second phase after a refused launch: commit launching -> failed with the code."""
+        order = self._store.read_order(order_id)
+        if order["status"] != "launching":
+            self._clear_marker(order_id, order)
+            return order["status"]
+        now = self._clock().isoformat()
+        new_status = transition("launching", "failed")
+        event = _event("failed", "core", "launching", new_status, now, reason=code)
         record = {
             **order,
             "status": new_status,
-            "response": response,
+            "reason": code,
             "launch_attempt": None,
             "updated_at": now,
         }
@@ -600,6 +647,10 @@ class OrderCore(RunControl, Verification):
         if self._hash_of(request) != sealed_hash:
             raise FactoryError(ReasonCode.HASH_MISMATCH)
         if not (isinstance(approval, dict) and approval.get("request_hash") == sealed_hash):
+            raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
+        # The source is explicit and closed (FR-004); a missing or unknown one consumes nothing.
+        source = approval.get("source")
+        if not isinstance(source, str) or source not in APPROVAL_SOURCES:
             raise FactoryError(ReasonCode.APPROVAL_REQUIRED)
         return request
 

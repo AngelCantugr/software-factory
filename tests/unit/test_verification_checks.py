@@ -1149,3 +1149,94 @@ def test_every_reason_code_is_reachable(tmp_path):
     assert stored == _documented_reasons(), (
         "FR-004/SC-002: the stored reasons must be exactly the closed set of data-model.md"
     )
+
+
+# The `settings` row (007 FR-012). Row placement, the `outputs` argument, the `settings_unchanged`
+# field and its `None` meaning are plan-sourced: contracts/runner-hardening.md "Verification",
+# data-model.md "Changed table: verification_checks", tasks.md T063.
+@pytest.mark.parametrize(
+    ("settings_unchanged", "expected_row"),
+    [
+        pytest.param(True, (2, "settings", None, "pass", None), id="unchanged"),
+        pytest.param(False, (2, "settings", None, "fail", "SETTINGS_CHANGED"), id="changed"),
+        pytest.param(None, None, id="not-reported"),
+    ],
+)
+def test_settings_row_last_and_failure_makes_partial(
+    tmp_path, fixed_clock, fixed_ids, settings_unchanged, expected_row
+):
+    problems = []
+
+    # Part 1: the decision function, on a satisfied predicate that has only a branch and a pr row.
+    predicate = _file_predicate(report_path="report.md")
+    fake = _passing_repository(tmp_path)
+    _put_file(fake, "report.md", "done\n")
+    budget = SimpleNamespace(
+        order_id="ord_1", token="token-1", limits=VerifyLimits(), seconds_left=3600.0,
+        on_group=lambda pgid, started_at: None,
+    )
+    outputs = SimpleNamespace(branch=BRANCH, checkout="/work", settings_unchanged=settings_unchanged)
+    try:
+        result = checks.evaluate(predicate, BRANCH, "repo", BASE, fake, budget, outputs=outputs)
+    except TypeError as exc:
+        problems.append(f"evaluate must accept an `outputs` argument (FR-012): {exc}")
+    else:
+        rows = [(r["seq"], r["kind"], r["ref"], r["outcome"], r["reason"]) for r in result["checks"]]
+        kinds = [row[1] for row in rows]
+        base_kinds = ["branch", "commits", "report", "pr"]
+        if expected_row is None:
+            if kinds != base_kinds:
+                problems.append(
+                    f"no settings row when settings_unchanged is None (FR-012), got kinds {kinds}"
+                )
+        else:
+            # The row follows the pr row, which is the last of the others; the whole list is pinned.
+            want = (len(base_kinds) + 1, *expected_row[1:])
+            if rows[-1:] != [want] or kinds[:-1] != base_kinds:
+                problems.append(
+                    f"settings_unchanged={settings_unchanged!r} must append {want} as the last row "
+                    f"after {base_kinds} (FR-012), got {rows}"
+                )
+            elif any(r["exit_code"] is not None or r["duration_ms"] is not None
+                     or r["found"] is not None or r["needed"] is not None
+                     for r in result["checks"][-1:]):
+                problems.append("the settings row has no exit_code, duration_ms, found or needed")
+        expected_outcome = "partial" if settings_unchanged is False else "delivered"
+        if result["outcome"] != expected_outcome:
+            problems.append(
+                f"settings_unchanged={settings_unchanged!r} on an otherwise passing predicate must "
+                f"give {expected_outcome} (FR-012), got {result['outcome']}"
+            )
+
+    # Part 2: through the core, with the fake runner and fake verifier.
+    from software_factory.runner import Outputs
+    from tests.integration.test_verify_order import BRANCH as CORE_BRANCH
+    from tests.integration.test_verify_order import _expected_rows, _rows, _World
+
+    world = _World(tmp_path / "core", fixed_clock, fixed_ids)
+    try:
+        reported = Outputs(CORE_BRANCH, str(tmp_path / "checkout"), settings_unchanged=settings_unchanged)
+    except TypeError as exc:
+        problems.append(f"Outputs must carry settings_unchanged (FR-011, FR-012): {exc}")
+    else:
+        world.runner.collect_returns(reported)
+        verdict = world.core.verify_order("core", world.order_id)
+        passing = _expected_rows()
+        if expected_row is None:
+            want_rows = passing
+        else:
+            want_rows = [*passing, (len(passing) + 1, *expected_row[1:3], *expected_row[3:])]
+        want_status = "partial" if settings_unchanged is False else "delivered"
+        if verdict["status"] != want_status or world.status() != want_status:
+            problems.append(
+                f"an otherwise passing order with settings_unchanged={settings_unchanged!r} must be "
+                f"{want_status}, got {verdict['status']} (FR-012)"
+            )
+        stored = world.store.read_verification(world.order_id)
+        if stored is None or _rows(stored["checks"]) != want_rows:
+            problems.append(
+                f"the stored check rows must be {want_rows}, got "
+                f"{None if stored is None else _rows(stored['checks'])} (FR-012)"
+            )
+
+    assert not problems, " | ".join(problems)

@@ -29,6 +29,7 @@ from tests.integration._claude_local_helpers import (
     launch_description,
     make_repo,
     make_wrapper,
+    runner_home_kwargs,
     start_calls,
 )
 
@@ -50,7 +51,12 @@ def dispatch_then_die(
     """Spawn-child target: dispatch for real, ending the process right after `launch` returned."""
     from software_factory.runners.claude_local import RUNNER_ID, ClaudeLocalRunner
 
-    runner = ClaudeLocalRunner(root=runner_root, claude=claude, env=env)
+    runner = ClaudeLocalRunner(
+        root=runner_root,
+        claude=claude,
+        env=env,
+        **runner_home_kwargs(Path(runner_root).parent),
+    )
     real_launch = runner.launch
 
     def launch_then_die(oid, description):
@@ -60,7 +66,7 @@ def dispatch_then_die(
 
     runner.launch = launch_then_die
     core = OrderCore(store_root, {RUNNER_ID: runner})
-    core.dispatch("operator", order_id, {"request_hash": request_hash})
+    core.dispatch("operator", order_id, {"request_hash": request_hash, "source": "operator_signal"})
 
 
 class _Order:
@@ -78,7 +84,10 @@ class _Order:
         self.runner_root = base / "runner-root"
         self.store_root = base / "store"
         self.runner = ClaudeLocalRunner(
-            root=self.runner_root, claude=str(self.claude), env=self.env
+            root=self.runner_root,
+            claude=str(self.claude),
+            env=self.env,
+            **runner_home_kwargs(base),
         )
         self.skew = timedelta(0)
         self.core = OrderCore(
@@ -173,7 +182,7 @@ def test_crash_between_launch_and_commit_finds_the_session(tmp_path):
         else:
             assert (
                 order.core.dispatch(
-                    "operator", order.order_id, {"request_hash": order.request_hash}
+                    "operator", order.order_id, {"request_hash": order.request_hash, "source": "operator_signal"}
                 )
                 == "running"
             )
@@ -230,7 +239,7 @@ def test_late_handle_race_ends_with_the_listed_id(tmp_path):
     order.runner.launch = racing_launch
 
     status = order.core.dispatch(
-        "operator", order.order_id, {"request_hash": order.request_hash}
+        "operator", order.order_id, {"request_hash": order.request_hash, "source": "operator_signal"}
     )
 
     listed = [s["id"] for s in _sessions(order.base)]
@@ -281,7 +290,7 @@ def test_absent_base_sha_launch_ends_failed_launch_not_found(tmp_path):
 
     with pytest.raises(FactoryError) as refused:
         order.core.dispatch(
-            "operator", order.order_id, {"request_hash": order.request_hash}
+            "operator", order.order_id, {"request_hash": order.request_hash, "source": "operator_signal"}
         )
     assert refused.value.code.value == "LAUNCH_OUTCOME_UNKNOWN", (
         "the refused launch must reach the core as an unknown outcome (FR-007, US2 scenario 5)"
