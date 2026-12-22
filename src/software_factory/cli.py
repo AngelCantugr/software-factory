@@ -146,7 +146,9 @@ def _order_new(args) -> Mapping[str, object]:
     brief = args.brief if args.source_path is None else _read_source(args.source_path, repo)
     if not brief:
         raise FactoryError(ReasonCode.MISSING_FIELD, field="brief")
-    launch_description: dict[str, object] = {"model": model}
+    # What `claude@local` launches with (004 data-model "Launch args"); seal adds `branch`, which needs the order id.
+    launch_args = {"brief": brief, "repo": repo, "base_sha": base_sha, "permission_mode": "acceptEdits"}
+    launch_description: dict[str, object] = {"model": model, "args": launch_args}
     if args.time_limit is not None:  # recorded as given; the core's range check runs at seal
         launch_description["time_limit_seconds"] = args.time_limit
     order_id = core.create_order(
