@@ -1821,6 +1821,63 @@
       "expected_files": [
         "tests/unit/test_cli_parse.py"
       ]
+    },
+    "T216": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/integration/test_cli_launch_args.py"
+      ]
+    },
+    "T217": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py",
+        "src/software_factory/core.py",
+        "tests/unit/test_cli_parse.py",
+        "tests/unit/test_seal.py"
+      ]
+    },
+    "T218": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_user_settings.py"
+      ]
+    },
+    "T219": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "src/software_factory/user_settings.py"
+      ]
+    },
+    "T220": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_acceptance_teardown.py"
+      ]
+    },
+    "T221": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "acceptance/teardown.py"
+      ]
     }
   }
 }
