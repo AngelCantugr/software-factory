@@ -24,6 +24,7 @@ listing; both record their argv in the call log.
 import importlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 
@@ -222,4 +223,65 @@ def test_teardown_tolerates_a_released_order(tmp_path):
         teardown(claude=str(stubborn), order_ids=[ORDER_ID], root=root, repo=repo)
     assert handles[ORDER_ID] in str(excinfo.value), (
         f"the error must name the session that remains, got: {excinfo.value}"
+    )
+
+
+def _log_git(tmp_path, monkeypatch):
+    """Put a `git` on PATH that records each argv and then runs the real git; return the log."""
+    log = tmp_path / "git-calls.txt"
+    shim_dir = tmp_path / "git-shim"
+    shim_dir.mkdir()
+    shim = shim_dir / "git"
+    shim.write_text(
+        f'#!/bin/sh\necho "$*" >> "{log}"\nexec "{shutil.which("git")}" "$@"\n'
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim_dir}{os.pathsep}{os.environ['PATH']}")
+    return log
+
+
+def test_absent_branch_is_skipped(tmp_path, monkeypatch):
+    """004 FR-013 (teardown is part of the acceptance test; a teardown failure fails the run).
+
+    Cleaning up an order whose launch failed (no session, checkout or branch) is not a teardown error, so it cannot fail the acceptance run; the other order is still cleaned up."""
+    claude, _log, _ = make_wrapper(tmp_path)
+    repo, sha = make_repo(tmp_path)
+    runner = make_runner(tmp_path, claude, {"PATH": os.environ["PATH"]})
+    runner.launch(
+        SECOND_ORDER_ID, launch_description(repo, sha, order_id=SECOND_ORDER_ID)
+    )
+    root = tmp_path / "runner-root"
+    assert branch_names(repo) == sorted(["main", f"factory/{SECOND_ORDER_ID}"]), (
+        f"precondition: only the launched order has a branch; {ORDER_ID} never had one"
+    )
+    teardown = _teardown_fn()
+    git_log = _log_git(tmp_path, monkeypatch)
+
+    try:
+        teardown(
+            claude=str(claude),
+            order_ids=[ORDER_ID, SECOND_ORDER_ID],
+            root=root,
+            repo=repo,
+        )
+    except RuntimeError as exc:
+        pytest.fail(
+            "teardown must raise nothing for an order whose factory/<id> branch was never "
+            f"created (004 FR-013), but raised: {exc}"
+        )
+
+    ran = git_log.read_text().splitlines()
+    assert ran, "precondition: teardown's git calls are recorded"
+    deletions = [
+        line
+        for line in ran
+        if line.split()[:1] == ["branch"]
+        and f"factory/{ORDER_ID}" in line.split()
+        and {"-D", "-d", "--delete"} & set(line.split())
+    ]
+    assert deletions == [], (
+        f"no `git branch -D` may run for the branch that never existed; ran {deletions}"
+    )
+    assert branch_names(repo) == ["main"], (
+        "the existing order branch must still be deleted"
     )

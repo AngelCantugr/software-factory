@@ -199,3 +199,53 @@ def test_install_ask_rule_outcomes(tmp_path):
         us.install_ask_rule(conflicted)
     assert conflict_err.value.code.value == "PROMPT_RULE_CONFLICT", "FR-004: a conflicting allow is PROMPT_RULE_CONFLICT"
     assert path.read_bytes() == raw, "FR-004: a refused install leaves the file unchanged"
+
+
+def test_linked_settings_with_the_rule_is_accepted(tmp_path):
+    # FR-004: `runner setup` must get the ask rule into the user-scope file. A link (as stow makes)
+    # whose target already holds it needs no write; one without the rule would be written through.
+    us = _module()
+
+    def link_to(name, data):
+        pw_home = tmp_path / name
+        (pw_home / ".claude").mkdir(parents=True)
+        target = tmp_path / f"{name}-stow.json"
+        target.write_text(json.dumps(data))
+        link = _settings_path(pw_home)
+        link.symlink_to(target)
+        return pw_home, link, target
+
+    def assert_untouched(link, target, raw):
+        assert link.is_symlink() and os.readlink(link) == str(target), "FR-004: the symlink is never replaced"
+        assert target.read_bytes() == raw, "FR-004: the link's target is not written"
+        assert os.listdir(link.parent) == ["settings.json"], "FR-004: no temp file is left beside the link"
+
+    pw_home, link, target = link_to("held", {"model": "opus", "permissions": {"ask": [ASK]}})
+    raw = target.read_bytes()
+    try:
+        changed = us.install_ask_rule(pw_home)
+    except FactoryError as refusal:
+        pytest.fail(
+            "FR-004: a symlinked settings file whose target already holds the ask rule must be "
+            f"accepted; refused {refusal.code.value}"
+        )
+    assert changed is False, f"FR-004: nothing changed, so install_ask_rule returns False; got {changed!r}"
+    assert_untouched(link, target, raw)
+
+    pw_home, link, target = link_to("lacking", {"permissions": {"ask": ["Bash(rm:*)"]}})
+    raw = target.read_bytes()
+    with pytest.raises(FactoryError) as linked_err:
+        us.install_ask_rule(pw_home)
+    assert linked_err.value.code.value == "USER_SETTINGS_LINKED", (
+        "FR-004: a symlinked file without the rule is still USER_SETTINGS_LINKED"
+    )
+    assert_untouched(link, target, raw)
+
+    pw_home, link, target = link_to("conflicted", {"permissions": {"ask": [ASK], "allow": ["Bash(uv run:*)"]}})
+    raw = target.read_bytes()
+    with pytest.raises(FactoryError) as conflict_err:
+        us.install_ask_rule(pw_home)
+    assert conflict_err.value.code.value == "PROMPT_RULE_CONFLICT", (
+        "FR-004: a conflicting allow behind a link that holds the rule is still PROMPT_RULE_CONFLICT"
+    )
+    assert_untouched(link, target, raw)
