@@ -1899,6 +1899,15 @@
         "tests/unit/test_user_settings.py",
         "tests/unit/test_acceptance_teardown.py"
       ]
+    },
+    "T224": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "acceptance/test_sf_real.py"
+      ]
     }
   }
 }
