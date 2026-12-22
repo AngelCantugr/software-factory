@@ -65,7 +65,7 @@ src/software_factory/
 
 tests/
 ├── unit/         test_scope_rules.py (new), test_verification_checks.py, test_seal.py,
-│                 test_actors.py, test_cli_parse.py, test_store_open.py
+│                 test_actors.py, test_cli_parse.py, test_store_open.py, test_fake_verifier.py
 ├── integration/  test_store_migration_v4.py (new), test_store_migration.py,
 │                 test_store_migration_v3.py, test_store_open_race.py, test_local_git_verifier.py,
 │                 test_verify_real_git.py, test_verify_order.py, test_verify_concurrency.py,
