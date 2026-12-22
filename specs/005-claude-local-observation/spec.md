@@ -194,7 +194,8 @@ cheaply.
 - A session stopped by hand (`claude stop`) reads like a finished one (S4 row 31), so it is recorded
   as `run_finished`. That claims only that the run ended; Verification decides what it produced. The
   factory's own stops are never read this way, because it records `cancelled` or `failed` first.
-- A session waiting for a permission prompt or a question counts as `running` until the limit.
+- A session waiting at a permission prompt reads `waiting`, and its order stays `running` until the limit. One (amended: A-004)
+  that ended its turn with a question is finished once quiet (FR-003).
 - Two sessions claim one order (a hand-started copy): observation reports `unknown`; cancel, timeout
   and teardown stop and remove both, because both live in this order's checkout.
 - Cancel and an observation race: whichever commits first decides. An observation that saw `finished`
@@ -242,12 +243,16 @@ cheaply.
   (`release`) for a stored handle, implemented for `claude@local`. The core MUST NOT test the runner id
   or kind anywhere. An empty, non-string or malformed handle (for `claude@local`, anything but 8
   lowercase hex characters) MUST raise `RunnerError` with no arguments and run no external command.
-- **FR-003**: `poll` MUST return exactly one of `running`, `finished`, `failed` or `unknown`, plus the
+- **FR-003**: `poll` MUST return exactly one of `running`, `waiting`, `finished`, `failed` or `unknown`, (amended: A-001, A-003)
+  plus the
   last-activity time or none. That time is only ever a timezone-aware UTC time parsed from a structured
   field or a file timestamp; anything that does not parse is none. `finished` and `failed` MUST come only from state values the spike
-  verified; an absent session, two matching sessions or any other value is `unknown`. A listing that
+  verified, except that a `working` or `blocked` session is `finished` when no turn is running (listed
+  `status` `idle`, or neither `pid` nor `status` listed) and its transcript and every subagent transcript
+  have been unchanged for at least 300 seconds. Any other `blocked` session is `waiting`;
+  an absent session, two matching sessions or any other value is `unknown`. A listing that
   cannot be read or parsed MUST raise, which is distinct from `unknown`. `poll` changes nothing.
-- **FR-004**: `cancel` MUST run `claude stop` and then `claude rm` for every session of the order, then (amended: A-001)
+- **FR-004**: `cancel` MUST run `claude stop` and then `claude rm` for every session of the order, then
   kill every process of Angel's user whose working directory is the order's checkout or inside it,
   except the factory's own process and its ancestors. It returns normally only when the listing shows
   none of the sessions running and a new scan finds no such process; no matching session and no such

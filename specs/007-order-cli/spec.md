@@ -274,7 +274,7 @@ denials; compare the report to a hand count.
   calls the runner adapter's setup, and `report week` only reads events and saved artefacts. No
   command may hold lifecycle logic or write to the store directly. A contract test MUST assert that an order's status is written
   only through the lifecycle transition function.
-- **FR-003**: `order new` MUST take: `--intent "<text>"` (required); exactly one brief source, (amended: A-001, A-002)
+- **FR-003**: `order new` MUST take: `--intent "<text>"` (required); exactly one brief source, (amended: A-001, A-002, A-005)
   `--brief "<text>"` or `--from <path>`; `--runner <id>` (default `claude@local`); `--model <name>`
   (default from the factory configuration; none configured and no flag → `MISSING_FIELD` naming
   `model`); one or more `--verify "<command>"` (required, D23); `--report <path>` (required, the
@@ -294,7 +294,7 @@ denials; compare the report to a hand count.
   commands, an empty task list (`tasks: []`) and the `--report` path as `report_path`; `pr` is
   `optional` until spec 009. The launch description MUST carry the `claude@local` launch arguments
   (spec 004 data model `args`): the brief, the repository root and `base_sha` as stored at creation,
-  permission mode `acceptEdits`, and the branch `factory/<order id>`, filled at seal.
+  permission mode `dontAsk`, and the branch `factory/<order id>`, filled at seal.
 - **FR-004**: `order dispatch` MUST be the only command that dispatches, and the core's dispatch
   MUST remain fused with the approval (constitution II). Because orders are placed from the home
   repository (D24), not this one, the `ask` rule matching `sf order dispatch` MUST live in Claude
@@ -326,7 +326,8 @@ denials; compare the report to a hand count.
   inside the factory's runner directory. `operator_signal`
   is no longer recorded by any shipped path.
 - **FR-005**: `order status` MUST, in one call: settle a `launching` order (resolve), observe a
-  `running` one, verify one whose run has finished, tear down one that is `delivered`, `partial`,
+  `running` one and, while it stays `running`, print as `run` what the run was seen doing (`running`,
+  `waiting`, `finished`, `unknown` or `unreadable`), verify one whose run has finished, tear down one that is `delivered`, `partial`,
   `failed` or `cancelled` and not yet released, and print the resulting status. On a `draft` or
   `sealed` order, or one already released, it MUST call no runner. A teardown refusal MUST be
   printed as its refusal code alongside the status, with exit status 2.
@@ -372,8 +373,10 @@ denials; compare the report to a hand count.
   home contains any of: `.ssh`, `.config/gh`, `.git-credentials`, `.netrc`, `.aws`,
   `.config/gcloud`, `.azure`, `.kube`, `.docker/config.json`, `.npmrc`, `.pypirc`. The order then
   ends `failed` through the normal launch-failure path.
-- **FR-011**: Each launch MUST pass a settings file the factory writes into the order's own
-  directory (outside the worktree). It MUST deny every `sf` command and `git push`, and its
+- **FR-011**: Each launch MUST pass a settings file the factory writes into the order's own (amended: A-006)
+  directory (outside the worktree). It MUST allow file edits only inside the
+  checkout, deny every `sf` command, `git push` and the tools with which a session starts itself again
+  later (`CronCreate`, `Monitor`, `ScheduleWakeup`), and its
   content MUST be a fixed factory constant. Every launch MUST also set the factory's runner marker
   variable in the session environment. At collect, the runner MUST report in its outputs whether the
   file is still present with exactly the constant's SHA-256; a missing file counts as changed.

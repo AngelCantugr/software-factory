@@ -15,6 +15,7 @@ import signal
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,9 +35,9 @@ from software_factory.runners.claude_local_args import (
 )
 
 # research.md R1 as confirmed by s7-findings.md Q1; any other listed value is "unknown".
-_POLL_STATES: dict[str, Literal["running", "finished", "failed"]] = {
+_POLL_STATES: dict[str, Literal["running", "waiting", "finished", "failed"]] = {
     "working": "running",
-    "blocked": "running",
+    "blocked": "waiting",
     "done": "finished",
     "stopped": "finished",
     "failed": "failed",
@@ -46,8 +47,13 @@ _TRANSCRIPT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _MANGLED = re.compile(r"[/._]")
 # A stop is confirmed only in these states and with no process listed (research.md R1, R2).
 _STOPPED_STATES = frozenset(
-    state for state, polled in _POLL_STATES.items() if polled != "running"
+    state for state, polled in _POLL_STATES.items() if polled in ("finished", "failed")
 )
+# The CLI labels a session with a separate model call after each turn: it stays `working` for good when
+# that reply is unusable, and reads `blocked` when the last message asks something (005 idle-findings.md).
+# Either way an idle or ended process that has written nothing for this long has ended its turn, and
+# nobody will start another; the wait is for a subagent still at work.
+_IDLE_FINISHED_SECONDS = 300
 _LSOF = "/usr/sbin/lsof"
 _SCAN_TIMEOUT = 30.0
 _SCAN_MAX_BYTES = 1024 * 1024
@@ -691,6 +697,8 @@ class ClaudeLocalControl:
             return Poll("unknown", None)
         listed = sessions[0].get("state")
         state = _POLL_STATES.get(listed) if isinstance(listed, str) else None
+        if self._idle_finished(checkout, sessions[0]):
+            state = "finished"
         return Poll(
             state or "unknown",
             self._last_activity(checkout, sessions[0].get("sessionId")),
@@ -750,7 +758,9 @@ class ClaudeLocalControl:
         with self._order_lock(order_id):
             sessions = self._listed_sessions(order_id, checkout)
             # A finished session may still list a process, which `stop` ends (research.md R3).
-            if not all(s.get("state") in _STOPPED_STATES for s in sessions):
+            if not all(
+                s.get("state") in _STOPPED_STATES or self._idle_finished(checkout, s) for s in sessions
+            ):
                 raise RunnerError()
             for session in sessions:
                 self._run_claude("stop", session["id"])
@@ -907,6 +917,40 @@ class ClaudeLocalControl:
                     os.kill(pid, signal.SIGKILL)
         raise RunnerError()
 
+    def _idle_finished(self, checkout: Path, session: dict) -> bool:
+        """True for a session not labelled over whose turn is: no turn running, and quiet long enough.
+
+        Without a readable transcript nothing shows it is quiet, so it is not finished.
+        """
+        if session.get("state") not in ("working", "blocked"):
+            return False
+        # The CLI may end an idle session's process, which then lists neither key.
+        if session.get("status") != "idle" and ("status" in session or "pid" in session):
+            return False
+        session_id = session.get("sessionId")
+        last = self._last_activity(checkout, session_id)
+        if last is None:
+            return False
+        newest = last.timestamp()
+        beside = self._transcript_dir(checkout) / str(session_id)  # subagent transcripts, if any ran
+        try:
+            if os.path.lexists(beside):
+                for directory, _, files in os.walk(beside, onerror=_raise):
+                    for name in files:
+                        newest = max(newest, os.lstat(os.path.join(directory, name)).st_mtime)
+        except OSError:
+            return False  # a file that goes away meanwhile is a sign of activity too
+        return time.time() - newest >= _IDLE_FINISHED_SECONDS
+
+    def _transcript_dir(self, checkout: Path) -> Path:
+        """Where the CLI keeps the transcripts of sessions started in ``checkout``."""
+        return (
+            Path(self._claude_env["HOME"])
+            / ".claude"
+            / "projects"
+            / _MANGLED.sub("-", os.path.realpath(checkout))
+        )
+
     def _last_activity(self, checkout: Path, session_id: object) -> datetime | None:
         """Modification time of the session's transcript, or None (research.md R5).
 
@@ -916,13 +960,7 @@ class ClaudeLocalControl:
         if not isinstance(session_id, str) or not _TRANSCRIPT_ID.fullmatch(session_id):
             return None
         try:
-            transcript = (
-                Path(self._claude_env["HOME"])
-                / ".claude"
-                / "projects"
-                / _MANGLED.sub("-", os.path.realpath(checkout))
-                / f"{session_id}.jsonl"
-            )
+            transcript = self._transcript_dir(checkout) / f"{session_id}.jsonl"
             info = os.lstat(transcript)
             if not stat.S_ISREG(info.st_mode):
                 return None

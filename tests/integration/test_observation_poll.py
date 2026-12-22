@@ -328,13 +328,21 @@ _IDLE = {"state": "working", "status": "idle"}
         pytest.param(_IDLE, -3600, None, "running", id="idle-transcript-in-the-future"),
         pytest.param({**_IDLE, "status": "busy"}, 3600, None, "running", id="busy"),
         pytest.param({**_IDLE, "status": ["idle"]}, 3600, None, "running", id="status-not-a-string"),
-        pytest.param({**_IDLE, "state": "blocked"}, 3600, None, "waiting", id="blocked-idle"),
+        pytest.param({**_IDLE, "state": "blocked"}, 301, None, "finished", id="blocked-idle-and-quiet"),
+        pytest.param({**_IDLE, "state": "blocked"}, 240, None, "waiting", id="blocked-idle-but-recent"),
+        pytest.param({"state": "blocked", "status": "waiting"}, 3600, None, "waiting", id="at-a-prompt"),
+        pytest.param({"state": "working", "status": None}, 301, None, "finished", id="process-ended"),
+        pytest.param({"state": "working", "status": None}, 240, None, "running", id="process-ended-recently"),
+        pytest.param({**_IDLE, "state": "paused"}, 3600, None, "unknown", id="other-label"),
     ],
 )
 def test_idle_working_session(tmp_path, listed, transcript_age, subagent_age, expected):
     """005 FR-003: `working` with an idle process and 5 quiet minutes is a finished run."""
     kwargs, log, handle = _launched(tmp_path)
-    _edit_sessions(log, lambda entries: [{**entries[0], **listed}])
+    dropped = ("pid", "status") if listed.get("status", "") is None else ()
+    _edit_sessions(
+        log, lambda entries: [{k: v for k, v in {**entries[0], **listed}.items() if k not in dropped}]
+    )
     session_id = json.loads(_sessions_file(log).read_text())[0]["sessionId"]
     checkout = os.path.realpath(tmp_path / "runner-root" / ORDER_ID / "work")
     runner_home = runner_home_kwargs(tmp_path)["runner_home"]
@@ -356,6 +364,33 @@ def test_idle_working_session(tmp_path, listed, transcript_age, subagent_age, ex
         f"listed {listed}, transcript {transcript_age} s old, subagent {subagent_age} s old: "
         f"poll must read {expected!r}, got result={result!r} raised={raised!r}"
     )
+
+
+def test_a_subagent_file_going_away_is_activity(tmp_path, monkeypatch):
+    """005 FR-003: a transcript that vanishes between listing and reading must not read as quiet."""
+    kwargs, log, handle = _launched(tmp_path)
+    _edit_sessions(log, lambda entries: [{**entries[0], **_IDLE}])
+    session_id = json.loads(_sessions_file(log).read_text())[0]["sessionId"]
+    checkout = os.path.realpath(tmp_path / "runner-root" / ORDER_ID / "work")
+    project = (
+        runner_home_kwargs(tmp_path)["runner_home"] / ".claude" / "projects" / re.sub(r"[/._]", "-", checkout)
+    )
+    (project / session_id).mkdir(parents=True)
+    old = datetime.now(timezone.utc).timestamp() - 3600
+    for path in (project / f"{session_id}.jsonl", project / session_id / "gone.tmp"):
+        path.write_text("{}\n")
+        os.utime(path, (old, old))
+    real = os.lstat
+
+    def lstat(path, *args, **kw):
+        if os.fspath(path).endswith("gone.tmp"):
+            raise FileNotFoundError(path)
+        return real(path, *args, **kw)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    runner, _ = _observer(tmp_path, kwargs)
+
+    assert runner.poll(ORDER_ID, handle).state == "running"
 
 
 def test_idle_finished_session_can_be_released(tmp_path):

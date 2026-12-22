@@ -11,7 +11,7 @@ from software_factory.runner import PROBLEM_CODES, Poll, Saved, SavedFile
 # Statuses an order has before a launch is known to exist: there is no run to observe.
 _NO_RUN_YET = frozenset({"draft", "sealed", "launching"})
 # A tuple, so that testing an unhashable runner value against it is False rather than an error.
-_POLL_STATES = ("running", "finished", "failed", "unknown")
+_POLL_STATES = ("running", "waiting", "finished", "failed", "unknown")
 # An order sealed before the limit existed has none in its request (005 data-model).
 _UNSEALED_TIME_LIMIT_SECONDS = 6 * 60 * 60
 # What a runner may name a saved transcript (007 transcripts contract); no `..` is checked apart.
@@ -97,7 +97,7 @@ class RunControl:
             self._record_finished(runner, order)
         elif run == "failed":
             self._retrying(lambda: self._commit_failed(order_id, ReasonCode.RUN_FAILED))
-        elif run in ("running", "unknown") and self._limit_reached(order, request):
+        elif run in ("running", "waiting", "unknown") and self._limit_reached(order, request):
             self._retrying(lambda: self._commit_failed(order_id, ReasonCode.RUN_TIMED_OUT))
         else:
             return _observation(status, run, last_activity)

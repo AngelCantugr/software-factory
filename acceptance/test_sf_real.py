@@ -50,8 +50,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 DEFAULT_MODEL = "claude-haiku-5-5"
-# Never ask for a commit: an `acceptEdits` session waits for approval on `git commit` until the time
-# limit (005 spec, edge cases); the factory commits what the finished run left in its checkout.
+# Never ask for a commit: the session may not run `git commit` (005 spec, edge cases); the factory
+# commits what the finished run left in its checkout.
 BRIEF = (
     "Create one file named hello.txt in the current directory containing the single line 'hello'. "
     "Also create a file named report.md in the current directory saying in one line what you did, "

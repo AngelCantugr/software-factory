@@ -16,7 +16,7 @@ transition or the runner call, and never turns a successful cancel into `INVALID
 
 ## `observe_order(actor, order_id)`, actor `core`
 
-Returns `{"status", "run", "last_activity"}`. `run` is `running`, `finished`, `failed`, `unknown`,
+Returns `{"status", "run", "last_activity"}`. `run` is `running`, `waiting`, `finished`, `failed`, `unknown`, (amended: A-001)
 `unreadable` or `None`; `last_activity` is an ISO 8601 UTC string or `None`.
 
 | Order | Does | `run` |

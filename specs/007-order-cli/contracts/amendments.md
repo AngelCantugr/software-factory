@@ -20,3 +20,35 @@ issue: PR #53 Codex P1
 #### why
 Spec 006's verifier checks a predicate's tasks list and report_path on every order and marks either one invalid_predicate when absent, so orders placed through sf order new could end partial at best (Codex P1 on PR 53); spec.md FR-003 was revised to match (A-001 there). Angel chose "Add a --report option to order new" on 2026-12-21.
 
+### A-002 · revision · `{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}` in canonical JSON bytes.
+date: 2026-12-22
+
+#### was
+```markdown
+   `{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}` in canonical JSON bytes.
+```
+
+#### now
+```markdown
+   `{"permissions": {"allow": ["Edit(/work/**)"], "deny": ["Bash(sf:*)", "Bash(git push:*)", "CronCreate", "Monitor", "ScheduleWakeup"]}}` in canonical JSON bytes.
+```
+
+#### why
+FR-011 (A-006) changed what the constant must allow and deny.
+
+### A-003 · revision · sf order status ID
+date: 2026-12-22
+
+#### was
+```markdown
+| `sf order status ID` | `resolve` or `observe_order` (actor `core`, the only actor they accept), `verify_order`, `teardown_order` as the status calls for | `order_id`, `status`, `last_event`, `last_event_at`, check counts by outcome once verified, `teardown` (`done`, `refused:<code>`, `n/a`) | `ORDER_NOT_FOUND` |
+```
+
+#### now
+```markdown
+| `sf order status ID` | `resolve` or `observe_order` (actor `core`, the only actor they accept), `verify_order`, `teardown_order` as the status calls for | `order_id`, `status`, `last_event`, `last_event_at`, `run` while the order stays `running` (`running`, `waiting`, `finished`, `unknown`, `unreadable`), check counts by outcome once verified, `teardown` (`done`, `refused:<code>`, `n/a`) | `ORDER_NOT_FOUND` |
+```
+
+#### why
+FR-005 (A-005): an order stopped at a prompt looked the same as one at work.
+
