@@ -81,8 +81,10 @@ repository's current HEAD as its base commit.
 sf runner setup --model claude-sonnet-5-6
 
 # 1. Place an order. --brief (or --from <file in the repo>), --verify (repeatable) and --report are required.
+#    The session sees only the brief, so the brief must ask for the --report file. sf checks that the
+#    file is there; it does not write it.
 sf order new --intent "Add a health check endpoint" \
-  --brief "Add GET /health that returns 200 with a JSON body" \
+  --brief "Add GET /health that returns 200 with a JSON body. Also create docs/health-report.md saying what you changed. Do not commit." \
   --verify "uv run pytest -q" --report docs/health-report.md \
   --model claude-sonnet-5-6
 # order_id=ord_... status=draft base_sha=... uncommitted_changes=false
