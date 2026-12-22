@@ -28,7 +28,8 @@ with `git mktree`.
 **Decision**: the port gains one method, `changes(repo, base, head)`. For FR-004(b), only a changed
 path can offend, so the check asks the existing `file_kind(repo, base_sha, argument)` only for the
 arguments that equal a changed path ignoring case. Any answer but `absent` means the argument existed
-at base. The diff alone is not enough: a case-variant copy is added while the named file is
+at base, and so does a changed path equal to it ignoring case whose base mode is not `000000` (a
+command that spells `Scripts/verify.sh` still runs on macOS). The diff alone is not enough: a case-variant copy is added while the named file is
 unchanged.
 
 ## R3: The seal covers `allow_paths`

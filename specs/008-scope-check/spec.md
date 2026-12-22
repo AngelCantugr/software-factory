@@ -256,6 +256,8 @@ rows to the scenarios above.
 - **Case differences**: the tools that read a checkout may ignore case (macOS does), so protected
   paths and sealed-command names (FR-003, FR-004) are matched ignoring case: a new `tests/Conftest.py`
   is protected. `allow_paths` (FR-008) and the test-file rules (FR-006) stay byte-exact.
+- **A sealed command that names a directory**: it matters only if the directory's own path becomes a
+  changed entry, for example `tests` replaced by a symlink.
 - **A sealed command that names a symlink**: the link is protected. Editing the file it points to, or
   a file reached through a linked directory, is not seen (a known gap).
 - **Any character outside `[A-Za-z0-9._/@+-]` in a path** (spaces, control characters, non-UTF-8
@@ -309,7 +311,7 @@ rows to the scenarios above.
   `Taskfile.yaml`, `Taskfile.dist.yml`, `Taskfile.dist.yaml`, `jest.config.*`, `vitest.config.*`, `vite.config.*`, `playwright.config.*`,
   `.mocharc.*`, `karma.conf.*`. A runner-config name outside this closed list is not watched. (b) A repository path that a sealed `verify[].cmd`, split into
   arguments as 006 splits it, names as an argument (every element counts, the first included): after
-  removing a leading `./`, an argument that exists at `base_sha`, as a file or a symlink. A changed
+  removing a leading `./`, an argument that exists at `base_sha`, whatever its type. A changed
   path equal to it ignoring case is protected, so a case-variant copy cannot stand in for it.
   Dependency manifests (`pyproject.toml`, `package.json`,
   `Cargo.toml`, `go.mod`, `setup.cfg`) MUST NOT be protected by this rule. Rule (b) protects a test file that a

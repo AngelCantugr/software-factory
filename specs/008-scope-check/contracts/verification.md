@@ -16,12 +16,12 @@ The one home of the rules. Used by `verification_checks.py` (verdicts), `core.py
 | Function | Gives |
 |---|---|
 | `allow_paths_problem(value)` | whether FR-009 refuses the value |
-| `offences(changes, argvs, existing, allow_paths)` | `(path, reason)` pairs, byte-sorted (FR-003 to FR-008). `argvs` are the verify commands already split by the caller; `existing` holds the arguments found at base |
+| `offences(changes, argvs, existing, allow_paths)` | `(path, reason)` pairs, byte-sorted (FR-003 to FR-008). `argvs` are the verify commands already split by the caller; `existing` holds the arguments found at base. The caller removes a leading `./` from both. An argument also counts as existing when a changed path equal to it ignoring case existed at base |
 | `escape(text)` | the printable form (research R7), uncut |
 
 ## Core reads
 
-`get_allow_paths(actor, order_id) -> list[str]`: the sealed list of one order (`[]` when the field is
+`get_allow_paths(actor, order_id) -> list[str] | None`: the sealed list of one order (`[]` when the field is
 absent), for every actor that may call `get_order`. It returns escaped strings, so no raw path
 reaches actor `model`. It returns `None` for a draft (as `sealed_hash` does) and for a sealed value
 FR-009 refuses.

@@ -22,7 +22,7 @@ Placing and sealing an order spends nothing. Use a scratch store until layer 2 i
 unfinished code never migrates the real one. From a repository with a `.github/workflows/` folder:
 
 ```bash
-export SF_HOME="$(mktemp -d)"
+export SF_HOME="$(cd "$(mktemp -d)" && pwd -P)"
 ```
 
 ```bash
