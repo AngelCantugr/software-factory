@@ -41,8 +41,8 @@ Pure module `src/software_factory/scope.py`, no I/O. Carries the spec and plan d
 
 ## PR 2: Store schema version 4 (`008-scope-check-2-store`)
 
-- [ ] T015 [RED] Write failing tests: a version 3 store migrates to 4 with every row unchanged, a `.v3.bak` backup and passing integrity checks; versions 1 and 2 reach 4; a fresh and a migrated store accept a `scope` check row. In the same task move the version assertions from 3 to 4 in `tests/unit/test_store_open.py` (and its "newer, refused" case from 4 to 5), `tests/integration/test_store_migration.py`, `tests/integration/test_store_migration_v3.py` (what v3 added stays asserted) and `tests/integration/test_store_open_race.py` — `tests/integration/test_store_migration_v4.py` (FR-016)
-- [ ] T016 [GREEN] Implement: freeze version 3's kind list, add `_v4_statements()` rebuilding `verification_checks` to admit `scope`, `SCHEMA_VERSION = 4`, migrations 1: v2+v3+v4, 2: v3+v4, 3: v4, and apply v4 on a fresh store — `src/software_factory/sqlite_store.py` (FR-016) (pairs: T015)
+- [x] T015 [RED] Write failing tests: a version 3 store migrates to 4 with every row unchanged, a `.v3.bak` backup and passing integrity checks; versions 1 and 2 reach 4; a fresh and a migrated store accept a `scope` check row. In the same task move the version assertions from 3 to 4 in `tests/unit/test_store_open.py` (and its "newer, refused" case from 4 to 5), `tests/integration/test_store_migration.py`, `tests/integration/test_store_migration_v3.py` (what v3 added stays asserted) and `tests/integration/test_store_open_race.py` — `tests/integration/test_store_migration_v4.py` (FR-016)
+- [x] T016 [GREEN] Implement: freeze version 3's kind list, add `_v4_statements()` rebuilding `verification_checks` to admit `scope`, `SCHEMA_VERSION = 4`, migrations 1: v2+v3+v4, 2: v3+v4, 3: v4, and apply v4 on a fresh store — `src/software_factory/sqlite_store.py` (FR-016) (pairs: T015)
 
 ## PR 3: Seal and allow a path (`008-scope-check-3-allow`)
 

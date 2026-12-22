@@ -58,7 +58,7 @@ def test_new_store_is_owner_only_wal_full_sync(store_root):
         assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert conn.execute("PRAGMA trusted_schema").fetchone()[0] == 0
         assert conn.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
         if sys.platform == "darwin":
             assert conn.execute("PRAGMA fullfsync").fetchone()[0] == 1
             assert conn.execute("PRAGMA checkpoint_fullfsync").fetchone()[0] == 1
@@ -100,7 +100,7 @@ def test_broad_permissions_refused(store_root, name):
 
 
 def test_newer_schema_refused_without_side_files(store_root):
-    make_db(store_root, application_id=APPLICATION_ID, user_version=4, tables=True)
+    make_db(store_root, application_id=APPLICATION_ID, user_version=5, tables=True)
     before = snapshot(store_root)
     refused(ReasonCode.STORE_SCHEMA_UNSUPPORTED, store_root)
     assert snapshot(store_root) == before
@@ -250,7 +250,7 @@ def test_schema_v3_matches_data_model(store_root):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == 3, f"a fresh store must be schema version 3 (FR-019), got {version}"
+        assert version == 4, f"a fresh store must be schema version 4 (FR-016), got {version}"
         assert conn.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
         assert tables == {
             "orders", "requests", "approvals", "attempts", "responses", "events",
@@ -371,7 +371,7 @@ def test_header_current_without_connecting(store_root):
         store.list_order_ids()
         with open(store_root / DB, "rb") as fh:
             header = fh.read(100)
-        assert struct.unpack(">I", header[60:64])[0] == 3
+        assert struct.unpack(">I", header[60:64])[0] == 4
         assert struct.unpack(">I", header[68:72])[0] == APPLICATION_ID
 
 
