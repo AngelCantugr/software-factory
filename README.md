@@ -8,9 +8,9 @@ A personal software factory. You place an **order** (intent plus brief) from Cla
 factory freezes it, you approve exactly that frozen order, an interchangeable **runner** does the
 work, and the factory itself decides whether the result counts as done.
 
-> **Status: early.** The order core, SQLite store, `claude@local` runner and verification are built
-> and merged (specs 001 to 006). There is no gateway or CLI yet, so today orders are only placed by
-> tests and acceptance scripts. See [Roadmap](#roadmap).
+> **Status: early.** The order core, SQLite store, `claude@local` runner, verification and the `sf`
+> CLI are built and merged (specs 001 to 007). The gateway (MCP over HTTP) is not built yet. See
+> [Roadmap](#roadmap).
 
 ## The four ideas
 
@@ -31,8 +31,10 @@ The factory never merges PRs. Scope is one person on one machine.
 - **SQLite store** (WAL, `synchronous=FULL`) as the system of record for orders and events.
 - **`claude@local` runner**: launches the Claude CLI on the host, with observation and cancel.
 - **Verification**: a local-git verifier runs the sealed checks and commits the verdict.
+- **`sf` CLI** (`src/software_factory/cli.py`): places, seals, dispatches, and tracks orders from
+  the terminal. See [Using the sf CLI](#using-the-sf-cli).
 
-Planned: gateway (MCP over HTTP), `sf` CLI, more check kinds, PR delivery, memory recall, sandbox
+Planned: gateway (MCP over HTTP), more check kinds, PR delivery, memory recall, sandbox
 and cloud runners. The full picture is in [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
@@ -56,14 +58,58 @@ uv run pytest -q        # run the suite (any skipped test fails the CI run)
 
 CI runs `uv run pytest -q` on a self-hosted runner for every PR and push to `main`.
 
+## Using the sf CLI
+
+`sf` is the repository's only console script. Run it with `uv run sf ...` from the repository.
+It needs `git` on your `PATH`. Its data lives in `$SF_HOME`, or `~/.software-factory` when that is
+unset.
+
+Every command prints `key=value` lines. Add `--json` for one JSON object with the same keys.
+Exit status: `0` success, `2` refused (the refusal code is printed), `64` usage error, `1` anything else.
+
+Run `order new` from inside the repository the order will change. The order freezes that
+repository's current HEAD as its base commit.
+
+```bash
+# 0. One time: prepare the runner home and check that the Claude CLI is signed in.
+uv run sf runner setup --model claude-sonnet-5-6
+
+# 1. Place an order. --brief (or --from <file in the repo>), --verify (repeatable) and --report are required.
+uv run sf order new --intent "Add a health check endpoint" \
+  --brief "Add GET /health that returns 200 with a JSON body" \
+  --verify "uv run pytest -q" --report docs/health-report.md \
+  --model claude-sonnet-5-6
+# order_id=ord_... status=draft base_sha=... uncommitted_changes=false
+
+# 2. Seal it. The order is frozen and its request hash is recorded.
+uv run sf order seal ord_...
+# order_id=ord_... status=sealed request_hash=...
+
+# 3. Dispatch. You approve exactly this sealed order by typing its id at the prompt.
+uv run sf order dispatch ord_...
+
+# 4. Check progress. Each status call advances the order. Once a run finishes, the
+#    status call verifies it and tears its session down.
+uv run sf order status ord_...
+```
+
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `sf order list [--repo R] [--status S]` | One line per order, newest activity first. |
+| `sf order cancel ID` | Cancel an order and tear down its run. |
+| `sf order teardown ID` | Retry teardown after a failure. |
+| `sf report week` | The weekly report across orders. |
+
 ## Repository layout
 
 | Path | What is there |
 |---|---|
-| `src/software_factory/` | The core, store, lifecycle, verification, and the `runners/` and `verifiers/` adapters |
+| `src/software_factory/` | The core, store, lifecycle, verification, the `sf` CLI (`cli.py`), and the `runners/` and `verifiers/` adapters |
 | `tests/` | `unit`, `contract`, `integration` and `journeys` tests, plus fakes |
 | `acceptance/`, `scripts/` | Opt-in paid acceptance tests against real tools, and helper scripts |
-| `specs/` | One directory per feature (spec, plan, tasks), `001-order-core` to `006-verification-results` |
+| `specs/` | One directory per feature (spec, plan, tasks), `001-order-core` to `007-order-cli` |
 | `docs/` | [Architecture](docs/architecture.md), [lifecycle](docs/lifecycle.md), and [explorations](docs/explorations/README.md) |
 | `.specify/` | Spec-kit config and the [constitution](.specify/memory/constitution.md) |
 
@@ -77,7 +123,7 @@ rules for coding agents, including the stack and worktree layout, are in [AGENTS
 
 Accepted 2026-12-15 after a council review:
 
-1. **007** `sf` CLI, runner hardening (stripped runner HOME), transcript capture before release.
+1. **007** `sf` CLI, runner hardening (stripped runner HOME), transcript capture before release. *Built and merged.*
 2. **008** `scope` check kind.
 3. **009** PR delivery through a GitHost port.
 4. **010** Advisory Stop hook.
