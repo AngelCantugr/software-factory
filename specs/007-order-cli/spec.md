@@ -274,7 +274,7 @@ denials; compare the report to a hand count.
   calls the runner adapter's setup, and `report week` only reads events and saved artefacts. No
   command may hold lifecycle logic or write to the store directly. A contract test MUST assert that an order's status is written
   only through the lifecycle transition function.
-- **FR-003**: `order new` MUST take: `--intent "<text>"` (required); exactly one brief source, (amended: A-001)
+- **FR-003**: `order new` MUST take: `--intent "<text>"` (required); exactly one brief source, (amended: A-001, A-002)
   `--brief "<text>"` or `--from <path>`; `--runner <id>` (default `claude@local`); `--model <name>`
   (default from the factory configuration; none configured and no flag → `MISSING_FIELD` naming
   `model`); one or more `--verify "<command>"` (required, D23); `--report <path>` (required, the
@@ -292,7 +292,9 @@ denials; compare the report to a hand count.
   fixed field `uncommitted_changes: true`, because the run's checkout starts at `base_sha` and will
   not see them. The deliverable predicate is the branch, at least one commit past base, the verify
   commands, an empty task list (`tasks: []`) and the `--report` path as `report_path`; `pr` is
-  `optional` until spec 009.
+  `optional` until spec 009. The launch description MUST carry the `claude@local` launch arguments
+  (spec 004 data model `args`): the brief, the repository root and `base_sha` as stored at creation,
+  permission mode `acceptEdits`, and the branch `factory/<order id>`, filled at seal.
 - **FR-004**: `order dispatch` MUST be the only command that dispatches, and the core's dispatch
   MUST remain fused with the approval (constitution II). Because orders are placed from the home
   repository (D24), not this one, the `ask` rule matching `sf order dispatch` MUST live in Claude
