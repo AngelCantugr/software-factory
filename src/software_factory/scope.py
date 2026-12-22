@@ -46,6 +46,11 @@ def _entry_problem(entry: object) -> str | None:
     return None
 
 
+def offences(changes, argvs, existing, allow_paths) -> list[tuple[str, str]]:
+    """Scaffold: not implemented yet."""
+    return []
+
+
 def covers(allow_paths: list[str], path: str) -> bool:
     """Whether an entry equals ``path`` or is a ``/``-terminated prefix of it (FR-008)."""
     return any(
