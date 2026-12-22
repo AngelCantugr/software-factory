@@ -23,12 +23,13 @@ through the adapter's existing `_read` (hooks off, `--literal-pathspecs`, `--no-
 **Note**: macOS refuses a non-UTF-8 file name on disk, so the adapter test for one builds the tree
 with `git mktree`.
 
-## R2: Named files need no second read
+## R2: Reading whether a named path existed at base
 
-**Decision**: the port gains one method, `changes(repo, base, head)`. FR-004(b) protects a named
-file only if it is a regular file at `base_sha`, and only a changed path can offend. So "a changed
-path whose base mode is regular and which a sealed command names" answers it, with no `file_kind`
-call at base.
+**Decision**: the port gains one method, `changes(repo, base, head)`. For FR-004(b), only a changed
+path can offend, so the check asks the existing `file_kind(repo, base_sha, argument)` only for the
+arguments that equal a changed path ignoring case. Any answer but `absent` means the argument existed
+at base. The diff alone is not enough: a case-variant copy is added while the named file is
+unchanged.
 
 ## R3: The seal covers `allow_paths`
 
@@ -53,8 +54,8 @@ before the order is created and again at seal.
 **Consequence**: `scope` is a second layer for `.claude` and `.husky` on `claude@local`, and the
 only layer for the rest and for other runners.
 
-**Found while reading**: lefthook also reads `.lefthook.yml` and `.lefthook.yaml`. FR-003 does not
-list them. Raised at plan review.
+**Found while reading**: lefthook also reads `.lefthook.yml` and `.lefthook.yaml`; FR-003 now lists
+them. Its `.toml` and `.json` variants were not checked and are not listed.
 
 ## R5: Uncommitted work enters the diff
 

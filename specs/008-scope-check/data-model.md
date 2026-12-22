@@ -28,7 +28,8 @@ Appended after `pr` and after `settings` when present.
 | base not an ancestor | 1 | `not_evaluated` | `commits_failed` | null | null |
 | git read error | 1 | `fail` | `check_error` | null | null |
 
-The cases are listed in precedence order after the first two. Rows are sorted by the raw path's
+The cases after the first two are listed in precedence order (`branch_failed`, `invalid_predicate`,
+`commits_failed`, `check_error`). Rows are sorted by the raw path's
 bytes. `needed`, `exit_code` and `duration_ms` are always null.
 
 ## Schema version 4

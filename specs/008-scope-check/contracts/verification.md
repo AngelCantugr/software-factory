@@ -16,16 +16,23 @@ The one home of the rules. Used by `verification_checks.py` (verdicts), `core.py
 | Function | Gives |
 |---|---|
 | `allow_paths_problem(value)` | whether FR-009 refuses the value |
-| `offences(changes, verify_commands, allow_paths)` | `(path, reason)` pairs, byte-sorted (FR-003 to FR-008) |
+| `offences(changes, argvs, existing, allow_paths)` | `(path, reason)` pairs, byte-sorted (FR-003 to FR-008). `argvs` are the verify commands already split by the caller; `existing` holds the arguments found at base |
 | `escape(text)` | the printable form (research R7), uncut |
 
 ## Core reads
 
 `get_allow_paths(actor, order_id) -> list[str]`: the sealed list of one order (`[]` when the field is
 absent), for every actor that may call `get_order`. It returns escaped strings, so no raw path
-reaches actor `model`.
+reaches actor `model`. It returns `None` for a draft (as `sealed_hash` does) and for a sealed value
+FR-009 refuses.
 
 ## Seal
 
 `seal_order` refuses an invalid `allow_paths` as `INVALID_FIELD`, `field=allow_paths`, in the
 existing `INVALID_FIELD` position of the check order (before `UNKNOWN_RUNNER`).
+
+## Order of reads in `evaluate`
+
+`scope` is judged before any verify command runs, because those commands execute session-written code
+with access to the source repository's objects. Its rows are still appended last. It calls
+`is_ancestor` itself (the `commits` row may stop before asking); a raise there is `check_error`.

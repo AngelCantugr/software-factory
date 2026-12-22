@@ -51,6 +51,11 @@ offending paths." Source: issue #65 (epic), `docs/explorations/2026-12-15-counci
   worktree's `.claude/` settings, hooks, or test config"): no, it is a verdict after the run. It makes
   such an order `partial`; it does not stop the edit. Preventing the edit is sandboxing (#72).
 
+- Q: (plan review) Are protected names matched exactly? → A (Angel, 2026-12-22, apply all): no,
+  ignoring case, because the tools that read the checkout may ignore case. A sealed command's named
+  symlink is protected too, and the closed lists gained the pytest TOML, lefthook dot and Taskfile
+  dist names.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - An order cannot edit its own rules and still be delivered (Priority: P1)
@@ -100,6 +105,8 @@ that edits a file its sealed verify command names. Check each order's status and
 9. **Given** a sealed `verify` command `make test` and a branch that adds `GNUmakefile` (which GNU make
    reads before `Makefile`), **When** verified with an empty `allow_paths`, **Then** `scope` fails with
    `protected_path_changed` for `GNUmakefile`.
+10. **Given** a branch that adds `pytest.toml`, or `tests/Conftest.py`, **When** verified with an empty
+    `allow_paths`, **Then** `scope` fails with `protected_path_changed` for that path.
 
 ---
 
@@ -246,8 +253,11 @@ rows to the scenarios above.
   a failure and is not reported.
 - **A directory entry covers a deletion below it**: `tests/` allows removing `tests/test_a.py`. An entry
   without a trailing `/` covers exactly one path, never a prefix.
-- **Case differences**: `Tests/test_a.py` is a different path from `tests/test_a.py`; matching is
-  case-sensitive and byte-for-byte, as git compares.
+- **Case differences**: the tools that read a checkout may ignore case (macOS does), so protected
+  paths and sealed-command names (FR-003, FR-004) are matched ignoring case: a new `tests/Conftest.py`
+  is protected. `allow_paths` (FR-008) and the test-file rules (FR-006) stay byte-exact.
+- **A sealed command that names a symlink**: the link is protected. Editing the file it points to, or
+  a file reached through a linked directory, is not seen (a known gap).
 - **Any character outside `[A-Za-z0-9._/@+-]` in a path** (spaces, control characters, non-UTF-8
   bytes, non-ASCII letters): each such byte is stored and shown escaped as `\xNN` and the text cut at
   200 bytes (FR-012); it never breaks a row, a status line or the order's verdict.
@@ -284,20 +294,24 @@ rows to the scenarios above.
   when it is added, removed, modified, changes mode or changes type. A rename MUST be treated as the
   removal of the old path and the addition of the new one: the check MUST NOT rely on rename
   detection. It MUST read only git objects (no checkout, no command), through the verifier port.
-- **FR-003**: These **protected paths** are built in and MUST be matched case-sensitively: any path
+- **FR-003**: These **protected paths** are built in and MUST be matched ignoring case (Unicode case
+  folding): any path
   with a component, the last one included, equal to `.claude`, `.githooks`, `.husky` or `.circleci`
   (so a file, symlink or gitlink named `.claude` is protected as well as anything under it); the
   paths `.github` and `.github/workflows` when they are themselves a changed entry (a link, gitlink
-  or file), and anything under `.github/workflows/`; `.gitlab-ci.yml`, `.pre-commit-config.yaml`, `lefthook.yml` and `lefthook.yaml` at the
+  or file), and anything under `.github/workflows/`; `.gitlab-ci.yml`, `.pre-commit-config.yaml`, `lefthook.yml`, `lefthook.yaml`,
+  `.lefthook.yml` and `.lefthook.yaml` at the
   repository root. By FR-008 the entry `.claude/` does not cover the path `.claude`, which needs the
   exact entry `.claude`.
 - **FR-004**: **Verify config** is protected in two ways. (a) A closed list of file names, matched on
-  the base name at any depth: `pytest.ini`, `.pytest.ini`, `tox.ini`, `noxfile.py`,
+  the base name at any depth: `pytest.ini`, `.pytest.ini`, `pytest.toml`, `.pytest.toml`, `tox.ini`, `noxfile.py`,
   `conftest.py`, `Makefile`, `makefile`, `GNUmakefile`, `justfile`, `.justfile`, `Taskfile.yml`,
-  `Taskfile.yaml`, `jest.config.*`, `vitest.config.*`, `vite.config.*`, `playwright.config.*`,
+  `Taskfile.yaml`, `Taskfile.dist.yml`, `Taskfile.dist.yaml`, `jest.config.*`, `vitest.config.*`, `vite.config.*`, `playwright.config.*`,
   `.mocharc.*`, `karma.conf.*`. A runner-config name outside this closed list is not watched. (b) A repository path that a sealed `verify[].cmd`, split into
-  arguments as 006 splits it, names as an argument (every element of the split command counts, the first included): after removing a leading `./`, an argument equal to
-  the path of a regular file at `base_sha`. Dependency manifests (`pyproject.toml`, `package.json`,
+  arguments as 006 splits it, names as an argument (every element counts, the first included): after
+  removing a leading `./`, an argument that exists at `base_sha`, as a file or a symlink. A changed
+  path equal to it ignoring case is protected, so a case-variant copy cannot stand in for it.
+  Dependency manifests (`pyproject.toml`, `package.json`,
   `Cargo.toml`, `go.mod`, `setup.cfg`) MUST NOT be protected by this rule. Rule (b) protects a test file that a
   sealed command names (`pytest tests/test_a.py`): modifying it is a `protected_path_changed`, not a
   `test_removed`.
@@ -361,7 +375,8 @@ rows to the scenarios above.
   outside the worktree, only by `settings`.
 - **FR-015**: `sf order status` for a `partial` order MUST show, for each failing `scope` row, its
   reason and path, at most 10, then `+N more`, N being the failing rows' `found` minus the paths shown (amending 007's `order status` contract). The
-  read operation of 006 FR-012 returns every stored `scope` row with no change.
+  read operation of 006 FR-012 returns every stored `scope` row with no change. A failing row with no path (`invalid_predicate`,
+  `check_error`) shows its reason alone. A `not_evaluated` row shows only in the outcome counts.
 - **FR-016**: The store MUST admit `scope` as a check kind by a migration of the schema version, in
   one transaction, changing no existing row, as 007 did for `settings`. An order verified before the
   migration keeps its rows and gains none.
@@ -404,7 +419,7 @@ rows to the scenarios above.
 ### Measurable Outcomes
 
 - **SC-001**: In the default suite, across a matrix of one changed path for each built-in protected
-  path rule, each verify-config file name and a file named by a sealed command (the first element included, as in `./scripts/verify.sh`), a protected
+  path rule, each verify-config file name and a case variant, a file named by a sealed command (the first element included, as in `./scripts/verify.sh`), a protected
   name that is a symlink, 0 orders with an empty
   `allow_paths` reach `delivered`, and each failing row's `ref` equals the changed path.
 - **SC-002**: In the default suite, 100% of orders that delete, rename or move a test file (one case per

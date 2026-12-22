@@ -12,7 +12,7 @@ offending paths.
 
 ## Technical Context
 
-**Language/Version**: Python, as `pyproject.toml` sets it; standard library only (`fnmatch`, `shlex`)
+**Language/Version**: Python, as `pyproject.toml` sets it; standard library only (`fnmatch`)
 
 **Storage**: SQLite order store, schema 3 to 4 (research R6)
 
@@ -56,7 +56,7 @@ specs/008-scope-check/
 src/software_factory/
 ├── scope.py                  new: protected and test rules, allow list, escaping
 ├── verification_checks.py    scope rows after pr and settings
-├── verifier.py               Change, Verifier.changes
+├── verifier.py               Change (layer 1), Verifier.changes (layer 4)
 ├── verifiers/local_git.py    changes() over diff-tree
 ├── core.py                   seal validation, get_allow_paths
 ├── lifecycle.py              actor entry for get_allow_paths
@@ -66,7 +66,8 @@ src/software_factory/
 tests/
 ├── unit/         test_scope_rules.py (new), test_verification_checks.py, test_seal.py,
 │                 test_actors.py, test_cli_parse.py, test_store_open.py
-├── integration/  test_store_migration_v4.py (new), test_local_git_verifier.py,
+├── integration/  test_store_migration_v4.py (new), test_store_migration.py,
+│                 test_store_migration_v3.py, test_store_open_race.py, test_local_git_verifier.py,
 │                 test_verify_real_git.py, test_verify_order.py, test_verify_concurrency.py,
 │                 test_cli_journey.py
 ├── contract/     test_sc_coverage.py
@@ -76,29 +77,44 @@ tests/
 
 ## Design notes
 
-- **Evaluation order** in `verification_checks.evaluate`: the existing rows, then `settings`, then
-  `scope`. `scope` needs only `base_sha`, `head_sha` and the predicate, so it runs before or after
-  the verify commands without affecting them.
+- **Evaluation order** in `verification_checks.evaluate`: `scope` is judged before the verify
+  commands run and its rows are appended after `settings`; a fake-verifier call log pins the order. It
+  asks `is_ancestor` itself. Tests cover a diverged base with an invalid `min_commits_past_base`, and
+  `is_ancestor` raising.
 - **Commands are split once**: FR-004(b) uses the same parsing as the `verify` rows. A malformed
-  entry names nothing and fails its own row.
-- **Existing expectations change**: every verified order gains one row. Tests that list or count rows
-  (`test_verify_order.py`, `test_verify_concurrency.py`'s `CHECK_ROWS`, `test_verification_checks.py`,
-  `test_verify_real_git.py`) are updated in the layer that adds the row, with the reason recorded.
-- **Amendments** go in the layer that changes the behaviour: 007's CLI contract in layer 3, 006's
-  FR-004 and counts in layer 4, each with its ledger entry.
+  entry names nothing and fails its own row. `scope.py` takes argument lists, never command strings.
+- **Existing expectations change in layer 2**: the schema version 3 assertions in
+  `test_store_open.py` (and its "newer" case, 4 to 5), `test_store_migration.py`,
+  `test_store_migration_v3.py` and `test_store_open_race.py` move to 4. The v3 tests keep asserting
+  what v3 added; only the final version number changes. The fresh-store path applies v4 too.
+- **Existing expectations change in layer 4**: every verified order gains one row.
+  `test_verify_order.py`, `test_verify_concurrency.py` (`CHECK_ROWS` 7 to 8),
+  `test_verify_real_git.py`, `test_local_git_verifier.py` (the `5 + len(verify)` count, and `changes`
+  in the hooks-off table), and `test_verification_checks.py` (`REASONS`, expected kinds, and the tests
+  that assume `pr` or `settings` is last).
+- **Amendments** go in the layer that changes the behaviour. Layer 3: 007's `order new` and
+  `order seal` rows and FR-006's escaped path. Layer 4: 007's `order status` row and its Out of Scope
+  entry, and 006's FR-004 and counts. 007's ledger is `contracts/amendments.md`; 006 has none, so
+  layer 4 creates `specs/006-verification-results/contracts/amendments.md`.
+- **Acceptance** is run by hand (quickstart), with no new `acceptance/` test. SC-006's timing tests
+  live in `test_verification_checks.py` and `test_verify_real_git.py`.
+- **Build on a scratch store**: `sf` is an editable install, so any `sf` command run while layers 2
+  to 5 are in progress uses `SF_HOME=<scratch>` until layer 2 is merged. A half-written migration
+  that reached the real store would never be re-applied.
 
 ## PR Stack (gh stack, bottom to top)
 
 | PR | Branch | Contents | FR |
 |---|---|---|---|
-| 1 | `008-scope-check-1-rules` | spec and plan docs, `scope.py`, `test_scope_rules.py` | FR-003 to FR-009 (rules) |
+| 1 | `008-scope-check-1-rules` | spec and plan docs, `Change`, `scope.py`, `test_scope_rules.py` | FR-003 to FR-009 (rules) |
 | 2 | `008-scope-check-2-store` | schema version 4, migration tests | FR-016 |
-| 3 | `008-scope-check-3-allow` | seal validation, `get_allow_paths`, `--allow-path`, `new` and `seal` output, 007 contract amendment | FR-009 to FR-011 |
-| 4 | `008-scope-check-4-check` | port read, adapter, fake, `scope` rows, `status` lines, 006 amendment, README | FR-001, FR-002, FR-012 to FR-015, FR-017 |
-| 5 | `008-scope-check-5-acceptance` | SC coverage map, `acceptance-runs.md`. Merge waits for one paid run by Angel | FR-018, SC-001 to SC-007 |
+| 3 | `008-scope-check-3-allow` | seal validation, `get_allow_paths`, `--allow-path`, `new` and `seal` output, 007 `new`/`seal` amendment, `docs/architecture.md` (new read) | FR-009 to FR-011 |
+| 4 | `008-scope-check-4-check` | port read, adapter, fake, `scope` rows, `status` lines, 006 and 007 `status` amendments, README, `docs/architecture.md` (check kinds, adding `settings` and `scope`) | FR-001, FR-002, FR-012 to FR-015, FR-017 |
+| 5 | `008-scope-check-5-acceptance` | SC coverage map, `acceptance-runs.md`, README roadmap marks 008 built. Merge waits for one paid run by Angel | FR-018, SC-001 to SC-007 |
 
 Each layer is green and mergeable on its own. Allowing (layer 3) lands before enforcing (layer 4), so
-no order is ever judged by a check it had no way to satisfy.
+an order placed after layer 3 can always allow what it needs. Before layer 4 merges, run
+`sf order list` and settle or re-place any sealed, unverified order.
 
 ## Risks
 
