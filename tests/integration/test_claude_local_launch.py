@@ -165,7 +165,10 @@ os.execv({wrapper!r}, [{wrapper!r}] + sys.argv[1:])
 
 # Canonical JSON (sorted keys, compact separators, as software_factory.hashing writes it) of the
 # fixed constant, spelled out here so the expectation never comes from the runner.
-_SETTINGS_BYTES = b'{"permissions":{"deny":["Bash(sf:*)","Bash(git push:*)"]}}'
+_SETTINGS_BYTES = (
+    b'{"permissions":{"allow":["Edit(/work/**)"],'
+    b'"deny":["Bash(sf:*)","Bash(git push:*)","CronCreate","Monitor","ScheduleWakeup"]}}'
+)
 
 
 def _recording_claude(base, wrapper):
@@ -260,8 +263,8 @@ def test_launch_env_marker_and_settings_file(tmp_path):
     )
     assert settings.read_bytes() == _SETTINGS_BYTES, (
         "settings.json must hold exactly the canonical JSON bytes of "
-        '{"permissions": {"deny": ["Bash(sf:*)", "Bash(git push:*)"]}}, denying every `sf` '
-        "command and `git push` (FR-011; plan-sourced: contract step 2 for the exact constant)"
+        f"{_SETTINGS_BYTES!r}: edits allowed only in the checkout, every `sf` command, `git push` "
+        "and self-scheduling tool denied (FR-011; plan-sourced: contract step 2 for the exact constant)"
     )
 
 

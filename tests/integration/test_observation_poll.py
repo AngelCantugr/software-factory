@@ -7,6 +7,7 @@ from s7-findings.md Q2; neither is read from the runner.
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -136,7 +137,7 @@ _MISSING = object()
     [
         pytest.param("working", True, "running", id="working"),
         pytest.param("working", False, "running", id="working-killed"),
-        pytest.param("blocked", True, "running", id="blocked"),
+        pytest.param("blocked", True, "waiting", id="blocked"),
         pytest.param("done", True, "finished", id="done-live"),
         pytest.param("done", False, "finished", id="done-after-stop"),
         pytest.param("stopped", False, "finished", id="stopped"),
@@ -148,7 +149,7 @@ _MISSING = object()
     ],
 )
 def test_state_mapping(tmp_path, listed_state, keep_process, expected):
-    """FR-003: the listed state of the handle's session maps to one of four poll states."""
+    """FR-003: the listed state of the handle's session maps to one of five poll states."""
     kwargs, log, handle = _launched(tmp_path)
     if listed_state is _MISSING:
         set_state(log, handle, "unused", keep_process=keep_process)
@@ -309,3 +310,83 @@ def test_last_activity_from_transcript_mtime(tmp_path, case):
         assert result.last_activity.utcoffset() == timedelta(0), (
             "last_activity must be a timezone-aware UTC time"
         )
+
+
+# A finished session whose label is stuck: Claude Code labels a session with a separate model call after
+# each turn, and keeps `working` when that call's reply is unusable (specs/005-claude-local-observation/idle-findings.md).
+_IDLE = {"state": "working", "status": "idle"}
+
+
+@pytest.mark.parametrize(
+    ("listed", "transcript_age", "subagent_age", "expected"),
+    [
+        pytest.param(_IDLE, 301, None, "finished", id="idle-and-quiet"),
+        pytest.param(_IDLE, 301, 301, "finished", id="idle-and-quiet-subagent"),
+        pytest.param(_IDLE, 240, None, "running", id="idle-but-recent"),
+        pytest.param(_IDLE, 301, 240, "running", id="idle-but-a-subagent-writes"),
+        pytest.param(_IDLE, None, None, "running", id="idle-without-transcript"),
+        pytest.param(_IDLE, -3600, None, "running", id="idle-transcript-in-the-future"),
+        pytest.param({**_IDLE, "status": "busy"}, 3600, None, "running", id="busy"),
+        pytest.param({**_IDLE, "status": ["idle"]}, 3600, None, "running", id="status-not-a-string"),
+        pytest.param({**_IDLE, "state": "blocked"}, 3600, None, "waiting", id="blocked-idle"),
+    ],
+)
+def test_idle_working_session(tmp_path, listed, transcript_age, subagent_age, expected):
+    """005 FR-003: `working` with an idle process and 5 quiet minutes is a finished run."""
+    kwargs, log, handle = _launched(tmp_path)
+    _edit_sessions(log, lambda entries: [{**entries[0], **listed}])
+    session_id = json.loads(_sessions_file(log).read_text())[0]["sessionId"]
+    checkout = os.path.realpath(tmp_path / "runner-root" / ORDER_ID / "work")
+    runner_home = runner_home_kwargs(tmp_path)["runner_home"]
+    project = runner_home / ".claude" / "projects" / re.sub(r"[/._]", "-", checkout)
+    now = datetime.now(timezone.utc).timestamp()
+    for path, age in (
+        (project / f"{session_id}.jsonl", transcript_age),
+        (project / session_id / "subagents" / "agent-a1.jsonl", subagent_age),
+    ):
+        if age is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}\n")
+            os.utime(path, (now - age, now - age))
+    runner, _ = _observer(tmp_path, kwargs)
+
+    result, raised = _try(lambda: runner.poll(ORDER_ID, handle))
+
+    assert raised is None and result.state == expected, (
+        f"listed {listed}, transcript {transcript_age} s old, subagent {subagent_age} s old: "
+        f"poll must read {expected!r}, got result={result!r} raised={raised!r}"
+    )
+
+
+def test_idle_finished_session_can_be_released(tmp_path):
+    """005 FR-007: teardown accepts the session poll called finished, and still refuses a recent one."""
+    kwargs, log, handle = _launched(tmp_path)
+    _edit_sessions(log, lambda entries: [{**entries[0], **_IDLE}])
+    session_id = json.loads(_sessions_file(log).read_text())[0]["sessionId"]
+    work = tmp_path / "runner-root" / ORDER_ID / "work"
+    runner_home = runner_home_kwargs(tmp_path)["runner_home"]
+    transcript = (
+        runner_home / ".claude" / "projects" / re.sub(r"[/._]", "-", os.path.realpath(work)) / f"{session_id}.jsonl"
+    )
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("{}\n")
+    from software_factory.runners.claude_local import ClaudeLocalRunner
+
+    runner = ClaudeLocalRunner(**kwargs)
+    common, sha = subprocess.run(
+        ["git", "-C", str(work), "rev-parse", "--path-format=absolute", "--git-common-dir", "HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.split()  # fmt: skip
+    description = launch_description(os.path.dirname(common), sha)
+
+    result, raised = _try(lambda: runner.release(ORDER_ID, handle, description))
+    _assert_bare_runner_error(raised, result, "release of an idle session that wrote just now")
+    assert work.is_dir(), "a refused release keeps the checkout"
+
+    old = datetime.now(timezone.utc).timestamp() - 301
+    os.utime(transcript, (old, old))
+    result, raised = _try(lambda: runner.release(ORDER_ID, handle, description))
+    assert raised is None, f"release of an idle, quiet session must succeed, raised {raised!r}"
+    assert not work.exists() and json.loads(_sessions_file(log).read_text()) == [], (
+        "release removes the session and its checkout"
+    )

@@ -214,7 +214,7 @@ def _persisted_text(store_root, store):
     ],
     ids=["utc", "other-offset", "none"],
 )
-@pytest.mark.parametrize("state", ["running", "unknown"])
+@pytest.mark.parametrize("state", ["running", "waiting", "unknown"])
 def test_before_limit_nothing_changes(
     core, store, runner, fixed_clock, state, last_activity, expected_activity
 ):
@@ -419,7 +419,7 @@ def test_failed_run_keeps_checkout(core, store, runner, fixed_clock, elapsed):
 
 
 @pytest.mark.parametrize("sealed_without_limit", [False, True], ids=["limit-60", "no-limit-key"])
-@pytest.mark.parametrize("state", ["running", "unknown"])
+@pytest.mark.parametrize("state", ["running", "waiting", "unknown"])
 def test_timeout_records_then_stops(
     core, store, store_root, runner, fixed_clock, state, sealed_without_limit
 ):
