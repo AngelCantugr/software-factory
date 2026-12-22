@@ -1878,6 +1878,27 @@
       "expected_files": [
         "acceptance/teardown.py"
       ]
+    },
+    "T222": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "acceptance/test_sf_real.py"
+      ]
+    },
+    "T223": {
+      "added_by": "add-task",
+      "depends_on_packages": [
+        "."
+      ],
+      "expected_files": [
+        "tests/unit/test_seal.py",
+        "tests/integration/test_cli_launch_args.py",
+        "tests/unit/test_user_settings.py",
+        "tests/unit/test_acceptance_teardown.py"
+      ]
     }
   }
 }
