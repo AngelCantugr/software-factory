@@ -35,6 +35,7 @@ ALLOWED_ACTORS: dict[str, frozenset[str]] = {
     "verify_order": frozenset({"core", "operator"}),
     "get_verification": ACTORS,
     "get_order": ACTORS,
+    "get_allow_paths": ACTORS,
     "get_events": ACTORS,
     "list_orders": ACTORS,
     "sealed_hash": frozenset({"operator"}),

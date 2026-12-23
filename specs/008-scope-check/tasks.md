@@ -50,10 +50,10 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### Core
 
-- [ ] T017 [RED] [US2] Write failing tests: `seal_order` refuses an invalid `allow_paths` with `INVALID_FIELD`, `field=allow_paths`, before `UNKNOWN_RUNNER`, and writes nothing; a draft without the field, or naming an absent path, seals — `tests/unit/test_seal.py` (FR-009, FR-010, SC-004)
-- [ ] T018 [GREEN] [US2] Implement seal validation through `scope.allow_paths_problem` — `src/software_factory/core.py` (FR-009) (pairs: T017)
-- [ ] T019 [RED] [US2] Write failing tests: `get_allow_paths(actor, order_id) -> list[str] | None` returns escaped strings for every actor that may call `get_order`, `[]` when the field is absent, `None` for a draft and for a sealed value FR-009 refuses; as a regression pin expected to pass already, `verify_order` refuses a sealed `allow_paths` changed in the store with `HASH_MISMATCH` — `tests/unit/test_seal.py`, `tests/unit/test_actors.py` (FR-010, FR-011, SC-004)
-- [ ] T020 [GREEN] [US2] Implement `get_allow_paths` and its actor entry — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-011) (pairs: T019)
+- [x] T017 [RED] [US2] Write failing tests: `seal_order` refuses an invalid `allow_paths` with `INVALID_FIELD`, `field=allow_paths`, before `UNKNOWN_RUNNER`, and writes nothing; a draft without the field, or naming an absent path, seals — `tests/unit/test_seal.py` (FR-009, FR-010, SC-004)
+- [x] T018 [GREEN] [US2] Implement seal validation through `scope.allow_paths_problem` — `src/software_factory/core.py` (FR-009) (pairs: T017)
+- [x] T019 [RED] [US2] Write failing tests: `get_allow_paths(actor, order_id) -> list[str] | None` returns escaped strings for every actor that may call `get_order`, `[]` when the field is absent, `None` for a draft and for a sealed value FR-009 refuses; as a regression pin expected to pass already, `verify_order` refuses a sealed `allow_paths` changed in the store with `HASH_MISMATCH` — `tests/unit/test_seal.py`, `tests/unit/test_actors.py` (FR-010, FR-011, SC-004)
+- [x] T020 [GREEN] [US2] Implement `get_allow_paths` and its actor entry — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-011) (pairs: T019)
 
 ### CLI
 

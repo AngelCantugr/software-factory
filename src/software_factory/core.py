@@ -14,6 +14,7 @@ from software_factory.hashing import check_sealed_values, request_hash
 from software_factory.lifecycle import INITIAL_STATUS, TRANSITIONS, check_actor, transition
 from software_factory.run_control import RunControl
 from software_factory.runner import REFUSAL_CODES, RunnerRefused
+from software_factory.scope import allow_paths_problem, escape
 from software_factory.secrets_scan import scan_secrets
 from software_factory.sqlite_store import DEFAULT_WAIT_SECONDS, SqliteStore
 from software_factory.verification import Verification
@@ -129,12 +130,20 @@ def _check_time_limit(launch_description: dict) -> None:
         raise FactoryError(ReasonCode.INVALID_FIELD, field="launch_description.time_limit_seconds")
 
 
+def _check_allow_paths(predicate: dict) -> None:
+    if "allow_paths" in predicate and allow_paths_problem(predicate["allow_paths"]):
+        raise FactoryError(ReasonCode.INVALID_FIELD, field="allow_paths")
+
+
 def _check_valid(draft: dict) -> None:
     _check_types(draft)
     _check_time_limit(draft["launch_description"])
     base_sha = draft["base_sha"]
     if not (isinstance(base_sha, str) and len(base_sha) == 40 and _HEX.issuperset(base_sha)):
         raise FactoryError(ReasonCode.INVALID_FIELD, field="base_sha")
+    # Ahead of the float rule, which would name a sub-field, and of hashing, which crashes on a
+    # non-UTF-8 entry.
+    _check_allow_paths(draft["deliverable_predicate"])
     check_sealed_values(draft)
 
 
@@ -453,6 +462,21 @@ class OrderCore(RunControl, Verification):
         if self._store.read_order(order_id)["status"] != "sealed":
             return None
         return self._store.read_request(order_id).get("request_hash")
+
+    def get_allow_paths(self, actor, order_id):
+        """The sealed allow list of one order, escaped; read-only (008 FR-010, FR-011).
+
+        None for a draft, and for a sealed value that FR-009 refuses.
+        """
+        check_actor("get_allow_paths", actor)
+        if self._store.read_order(order_id)["status"] == "draft":
+            return None
+        predicate = self._store.read_request(order_id)["deliverable_predicate"]
+        allow_paths = predicate.get("allow_paths", [])
+        if allow_paths_problem(allow_paths):
+            return None
+        # Actor `model` may read this, so no raw path leaves the core.
+        return [escape(entry) for entry in allow_paths]
 
     def list_artefacts(self, actor, order_id):
         """The order's artefacts as (seq, kind, sha256, bytes, saved_at), no paths; read-only (FR-002)."""
