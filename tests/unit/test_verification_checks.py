@@ -1664,6 +1664,17 @@ def test_scope_protects_what_exists_at_base(tmp_path, cmd, changed, at_base, off
     )
 
 
+def test_scope_protects_a_command_file_stored_in_another_unicode_form(tmp_path):
+    typed, stored = "scripts/verificaci\u00f3n.sh", "scripts/verificacio\u0301n.sh"
+    fake = _command_world(tmp_path, _modified(stored), at_base=[(typed, "absent")])
+
+    result = _evaluate(_with_command(f"bash {typed}"), BRANCH, fake)
+
+    assert _scope_rows(result) == [
+        ("scripts/verificacio\\xcc\\x81n.sh", "fail", _PROTECTED, 1)
+    ], "008 FR-004: macOS opens the changed file under either Unicode form"
+
+
 def test_scope_protects_command_files_when_commands_do_not_run(tmp_path):
     fake = _command_world(
         tmp_path,

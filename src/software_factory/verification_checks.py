@@ -266,12 +266,12 @@ def _check_scope(
         ]
         # Only a changed path can offend, so no other argument is looked up at base. One
         # that matches a path git listed cannot leave the tree, so it goes to the port as is.
-        changed = {change.path.casefold() for change in changes}
+        changed = {scope.checkout_name(change.path) for change in changes}
         named = {
             argument
             for argv in argvs
             for argument in argv
-            if argument.casefold() in changed
+            if scope.checkout_name(argument) in changed
         }
         existing = {
             argument
