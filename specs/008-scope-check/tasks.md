@@ -103,8 +103,8 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### Status output
 
-- [ ] T051 [RED] [US4] Write failing tests: `order status` prints `scope_fail_1` to `scope_fail_10` as `<reason> <escaped path>` with single backslashes, `scope_more=+N more` (N = `found` minus shown), a path-less row as its reason alone with no `scope_more`, no line for `not_evaluated`, same keys with `--json`; the read operation returns every stored row — `tests/integration/test_cli_journey.py` (FR-015, SC-007)
-- [ ] T052 [GREEN] [US4] Implement the status lines — `src/software_factory/cli.py` (FR-015) (pairs: T051)
+- [x] T051 [RED] [US4] Write failing tests: `order status` prints `scope_fail_1` to `scope_fail_10` as `<reason> <escaped path>` with single backslashes, `scope_more=+N more` (N = `found` minus shown), a path-less row as its reason alone with no `scope_more`, no line for `not_evaluated`, same keys with `--json`; the read operation returns every stored row — `tests/integration/test_cli_journey.py` (FR-015, SC-007)
+- [x] T052 [GREEN] [US4] Implement the status lines — `src/software_factory/cli.py` (FR-015) (pairs: T051)
 
 ### Documents and gate
 
