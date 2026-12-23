@@ -312,7 +312,8 @@ rows to the scenarios above.
   `.mocharc.*`, `karma.conf.*`. A runner-config name outside this closed list is not watched. (b) A repository path that a sealed `verify[].cmd`, split into
   arguments as 006 splits it, names as an argument (every element counts, the first included): after
   removing a leading `./`, an argument that exists at `base_sha`, whatever its type. A changed
-  path equal to it ignoring case is protected, so a case-variant copy cannot stand in for it.
+  path equal to it ignoring case and Unicode form (NFD, then case folding) is protected, so a
+  case-variant or differently composed copy cannot stand in for it (amended: A-002).
   Dependency manifests (`pyproject.toml`, `package.json`,
   `Cargo.toml`, `go.mod`, `setup.cfg`) MUST NOT be protected by this rule. Rule (b) protects a test file that a
   sealed command names (`pytest tests/test_a.py`): modifying it is a `protected_path_changed`, not a

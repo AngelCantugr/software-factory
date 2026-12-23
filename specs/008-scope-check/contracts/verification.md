@@ -8,6 +8,11 @@ any git failure; the caller records `check_error`. It runs no checkout and no co
 `tests/fakes/verifier.py` answers `[]` unless a test scripts it, so tests of other checks do not
 change their setup.
 
+## `Verifier.tree_paths(repo, rev) -> list[str]`
+
+Every path in the tree of `rev`, as git stores it, for FR-019. Raises on any git failure; the
+caller records `check_error`. `tests/fakes/verifier.py` answers `[]` unless a test scripts it.
+
 ## `software_factory/scope.py` (pure, no I/O)
 
 The one home of the rules. Used by `verification_checks.py` (verdicts), `core.py` (seal) and `cli.py`
@@ -16,7 +21,9 @@ The one home of the rules. Used by `verification_checks.py` (verdicts), `core.py
 | Function | Gives |
 |---|---|
 | `allow_paths_problem(value)` | whether FR-009 refuses the value |
-| `offences(changes, argvs, existing, allow_paths)` | `(path, reason)` pairs, byte-sorted (FR-003 to FR-008). `argvs` are the verify commands already split by the caller; `existing` holds the arguments found at base. The caller removes a leading `./` from both. An argument also counts as existing when a changed path equal to it ignoring case existed at base |
+| `offences(changes, argvs, existing, allow_paths, colliding=())` | `(path, reason)` pairs, byte-sorted (FR-003 to FR-008). `argvs` are the verify commands already split by the caller; `existing` holds the arguments found at base. The caller removes a leading `./` from both. An argument also counts as existing when a changed path equal to it ignoring case and Unicode form existed at base. `colliding` is what `colliding_paths` found |
+| `colliding_paths(changes, head_paths)` | the changed paths a checkout of head would merge with another spelling (FR-019) |
+| `checkout_name(path)` | `path` folded for case and Unicode form, as arguments and changed paths are compared |
 | `escape(text)` | the printable form (research R7), uncut |
 
 ## Core reads

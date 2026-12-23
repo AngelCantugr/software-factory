@@ -114,8 +114,10 @@ The order ends `partial` when that difference does either of these:
 
 - **Changes a protected path** (`protected_path_changed`), matched ignoring case:
   - anything named `.claude`, `.githooks`, `.husky` or `.circleci`, and anything under one;
-  - `.github/workflows/`, and `.gitlab-ci.yml`, `.pre-commit-config.yaml` and `lefthook.yml` at the
-    repository root (also `lefthook.yaml`, `.lefthook.yml`, `.lefthook.yaml`);
+  - anything under `.github/workflows/`, and `.github` or `.github/workflows` itself turned into a
+    link or file;
+  - `.gitlab-ci.yml`, `.pre-commit-config.yaml` and `lefthook.yml` at the repository root (also
+    `lefthook.yaml`, `.lefthook.yml`, `.lefthook.yaml`);
   - test and task runner config by file name, at any depth: `conftest.py`, `pytest.ini`, `tox.ini`,
     `noxfile.py`, `Makefile`, `justfile`, `Taskfile.yml`, `jest.config.*`, `vite.config.*` and the
     like (the closed list is in [spec 008](specs/008-scope-check/spec.md), FR-004);
