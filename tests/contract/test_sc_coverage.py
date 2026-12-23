@@ -368,3 +368,55 @@ def test_007_success_criteria_are_mapped():
                 c.startswith(entry + "[") for c in collected
             )
             assert exists, f"{criterion}: {entry} is not in the collected suite"
+
+
+# 008 success criteria (spec.md SC-001..SC-007). The mapping itself is chosen by the GREEN task:
+# ``SC_COVERAGE_008`` in tests/support/coverage_map.py, keyed ``008/SC-nnn``, each value a list of
+# test node ids and repo-relative artifact paths.
+_CRITERIA_008 = tuple(f"008/SC-{n:03d}" for n in range(1, 8))
+# Only what a source document pins: plan.md "Design notes" places SC-006's timing tests in these two
+# files, and SC-007 is an acceptance run, recorded in acceptance-runs.md.
+_ARTIFACTS_008 = {
+    "008/SC-006": (
+        "tests/unit/test_verification_checks.py",
+        "tests/integration/test_verify_real_git.py",
+    ),
+    "008/SC-007": ("specs/008-scope-check/acceptance-runs.md",),
+}
+
+
+def test_every_008_success_criterion_has_named_tests():
+    # 008 FR-017, SC-001..SC-007: the coverage map holds exactly these seven criteria, every listed
+    # test exists in real collection and every listed path exists.
+    from tests.support import coverage_map
+
+    mapping = getattr(coverage_map, "SC_COVERAGE_008", None)
+    assert mapping is not None, (
+        "tests/support/coverage_map.py must define SC_COVERAGE_008, mapping 008/SC-001 to "
+        "008/SC-007 to the tests and artifacts that hold them"
+    )
+    assert sorted(mapping) == sorted(_CRITERIA_008), (
+        "SC_COVERAGE_008 must hold exactly 008/SC-001 to 008/SC-007"
+    )
+    collected = _collected_node_ids()
+    for criterion, entries in mapping.items():
+        assert entries, f"{criterion} maps to no test or artifact"
+        assert len(set(entries)) == len(entries), f"{criterion} lists an entry twice"
+        # SC-001 to SC-006 are measured in the default suite, so a document alone does not hold them.
+        if criterion != "008/SC-007":
+            assert any("::" in e for e in entries), f"{criterion} must map to a test"
+        for entry in entries:
+            if "::" in entry:
+                exists = entry in collected or any(
+                    c.startswith(entry + "[") for c in collected
+                )
+                assert exists, f"{criterion}: {entry} is not in the collected suite"
+            else:
+                assert (ROOT / entry).is_file(), f"{criterion}: {entry} does not exist"
+        for artifact in _ARTIFACTS_008.get(criterion, ()):
+            if artifact.endswith(".py"):
+                assert any(e.startswith(artifact + "::") for e in entries), (
+                    f"{criterion} must map to a test in {artifact}"
+                )
+            else:
+                assert artifact in entries, f"{criterion} must map to {artifact}"
