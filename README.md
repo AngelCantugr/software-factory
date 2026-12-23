@@ -9,7 +9,7 @@ factory freezes it, you approve exactly that frozen order, an interchangeable **
 work, and the factory itself decides whether the result counts as done.
 
 > **Status: early.** The order core, SQLite store, `claude@local` runner, verification and the `sf`
-> CLI are built and merged (specs 001 to 007). The gateway (MCP over HTTP) is not built yet. See
+> CLI are built and merged (specs 001 to 008). The gateway (MCP over HTTP) is not built yet. See
 > [Roadmap](#roadmap).
 
 ## The four ideas
@@ -170,7 +170,7 @@ Other commands:
 | `src/software_factory/` | The core, store, lifecycle, verification, the `sf` CLI (`cli.py`), and the `runners/` and `verifiers/` adapters |
 | `tests/` | `unit`, `contract`, `integration` and `journeys` tests, plus fakes |
 | `acceptance/`, `scripts/` | Opt-in paid acceptance tests against real tools, and helper scripts |
-| `specs/` | One directory per feature (spec, plan, tasks), `001-order-core` to `007-order-cli` |
+| `specs/` | One directory per feature (spec, plan, tasks), `001-order-core` to `008-scope-check` |
 | `docs/` | [Architecture](docs/architecture.md), [lifecycle](docs/lifecycle.md), and [explorations](docs/explorations/README.md) |
 | `.specify/` | Spec-kit config and the [constitution](.specify/memory/constitution.md) |
 
@@ -185,7 +185,7 @@ rules for coding agents, including the stack and worktree layout, are in [AGENTS
 Accepted 2026-12-15 after a council review:
 
 1. **007** `sf` CLI, runner hardening (stripped runner HOME), transcript capture before release. *Built and merged.*
-2. **008** `scope` check kind.
+2. **008** `scope` check kind. *Built and merged.*
 3. **009** PR delivery through a GitHost port.
 4. **010** Advisory Stop hook.
 

@@ -115,13 +115,14 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ## PR 5: Acceptance (`008-scope-check-5-acceptance`)
 
-- [ ] T055 [RED] [US5] Write failing test: `SC_COVERAGE_008` holds exactly `008/SC-001` to `008/SC-007`, each naming existing artifacts — `tests/contract/test_sc_coverage.py::test_every_008_success_criterion_has_named_tests` (FR-017)
-- [ ] T056 [GREEN] [US5] Implement the map and create `specs/008-scope-check/acceptance-runs.md` — `tests/support/coverage_map.py` (FR-017) (pairs: T055)
-- [ ] T057 [VERIFY: check] The default suite passes with 0 skipped or xfail tests (SC-005)
+- [x] T055 [RED] [US5] Write failing test: `SC_COVERAGE_008` holds exactly `008/SC-001` to `008/SC-007`, each naming existing artifacts — `tests/contract/test_sc_coverage.py::test_every_008_success_criterion_has_named_tests` (FR-017)
+- [x] T056 [GREEN] [US5] Implement the map and create `specs/008-scope-check/acceptance-runs.md` — `tests/support/coverage_map.py` (FR-017) (pairs: T055)
+- [x] T057 [VERIFY: check] The default suite passes with 0 skipped or xfail tests (SC-005)
       check: `uv run pytest -q`
+      evidence: check exit=0 tree=cd997f3e024733330f38a1d379fba7e20a6df69b log-sha256=5a06896cb67683bfaa3296e003a33391ac4061b548b0d26f9cd746ced5aecd29 at=2026-12-23T03:34:24Z
 - [ ] T058 [VERIFY: attest] [US5] One paid acceptance run (quickstart.md), after layer 4 is merged, ends `partial` with `scope` the only failing check (FR-018, SC-007)
       attest: order id, the `sf order status` output and the stored `scope` row, recorded in `acceptance-runs.md`
-- [ ] T059 [SKIP-TDD: documents only] Mark 008 built in the README roadmap — `README.md` (FR-018)
+- [x] T059 [SKIP-TDD: documents only] Mark 008 built in the README roadmap — `README.md` (FR-018)
 
 ## Dependencies and order
 
