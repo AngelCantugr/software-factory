@@ -109,8 +109,9 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 ### Documents and gate
 
 - [x] T053 [SKIP-TDD: documents only] Amend 006 (`spec.md` FR-004 table, row counts and SC-002 formula; `data-model.md` check kinds and, in its reason-to-kinds table, `scope` rows for the two new reasons and for `branch_failed`/`commits_failed`, leaving its Precedence table as it is; record T039's reason-row edit in the ledger) with a new `specs/006-verification-results/contracts/amendments.md`; 007's `order status` row and its Out of Scope entry; README operator section (`--allow-path`, what `scope` protects, place the order again); `docs/architecture.md` check kinds (`settings`, `scope`) (FR-001, FR-015)
-- [ ] T054 [VERIFY: attest] Before this layer merges, no sealed, unverified order remains on the real store, or each was placed again with the paths it needs (FR-001)
+- [x] T054 [VERIFY: attest] Before this layer merges, no sealed, unverified order remains on the real store, or each was placed again with the paths it needs (FR-001)
       attest: the `sf order list` output
+      evidence: attest at=2026-12-23T02:57:05Z — Angel chose "Accept it" for this evidence in place of `sf order list` output: a read-only query of ~/.software-factory/factory.db (schema version 3, `sf` not run) gave 5 cancelled, 2 delivered, 1 failed, and no draft or sealed order. Claude ran the query.
 
 ## PR 5: Acceptance (`008-scope-check-5-acceptance`)
 
