@@ -57,16 +57,16 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### CLI
 
-- [ ] T021 [RED] [US2] Write failing tests: `sf order new` parses `--allow-path` repeatedly, one value each, keeping order — `tests/unit/test_cli_parse.py` (FR-011)
-- [ ] T022 [GREEN] [US2] Implement the argument (`action="append"`) — `src/software_factory/cli.py` (FR-011) (pairs: T021)
-- [ ] T023 [RED] [US2] Write failing tests: `order new` stores the values in `deliverable_predicate.allow_paths` in order and prints `allow_paths=` escaped, uncut, space separated; `allow_paths=[]` when empty; `--json` gives an array — `tests/integration/test_cli_journey.py` (FR-010, FR-011)
-- [ ] T024 [GREEN] [US2] Implement the predicate field and the small list type that `_plain` recognises before its JSON list rendering — `src/software_factory/cli.py` (FR-011) (pairs: T023)
-- [ ] T025 [RED] [US2] Write failing tests: an invalid value (FR-009) is refused `INVALID_FIELD` naming `allow_paths` with no order and no event created — `tests/integration/test_cli_journey.py` (FR-009, FR-011, SC-004)
-- [ ] T026 [GREEN] [US2] Implement validation before `create` — `src/software_factory/cli.py` (FR-011) (pairs: T025)
-- [ ] T027 [RED] [US2] Write failing tests: an entry without a trailing `/` naming a directory at `base_sha` is refused, also when `sf` runs from a subdirectory; a symlink name such as `.claude` is accepted — `tests/integration/test_cli_journey.py` (FR-011)
-- [ ] T028 [GREEN] [US2] Implement the directory test with `git cat-file -t <base_sha>:<entry>` answering `tree` — `src/software_factory/cli.py` (FR-011) (pairs: T027)
-- [ ] T029 [RED] [US2] Write failing tests: `order seal` prints the sealed `allow_paths` read back from the sealed request, `[]` when empty, an array with `--json` — `tests/integration/test_cli_journey.py` (FR-011)
-- [ ] T030 [GREEN] [US2] Implement the `seal` output through `get_allow_paths` — `src/software_factory/cli.py` (FR-011) (pairs: T029)
+- [x] T021 [RED] [US2] Write failing tests: `sf order new` parses `--allow-path` repeatedly, one value each, keeping order — `tests/unit/test_cli_parse.py` (FR-011)
+- [x] T022 [GREEN] [US2] Implement the argument (`action="append"`) — `src/software_factory/cli.py` (FR-011) (pairs: T021)
+- [x] T023 [RED] [US2] Write failing tests: `order new` stores the values in `deliverable_predicate.allow_paths` in order and prints `allow_paths=` escaped, uncut, space separated; `allow_paths=[]` when empty; `--json` gives an array — `tests/integration/test_cli_journey.py` (FR-010, FR-011)
+- [x] T024 [GREEN] [US2] Implement the predicate field and the small list type that `_plain` recognises before its JSON list rendering — `src/software_factory/cli.py` (FR-011) (pairs: T023)
+- [x] T025 [RED] [US2] Write failing tests: an invalid value (FR-009) is refused `INVALID_FIELD` naming `allow_paths` with no order and no event created — `tests/integration/test_cli_journey.py` (FR-009, FR-011, SC-004)
+- [x] T026 [GREEN] [US2] Implement validation before `create` — `src/software_factory/cli.py` (FR-011) (pairs: T025)
+- [x] T027 [RED] [US2] Write failing tests: an entry without a trailing `/` naming a directory at `base_sha` is refused, also when `sf` runs from a subdirectory; a symlink name such as `.claude` is accepted — `tests/integration/test_cli_journey.py` (FR-011)
+- [x] T028 [GREEN] [US2] Implement the directory test with `git cat-file -t <base_sha>:<entry>` answering `tree` — `src/software_factory/cli.py` (FR-011) (pairs: T027)
+- [x] T029 [RED] [US2] Write failing tests: `order seal` prints the sealed `allow_paths` read back from the sealed request, `[]` when empty, an array with `--json` — `tests/integration/test_cli_journey.py` (FR-011)
+- [x] T030 [GREEN] [US2] Implement the `seal` output through `get_allow_paths` — `src/software_factory/cli.py` (FR-011) (pairs: T029)
 
 ### Documents and check
 
