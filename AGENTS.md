@@ -72,3 +72,7 @@ Drive each stack from **one** worktree and move between its layers in place.
   parent tip (`origin/<parent>`).
 - For branches an external tool manages (jj, Sapling), use `gh stack link <b1> <b2>`
   (bottom to top); note this disables `up`/`down`/`top`/`bottom`.
+
+## Testing
+
+- Never run the paid acceptance (`task acceptance:claude-local*`, or anything with `SF_ACCEPTANCE=1`); those runs are Angel's.
