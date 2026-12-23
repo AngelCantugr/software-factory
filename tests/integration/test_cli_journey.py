@@ -644,3 +644,211 @@ def test_status_next_only_for_failed_orders(setup_code, journey, capsys):
     status, fields, text = _sf(capsys, "order", "status", order_id)
     assert status == 0 and fields.get("status") == "running", f"setup: a running order; got {text!r}"
     assert "next" not in fields, f"FR-005: a non-failed order never prints next, whatever its reason; got {text!r}"
+
+
+# ---------------------------------------------------------------------------------------------------
+# `--allow-path` on `order new` and the `allow_paths` output of `order new` and `order seal` (008).
+# Expected escapes are written by hand: every byte outside [A-Za-z0-9._/@+-] prints as \xNN (FR-012).
+# ---------------------------------------------------------------------------------------------------
+
+ORDER_NEW = ("order", "new", "--intent", "Add health", "--brief", "Do it", "--verify", "true", "--report", "report.md")
+
+
+def _allow_args(*entries):
+    return [token for entry in entries for token in ("--allow-path", entry)]
+
+
+def _stored_draft(journey, order_id):
+    with raw(journey.home) as conn:
+        return json.loads(conn.execute("SELECT draft FROM orders WHERE order_id = ?", (order_id,)).fetchone()[0])
+
+
+def _store_counts(journey):
+    with raw(journey.home) as conn:
+        return tuple(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("orders", "events"))
+
+
+def test_order_new_stores_and_prints_allow_paths(journey, capsys):
+    # FR-010, FR-011: the values go into the predicate raw, in the given order, and are listed escaped and uncut.
+    long_entry = "gen/" + "a" * 230
+    given = [".github/workflows/ci.yml", "docs/read me.md", long_entry, "[]", "a.txt"]
+    printed = [".github/workflows/ci.yml", r"docs/read\x20me.md", long_entry, r"\x5b\x5d", "a.txt"]
+
+    status, fields, text = _sf(capsys, *ORDER_NEW, *_allow_args(*given))
+
+    assert status == 0, f"FR-011: `order new --allow-path` must create the draft; got {status}: {text!r}"
+    stored = _stored_draft(journey, fields["order_id"])["deliverable_predicate"].get("allow_paths")
+    assert stored == given, f"FR-010: deliverable_predicate.allow_paths must hold the raw values in order; got {stored!r}"
+    assert fields.get("allow_paths") == " ".join(printed), (
+        f"FR-011: allow_paths= must list each entry escaped, uncut, space separated; got {fields.get('allow_paths')!r}"
+    )
+
+
+def test_order_new_prints_an_empty_allow_list_explicitly(journey, capsys):
+    # FR-010, FR-011: without --allow-path the list is empty and is still shown.
+    status, fields, text = _sf(capsys, *ORDER_NEW)
+
+    assert status == 0, f"setup: order new failed: {text!r}"
+    assert fields.get("allow_paths") == "[]", f"FR-011: an empty list prints allow_paths=[]; got {text!r}"
+    stored = _stored_draft(journey, fields["order_id"])["deliverable_predicate"].get("allow_paths", [])
+    assert stored == [], f"FR-010: no --allow-path must not allow anything; got {stored!r}"
+
+
+@pytest.mark.parametrize(
+    "given,printed",
+    [(["docs/read me.md", "a.txt"], [r"docs/read\x20me.md", "a.txt"]), ([], [])],
+    ids=["two-entries", "empty"],
+)
+def test_order_new_json_gives_allow_paths_as_an_array(given, printed, journey, capsys):
+    # FR-011 (contracts/cli.md "How <entries> is printed"): under --json it is an array of the escaped strings.
+    status = cli.main([*ORDER_NEW, "--json", *_allow_args(*given)])
+    out, err = capsys.readouterr()
+
+    assert status == 0, f"FR-011: `order new --json` with allow paths {given} must succeed; got {status}: {out + err!r}"
+    obj = json.loads(out)
+    assert obj.get("allow_paths") == printed, f"FR-011: --json allow_paths must be the array {printed}; got {out!r}"
+
+
+INVALID_ALLOW_PATHS = {
+    "empty": [""],
+    "dot": ["."],
+    "dot-slash": ["./"],
+    "leading-dot-slash": ["./src/a.py"],
+    "absolute": ["/etc/passwd"],
+    "not-utf8": ["src/\udcff"],
+    "backslash": ["src\\a.py"],
+    "double-slash": ["src//a.py"],
+    "newline": ["src/a\nb"],
+    "tab": ["src/a\tb"],
+    "delete-char": ["src/a\x7fb"],
+    "nul": ["src/a\x00b"],
+    "dot-component": ["src/./a.py"],
+    "dotdot": [".."],
+    "dotdot-component": ["src/../a.py"],
+    "git-component-first": [".git/config"],
+    "git-component-last": ["sub/.git/"],
+    "256-bytes": ["a" * 256],
+    "256-bytes-in-128-characters": ["\u00e9" * 128],
+    "101-entries": [f"f{n}" for n in range(101)],
+    "second-of-two": ["ok.txt", "../escape"],
+}
+
+
+@pytest.mark.parametrize("case", list(INVALID_ALLOW_PATHS))
+def test_order_new_refuses_an_invalid_allow_path(case, journey, capsys):
+    # FR-009, FR-011, SC-004: refused INVALID_FIELD field=allow_paths before any order or event exists.
+    _new(capsys, seal=False)  # the store exists and holds one order
+    before = _store_counts(journey)
+
+    status, fields, text = _sf(capsys, *ORDER_NEW, *_allow_args(*INVALID_ALLOW_PATHS[case]))
+
+    assert status == 2, f"FR-009: an invalid --allow-path ({case}) must be refused with exit 2; got {status}: {text!r}"
+    assert (fields.get("code"), fields.get("field")) == ("INVALID_FIELD", "allow_paths"), (
+        f"FR-011: the refusal ({case}) must be INVALID_FIELD naming allow_paths; got {text!r}"
+    )
+    assert _store_counts(journey) == before, f"SC-004: a refused value ({case}) must create no order and no event"
+
+
+@pytest.fixture
+def tree_at_base(journey):
+    """The journey repository with directories, a file and a symlink to a directory committed at HEAD."""
+    repo = Path.cwd()
+    (repo / "src" / "pkg").mkdir(parents=True)
+    (repo / "src" / "pkg" / "mod.py").write_text("x = 1\n")
+    (repo / "gone").mkdir()
+    (repo / "gone" / "old.txt").write_text("old\n")
+    (repo / ".claude").symlink_to("src")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "tree")
+    # The working tree now differs from base_sha: `gone` is only in the commit, `later` only on disk.
+    (repo / "gone" / "old.txt").unlink()
+    (repo / "gone").rmdir()
+    (repo / "later").mkdir()
+    return repo
+
+
+@pytest.mark.parametrize(
+    "cwd,entry",
+    [(".", "src"), (".", "src/pkg"), (".", "gone"), ("src", "src"), ("src", "src/pkg"), ("src", "gone")],
+)
+def test_order_new_refuses_a_directory_without_a_trailing_slash(cwd, entry, tree_at_base, journey, capsys, monkeypatch):
+    # FR-011: an entry naming a directory at base_sha needs the trailing `/`, wherever `sf` runs from.
+    _new(capsys, seal=False)
+    before = _store_counts(journey)
+    monkeypatch.chdir(tree_at_base / cwd)
+
+    status, fields, text = _sf(capsys, *ORDER_NEW, *_allow_args("README.md", entry))
+
+    assert status == 2, (
+        f"FR-011: {entry!r} is a directory at base_sha with no trailing '/', run from {cwd!r}: must be refused; "
+        f"got {status}: {text!r}"
+    )
+    assert (fields.get("code"), fields.get("field")) == ("INVALID_FIELD", "allow_paths"), (
+        f"FR-011: the refusal must be INVALID_FIELD naming allow_paths; got {text!r}"
+    )
+    assert _store_counts(journey) == before, "FR-011: the refusal comes before the order is created"
+
+
+@pytest.mark.parametrize("cwd", [".", "src"])
+def test_order_new_accepts_entries_that_are_not_bare_directories(cwd, tree_at_base, journey, capsys, monkeypatch):
+    # FR-011: a `dir/` entry, a file, a symlink (even to a directory) and a path that is no directory at
+    # base_sha are all accepted. `pkg` is a directory only relative to `src`; `later` only in the working tree.
+    entries = ["src/", "src/pkg/mod.py", ".claude", "pkg", "later", "absent/file.txt"]
+    monkeypatch.chdir(tree_at_base / cwd)
+
+    status, fields, text = _sf(capsys, *ORDER_NEW, *_allow_args(*entries))
+
+    assert status == 0, f"FR-011: {entries} name no bare directory at base_sha and must be accepted; got {status}: {text!r}"
+    stored = _stored_draft(journey, fields["order_id"])["deliverable_predicate"].get("allow_paths")
+    assert stored == entries, f"FR-011: the accepted entries must be stored unchanged; got {stored!r}"
+
+
+def _draft_with_allow_paths(capsys, journey, allow_paths):
+    """A draft whose stored predicate holds `allow_paths` (None: no such field), written past `order new`."""
+    order_id = _new(capsys, seal=False)
+    draft = _stored_draft(journey, order_id)
+    predicate = draft["deliverable_predicate"]
+    predicate.pop("allow_paths", None)
+    if allow_paths is not None:
+        predicate["allow_paths"] = allow_paths
+    with raw(journey.home) as conn:
+        conn.execute("UPDATE orders SET draft = ?, version = version + 1 WHERE order_id = ?", (json.dumps(draft), order_id))
+    return order_id
+
+
+SEALED_LONG = "gen/" + "b" * 230
+
+SEAL_CASES = {
+    "entries": (["docs/read me.md", SEALED_LONG, "[]", "src/"], [r"docs/read\x20me.md", SEALED_LONG, r"\x5b\x5d", "src/"]),
+    "empty": ([], []),
+    "no-field": (None, []),
+}
+
+
+@pytest.mark.parametrize("case", list(SEAL_CASES))
+def test_order_seal_prints_the_sealed_allow_paths(case, journey, capsys):
+    # FR-011 (contracts/cli.md `order seal`): the sealed list is shown, escaped and uncut, `[]` when empty.
+    allow_paths, printed = SEAL_CASES[case]
+    order_id = _draft_with_allow_paths(capsys, journey, allow_paths)
+
+    status, fields, text = _sf(capsys, "order", "seal", order_id)
+
+    assert status == 0 and fields.get("status") == "sealed", f"setup: order seal failed: {text!r}"
+    expected = " ".join(printed) if printed else "[]"
+    assert fields.get("allow_paths") == expected, (
+        f"FR-011: `order seal` must print the sealed allow_paths as {expected!r}; got {text!r}"
+    )
+
+
+@pytest.mark.parametrize("case", list(SEAL_CASES))
+def test_order_seal_json_gives_allow_paths_as_an_array(case, journey, capsys):
+    # FR-011: under --json the sealed list is an array of the escaped strings, empty included.
+    allow_paths, printed = SEAL_CASES[case]
+    order_id = _draft_with_allow_paths(capsys, journey, allow_paths)
+
+    status = cli.main(["order", "seal", order_id, "--json"])
+    out, err = capsys.readouterr()
+
+    assert status == 0, f"setup: order seal --json failed: {out + err!r}"
+    obj = json.loads(out)
+    assert obj.get("allow_paths") == printed, f"FR-011: --json allow_paths must be the array {printed}; got {out!r}"
