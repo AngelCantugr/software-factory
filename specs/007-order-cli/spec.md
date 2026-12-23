@@ -343,7 +343,8 @@ denials; compare the report to a hand count.
 - **FR-006**: Every command MUST print only fixed fields built from ids and structured data (order (amended: contracts A-006)
   id, status, event type and time, request hash, check counts by outcome, refusal code, and each
   `allow_paths` entry that `order new` and `order seal` print, escaped as 008 FR-012 sets out but
-  not cut), never runner, transcript or command output (constitution V). With `--json` the same
+  not cut, and the path of each failing `scope` row that `order status` prints, escaped and cut at
+  200 bytes as 008 FR-012 sets out; amended: contracts A-008), never runner, transcript or command output (constitution V). With `--json` the same
   fields MUST be printed as one JSON object.
 - **FR-007**: Exit status MUST be 0 on success, 2 on a refusal (with the refusal code printed), 64
   on a usage error and 1 on any other failure, with no traceback or exception text printed.
@@ -500,7 +501,7 @@ denials; compare the report to a hand count.
 ## Out of Scope
 
 - Pushing, opening PRs, `landed`, rescues, wait split and factory share (spec 009).
-- The `scope` check kind for protected paths and deleted tests (spec 008).
+- Retired: the `scope` check kind for protected paths and deleted tests is built by spec 008. (amended: contracts A-009)
 - The advisory Stop hook (spec 010).
 - Parsing transcripts for tokens, cost, turns or compactions (spec 009-3 and later).
 - The gateway, MCP tools, OAuth and a background watcher (D5 and P1, deferred).

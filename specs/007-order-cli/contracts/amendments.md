@@ -107,3 +107,53 @@ date: 2026-12-22
 #### why
 008 FR-011 has `order new` and `order seal` print operator-given paths; FR-006 admits each as a fixed field only in its escaped form (008 FR-012).
 
+### A-007 · revision · sf order status ID
+date: 2026-12-22
+
+#### was
+```markdown
+| `sf order status ID` | `resolve` or `observe_order` (actor `core`, the only actor they accept), `verify_order`, `teardown_order` as the status calls for | `order_id`, `status`, `last_event`, `last_event_at`, `run` while the order stays `running` (`running`, `waiting`, `finished`, `unknown`, `unreadable`), check counts by outcome once verified, `teardown` (`done`, `refused:<code>`, `n/a`) | `ORDER_NOT_FOUND` | (amended: A-003)
+```
+
+#### now
+```markdown
+| `sf order status ID` | `resolve` or `observe_order` (actor `core`, the only actor they accept), `verify_order`, `teardown_order` as the status calls for | `order_id`, `status`, `last_event`, `last_event_at`, `run` while the order stays `running` (`running`, `waiting`, `finished`, `unknown`, `unreadable`), check counts by outcome once verified, then for failing `scope` rows `scope_fail_1` to `scope_fail_10` (in row order: the reason and the escaped path, or the reason alone for a row without a path) and `scope_more` (`+N more`, N being `found` minus the lines shown, only when above 0), `teardown` (`done`, `refused:<code>`, `n/a`) | `ORDER_NOT_FOUND` | (amended: A-003, A-007)
+```
+
+#### why
+008 FR-015: `order status` names the reason and path of each failing `scope` row. A `not_evaluated` row has no line; it is counted in `checks_not_evaluated`.
+
+### A-008 · revision · FR-006 (`../spec.md`)
+date: 2026-12-22
+
+#### was
+```markdown
+  `allow_paths` entry that `order new` and `order seal` print, escaped as 008 FR-012 sets out but
+  not cut), never runner
+```
+
+#### now
+```markdown
+  `allow_paths` entry that `order new` and `order seal` print, escaped as 008 FR-012 sets out but
+  not cut, and the path of each failing `scope` row that `order status` prints, escaped and cut at
+  200 bytes as 008 FR-012 sets out; amended: contracts A-008), never runner
+```
+
+#### why
+008 FR-015 has `order status` print the offending path, which the session may have named; FR-006 admits it only in the escaped, bounded form of 008 FR-012.
+
+### A-009 · revision · Out of Scope (`../spec.md`)
+date: 2026-12-22
+
+#### was
+```markdown
+- The `scope` check kind for protected paths and deleted tests (spec 008).
+```
+
+#### now
+```markdown
+- Retired: the `scope` check kind for protected paths and deleted tests is built by spec 008. (amended: contracts A-009)
+```
+
+#### why
+008 builds the `scope` check kind, so the entry no longer holds.

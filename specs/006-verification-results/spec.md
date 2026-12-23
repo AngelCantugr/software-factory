@@ -54,8 +54,8 @@ Check each order's status, its stored checks and its events.
    (minimum 1), a verify command exiting 0 (expected `"0"`), every listed task id checked in
    `tasks.md` at the branch head, an existing report file and `pr: optional` (predicate: 1 verify
    entry, task ids `T1` and `T2`), **When** it is verified, **Then** it is `delivered`, one
-   verification and 7 check rows are stored (`branch`, `commits`, `verify` 0, `task` T1, `task` T2,
-   `report`, and `pr` as `skipped` with reason `pr_optional`), and one `delivered` event exists.
+   verification and 8 check rows are stored (`branch`, `commits`, `verify` 0, `task` T1, `task` T2,
+   `report`, `pr` as `skipped` with reason `pr_optional`, and `scope` as `pass`), and one `delivered` event exists. (amended: contracts A-002)
 2. **Given** the same order whose verify command exits 1, **When** verified, **Then** it is
    `partial`, the verify check is `fail` with exit code 1, every other check is still evaluated and
    stored, and both the verify return value and the FR-012 read list the `verify` check as `fail`
@@ -214,6 +214,7 @@ parts. It is on demand because it spends money.
   | `task` | id in `tasks` | the id appears checked (`[x]` or `[X]`) in `tasks.md` at the head commit | `fail` `task_absent`, `task_unchecked`, `task_file_absent` |
   | `report` | predicate | `report_path` names a regular, non-empty file at the head commit | `fail` `report_missing`, `report_empty`, `unsafe_path` |
   | `pr` | predicate | never `pass` in this feature | `optional`: `skipped` `pr_optional`; `required`: `not_evaluated` `no_git_host` |
+  | `scope` | offending path, stored after `pr` (and after 007's `settings`), at most 100; one row when none offends or it cannot judge | every path that differs between `base_sha` and the head is neither protected nor a removed test file (008 FR-003 to FR-007), or `allow_paths` covers it (008 FR-008) | `fail` `protected_path_changed` or `test_removed` (the total offending stored as `found`), `invalid_predicate` or `check_error`; `not_evaluated` `branch_failed`, or `commits_failed` when `base_sha` is not an ancestor of the head | (amended: contracts A-001)
 
   Any predicate part that is missing or malformed (a missing `branch`; `min_commits_past_base`
   missing, negative or not an integer; `pr` outside `required` and `optional`; an empty or
@@ -340,7 +341,7 @@ parts. It is on demand because it spends money.
   200 generated predicate and repository combinations.
 - **SC-002**: For every verified order in the suite, the stored checks equal the predicate's parts:
   the count of rows equals 1 (branch) + 1 (commits) + the verify entries (or 1 if `verify` is not a list) + the task ids (or 1 if `tasks` is not a
-  list) + 1 (report) + 1 (pr), with `skipped` and `not_evaluated` rows present rather than omitted.
+  list) + 1 (report) + 1 (pr) + 1 (`settings`, only when the collected outputs report it; 007) + the `scope` rows (1, or 1 per offending path up to 100) (amended: contracts A-003), with `skipped` and `not_evaluated` rows present rather than omitted.
 - **SC-003**: After a simulated kill at every write point of the verify commit, 100% of reopened
   stores hold either no verification and a `running` order, or a verification, all its checks and a
   `delivered` or `partial` order, with at most one dead claim for a `running` order, which the next

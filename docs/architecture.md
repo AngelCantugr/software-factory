@@ -160,10 +160,14 @@ exist and are hashed.
 ### 4.2 Deliverable predicate
 
 Sealed with the order and evaluated by the core, never by the runner. Check kinds are `branch`,
-`commits`, `verify`, `task`, `report` and `pr`. Every check ends `pass`, `fail`, `skipped` or
+`commits`, `verify`, `task`, `report`, `pr`, `settings` and `scope`. `settings` is stored only when
+the collected outputs say whether the order's factory-written settings file is unchanged (spec 007).
+`scope` fails an order whose tree difference from `base_sha` changes a protected path or removes a
+test file that the sealed `allow_paths` does not cover ([spec 008](../specs/008-scope-check/spec.md));
+it is judged before any verify command runs, and its rows are stored last. Every check ends `pass`, `fail`, `skipped` or
 `not_evaluated`; any `fail` or `not_evaluated` makes the order `partial`, otherwise `delivered`.
 `not_evaluated` means the factory did not or could not judge it: dependent checks after a failed
-`branch` or `commits` check, or `pr: required`, which has no git host yet (reason `no_git_host`).
+`branch` or `commits` check (for `scope`, a `base_sha` that is not an ancestor of the head), or `pr: required`, which has no git host yet (reason `no_git_host`).
 `pr: optional` is `skipped`. No order is `delivered` on a check the factory could not make.
 
 ## 5. Lifecycle
@@ -262,7 +266,7 @@ sequenceDiagram
     Note over C,S: verify_order (actor core or operator)
     C->>S: claim verification (token, holder pid, pgid)
     C->>R: collect again, to get the outputs
-    C->>V: head, is_ancestor, count_commits, file reads
+    C->>V: head, is_ancestor, count_commits, changes, file reads
     C->>V: run_commands in a throwaway checkout of the head SHA
     V-->>C: CommandResult per argv (no text)
     C->>S: one commit: verifications and verification_checks rows, status delivered or partial
@@ -347,7 +351,7 @@ erDiagram
     verification_checks {
         text order_id FK
         int seq
-        text kind "branch commits verify task report pr"
+        text kind "branch commits verify task report pr settings scope"
         text outcome "pass fail skipped not_evaluated"
     }
 ```

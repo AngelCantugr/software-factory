@@ -108,7 +108,7 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### Documents and gate
 
-- [ ] T053 [SKIP-TDD: documents only] Amend 006 (`spec.md` FR-004 table, row counts and SC-002 formula; `data-model.md` check kinds and, in its reason-to-kinds table, `scope` rows for the two new reasons and for `branch_failed`/`commits_failed`, leaving its Precedence table as it is; record T039's reason-row edit in the ledger) with a new `specs/006-verification-results/contracts/amendments.md`; 007's `order status` row and its Out of Scope entry; README operator section (`--allow-path`, what `scope` protects, place the order again); `docs/architecture.md` check kinds (`settings`, `scope`) (FR-001, FR-015)
+- [x] T053 [SKIP-TDD: documents only] Amend 006 (`spec.md` FR-004 table, row counts and SC-002 formula; `data-model.md` check kinds and, in its reason-to-kinds table, `scope` rows for the two new reasons and for `branch_failed`/`commits_failed`, leaving its Precedence table as it is; record T039's reason-row edit in the ledger) with a new `specs/006-verification-results/contracts/amendments.md`; 007's `order status` row and its Out of Scope entry; README operator section (`--allow-path`, what `scope` protects, place the order again); `docs/architecture.md` check kinds (`settings`, `scope`) (FR-001, FR-015)
 - [ ] T054 [VERIFY: attest] Before this layer merges, no sealed, unverified order remains on the real store, or each was placed again with the paths it needs (FR-001)
       attest: the `sf order list` output
 
