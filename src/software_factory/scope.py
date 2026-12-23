@@ -153,30 +153,25 @@ def offences(
     )
 
 
-def colliding_paths(
-    changes: list[Change], base_paths: list[str], head_paths: list[str]
-) -> set[str]:
-    """Changed paths that a checkout would merge with a differently spelled one (FR-019).
+def colliding_paths(changes: list[Change], head_paths: list[str]) -> set[str]:
+    """Changed paths that a checkout of head would merge with another spelling (FR-019).
 
     A file system that ignores case or Unicode form keeps one entry for both, so a new link
-    or file can stand in for a protected directory without sharing its spelling. A clash the
-    base tree already had is left alone.
+    or file can stand in for a protected directory without sharing its spelling. Only the
+    head tree counts: a clash the base already had can still be changed to the same end.
     """
-    at_base = {prefix for path in base_paths for prefix in _prefixes(path)}
-    present = [change.path for change in changes if change.head_mode != ABSENT_MODE]
     spellings: dict[str, set[str]] = {}
-    for path in [*base_paths, *head_paths, *present]:
+    for path in head_paths:
         for prefix in _prefixes(path):
             spellings.setdefault(_checkout_name(prefix), set()).add(prefix)
-    clashes = {
-        name
-        for name, group in spellings.items()
-        if len(group) > 1 and not group <= at_base
-    }
     return {
-        path
-        for path in present
-        if any(_checkout_name(prefix) in clashes for prefix in _prefixes(path))
+        change.path
+        for change in changes
+        if change.head_mode != ABSENT_MODE
+        and any(
+            len(spellings.get(_checkout_name(prefix), ())) > 1
+            for prefix in _prefixes(change.path)
+        )
     }
 
 
