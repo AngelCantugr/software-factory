@@ -82,7 +82,7 @@ flowchart TB
         tests["Tests and acceptance scripts [built]"]
     end
     subgraph core["Order core (deterministic apart from the clock, process-liveness checks and port calls)"]
-        oc["OrderCore: create_order, update_draft, seal_order,<br/>dispatch, resolve, observe_order, cancel_order,<br/>get_outputs, teardown_order, verify_order,<br/>get_verification, get_order, get_events, list_orders"]
+        oc["OrderCore: create_order, update_draft, seal_order,<br/>dispatch, resolve, observe_order, cancel_order,<br/>get_outputs, teardown_order, verify_order,<br/>get_verification, get_order, get_events, list_orders,<br/>get_allow_paths"]
         lc["lifecycle.py: TRANSITIONS and ALLOWED_ACTORS"]
         vf["verification.py: predicate evaluation"]
         util["hashing.py, secrets_scan.py, safe_paths.py"]
@@ -293,7 +293,10 @@ Design points worth keeping:
   (`VERIFY_IN_PROGRESS`).
 - **Reads are fixed-field.** `get_verification` returns outcome, head SHA, times and per-check `seq`,
   `kind`, `ref`, `outcome`, `reason`, `exit_code`, `duration_ms`, `found`, `needed`. The request hash
-  is not returned, and nothing is derived from a runner's report.
+  is not returned, and nothing is derived from a runner's report. `get_allow_paths` returns a sealed
+  order's `allow_paths`, each entry escaped to printable ASCII (no raw path leaves the core): an empty
+  list when the predicate has no such field, and nothing for a draft or for a sealed value that is
+  not a valid allow list.
 
 ### 6.3 Who drives it
 
