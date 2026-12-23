@@ -73,7 +73,7 @@ No violations. Re-checked after design: unchanged.
   the toolchain allowances in the profile.
 - Existing tests rewritten, keeping their `SC_COVERAGE_008` names: `test_local_git_verifier.py`,
   `test_verify_real_git.py`, `test_errors.py`.
-- `.github/workflows/ci.yml`: the macOS job. This change is Angel's to push once delivery exists.
+- `.github/workflows/ci.yml`: the macOS job.
 - README: running `sf` outside Claude Code's sandbox, and what sealed commands cannot use.
 - Gate before merge: Angel runs the live FR-013 canary run.
 
