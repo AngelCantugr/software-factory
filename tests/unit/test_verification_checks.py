@@ -12,13 +12,14 @@ Calling convention these tests pin, beyond the signature
 import json
 import random
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import software_factory.verification_checks as checks
-from software_factory.verifier import CommandResult, VerifyLimits
+from software_factory.verifier import Change, CommandResult, VerifyLimits
 from tests.fakes.verifier import FakeVerifier
 
 SWEEP_SEED = 6006
@@ -50,6 +51,9 @@ REASONS = {
     "commits_failed",
     "no_git_host",
     "pr_optional",
+    # 008 FR-001: the two reasons of the appended `scope` row.
+    "protected_path_changed",
+    "test_removed",
 }
 
 _MISSING = object()
@@ -158,6 +162,8 @@ def _expected_kinds_and_refs(predicate):
         + [("verify", ref) for ref in verify_refs]
         + [("task", ref) for ref in task_refs]
         + [("report", None), ("pr", None)]
+        # 008 FR-001 amends 006 FR-004: one `scope` row follows when nothing offends.
+        + [("scope", None)]
     )
 
 
@@ -220,7 +226,7 @@ def test_seeded_sweep_properties(tmp_path):
         )
 
 
-def _evaluate(predicate, collected, fake):
+def _evaluate(predicate, collected, fake, outputs=None):
     budget = SimpleNamespace(
         order_id="ord_1",
         token="token-1",
@@ -228,7 +234,9 @@ def _evaluate(predicate, collected, fake):
         seconds_left=3600.0,
         on_group=lambda pgid, started_at: None,
     )
-    return checks.evaluate(predicate, collected, "repo", BASE, fake, budget)
+    return checks.evaluate(
+        predicate, collected, "repo", BASE, fake, budget, outputs=outputs
+    )
 
 
 def _verdict(row):
@@ -267,8 +275,8 @@ def test_branch_check(tmp_path, collected, tip, expected_reason):
         "FR-002/FR-004: head_sha is the collected branch's commit, None if it does not resolve"
     )
 
-    # Every row between `branch` and `pr`.
-    later = [_verdict(row) for row in result["checks"][1:-1]]
+    # Every row between `branch` and `pr`; `scope` follows `pr` (008 FR-001).
+    later = [_verdict(row) for row in result["checks"][1:-2]]
     if expected_reason is None:
         assert [v for v in later if v[2] == "branch_failed"] == [], (
             "FR-004: a passing branch check must not mark later rows branch_failed"
@@ -280,7 +288,7 @@ def test_branch_check(tmp_path, collected, tip, expected_reason):
         ], (
             "FR-004: after a failed branch check every later row except pr is not_evaluated"
         )
-    assert result["checks"][-1]["reason"] != "branch_failed", (
+    assert result["checks"][-2]["reason"] != "branch_failed", (
         "FR-004: the pr row is decided by the predicate, not by the branch check"
     )
 
@@ -718,7 +726,7 @@ def test_pr_check(tmp_path, pr, pr_verdict, outcome):
 
     result = _evaluate(predicate, BRANCH, fake)
 
-    assert _verdict(result["checks"][-1]) == ("pr", *pr_verdict), (
+    assert _verdict(result["checks"][-2]) == ("pr", *pr_verdict), (
         f"FR-004: the pr row of a predicate with pr {pr!r}"
     )
     assert [_verdict(row) for row in result["checks"]] == [
@@ -728,6 +736,7 @@ def test_pr_check(tmp_path, pr, pr_verdict, outcome):
         ("task", "pass", None),
         ("report", "pass", None),
         ("pr", *pr_verdict),
+        ("scope", "pass", None),  # 008 FR-001: appended after `pr`
     ], f"FR-004: pr {pr!r} on an order whose other checks all pass"
     assert result["outcome"] == outcome, (
         f"FR-004: with pr {pr!r} and all else passing the order is {outcome}"
@@ -750,6 +759,7 @@ _SATISFIED_ROWS = {
     "task": [("T12", "pass", None)],
     "report": [(None, "pass", None)],
     "pr": [(None, "skipped", "pr_optional")],
+    "scope": [(None, "pass", None)],  # 008 FR-001
 }
 
 
@@ -768,6 +778,7 @@ def _broken_branch(case_id, value):
         verify=[_not_evaluated("0", "branch_failed")],
         task=[_not_evaluated("T12", "branch_failed")],
         report=[_not_evaluated(None, "branch_failed")],
+        scope=[_not_evaluated(None, "branch_failed")],  # 008 FR-013
     )
 
 
@@ -1022,9 +1033,10 @@ _PASS = ("pass", None)
             _GitReadFailed(),
             [_ERROR]
             + [("not_evaluated", "branch_failed")] * 5
-            + [("skipped", "pr_optional")],
+            + [("skipped", "pr_optional"), ("not_evaluated", "branch_failed")],
             id="branch-head",
         ),
+        # `scope` asks for ancestry itself, so only that raise reaches its row too.
         *(
             pytest.param(
                 method,
@@ -1032,17 +1044,17 @@ _PASS = ("pass", None)
                 _GitReadFailed(),
                 [_PASS, _ERROR, ("not_evaluated", "commits_failed")]
                 + [_PASS] * 3
-                + [("skipped", "pr_optional")],
+                + [("skipped", "pr_optional"), scope],
                 id=f"commits-{method}",
             )
-            for method in ("is_ancestor", "count_commits")
+            for method, scope in (("is_ancestor", _ERROR), ("count_commits", _PASS))
         ),
         *(
             pytest.param(
                 method,
                 ("repo", HEAD, "a.md"),
                 failure,
-                [_PASS] * 3 + [_ERROR, _PASS, _PASS, ("skipped", "pr_optional")],
+                [_PASS] * 3 + [_ERROR, _PASS, _PASS, ("skipped", "pr_optional"), _PASS],
                 id=case_id,
             )
             for method, failure, case_id in (
@@ -1056,7 +1068,7 @@ _PASS = ("pass", None)
                 method,
                 ("repo", HEAD, "report.md"),
                 _GitReadFailed(),
-                [_PASS] * 5 + [_ERROR, ("skipped", "pr_optional")],
+                [_PASS] * 5 + [_ERROR, ("skipped", "pr_optional"), _PASS],
                 id=f"report-{method}",
             )
             for method in ("file_kind", "file_size")
@@ -1123,6 +1135,14 @@ _REASON_CASES = [
     _case("check_error", ("file_size", _REPORT_MD, _GitReadFailed())),
     _case("no_git_host", pr="required"),
     _case("pr_optional"),
+    _case(
+        "protected_path_changed",
+        ("changes", ("repo", BASE, HEAD), [Change("conftest.py", "100644", "100644")]),
+    ),
+    _case(
+        "test_removed",
+        ("changes", ("repo", BASE, HEAD), [Change("tests/a.py", "100644", "000000")]),
+    ),
 ]
 
 
@@ -1184,22 +1204,23 @@ def test_settings_row_last_and_failure_makes_partial(
         rows = [(r["seq"], r["kind"], r["ref"], r["outcome"], r["reason"]) for r in result["checks"]]
         kinds = [row[1] for row in rows]
         base_kinds = ["branch", "commits", "report", "pr"]
+        # 008 FR-001: the `scope` row is last, after `settings` when there is one.
         if expected_row is None:
-            if kinds != base_kinds:
+            if kinds != [*base_kinds, "scope"]:
                 problems.append(
                     f"no settings row when settings_unchanged is None (FR-012), got kinds {kinds}"
                 )
         else:
-            # The row follows the pr row, which is the last of the others; the whole list is pinned.
+            # The row follows the pr row and precedes scope; the whole list is pinned.
             want = (len(base_kinds) + 1, *expected_row[1:])
-            if rows[-1:] != [want] or kinds[:-1] != base_kinds:
+            if rows[-2:-1] != [want] or kinds != [*base_kinds, "settings", "scope"]:
                 problems.append(
-                    f"settings_unchanged={settings_unchanged!r} must append {want} as the last row "
-                    f"after {base_kinds} (FR-012), got {rows}"
+                    f"settings_unchanged={settings_unchanged!r} must append {want} after "
+                    f"{base_kinds} and before scope (FR-012, 008 FR-001), got {rows}"
                 )
             elif any(r["exit_code"] is not None or r["duration_ms"] is not None
                      or r["found"] is not None or r["needed"] is not None
-                     for r in result["checks"][-1:]):
+                     for r in result["checks"][-2:-1]):
                 problems.append("the settings row has no exit_code, duration_ms, found or needed")
         expected_outcome = "partial" if settings_unchanged is False else "delivered"
         if result["outcome"] != expected_outcome:
@@ -1221,11 +1242,10 @@ def test_settings_row_last_and_failure_makes_partial(
     else:
         world.runner.collect_returns(reported)
         verdict = world.core.verify_order("core", world.order_id)
-        passing = _expected_rows()
-        if expected_row is None:
-            want_rows = passing
-        else:
-            want_rows = [*passing, (len(passing) + 1, *expected_row[1:3], *expected_row[3:])]
+        want_rows = [row for row in _expected_rows() if row[1] != "scope"]
+        if expected_row is not None:
+            want_rows.append((len(want_rows) + 1, *expected_row[1:]))
+        want_rows.append((len(want_rows) + 1, "scope", None, "pass", None))
         want_status = "partial" if settings_unchanged is False else "delivered"
         if verdict["status"] != want_status or world.status() != want_status:
             problems.append(
@@ -1240,3 +1260,499 @@ def test_settings_row_last_and_failure_makes_partial(
             )
 
     assert not problems, " | ".join(problems)
+
+
+# The `scope` row (008).
+
+
+def _added(path):
+    return Change(path, "000000", "100644")
+
+
+def _modified(path):
+    return Change(path, "100644", "100644")
+
+
+def _removed(path):
+    return Change(path, "100644", "000000")
+
+
+def _changed_repository(tmp_path, *changed):
+    """A fake on which `branch`, `commits` and `report` pass and the diff is `changed`."""
+    fake = _passing_repository(tmp_path)
+    _put_file(fake, "report.md", "done\n")
+    fake.answer("changes", ("repo", BASE, HEAD), list(changed))
+    return fake
+
+
+def _scope_rows(result):
+    """(ref, outcome, reason, found) of the `scope` rows, whose other values are always null."""
+    rows = [row for row in result["checks"] if row["kind"] == "scope"]
+    for row in rows:
+        assert (row["needed"], row["exit_code"], row["duration_ms"]) == (
+            None,
+            None,
+            None,
+        ), f"008 FR-012: a scope row has no needed, exit_code or duration_ms, got {row}"
+    return [(row["ref"], row["outcome"], row["reason"], row["found"]) for row in rows]
+
+
+_SCOPE_PASS = [(None, "pass", None, None)]
+_PROTECTED = "protected_path_changed"
+
+
+@pytest.mark.parametrize(
+    "settings_unchanged, kinds_after_pr",
+    [
+        pytest.param(None, ["scope"], id="after-pr"),
+        pytest.param(True, ["settings", "scope"], id="after-settings"),
+    ],
+)
+def test_scope_passes_in_one_last_row_judged_before_commands(
+    tmp_path, settings_unchanged, kinds_after_pr
+):
+    fake = _changed_repository(tmp_path, _modified("src/app.py"))
+    fake.answer("run_commands", ("ord_1",), [CommandResult("ran", 0, 5)])
+    predicate = _file_predicate(verify=[{"cmd": "pytest -q", "expect": "0"}])
+    outputs = SimpleNamespace(settings_unchanged=settings_unchanged)
+
+    result = _evaluate(predicate, BRANCH, fake, outputs=outputs)
+
+    kinds = [row["kind"] for row in result["checks"]]
+    assert kinds == ["branch", "commits", "verify", "report", "pr", *kinds_after_pr], (
+        "008 FR-001: the scope row is appended after pr and, when there is one, settings"
+    )
+    assert [row["seq"] for row in result["checks"]] == list(range(1, len(kinds) + 1)), (
+        "008 FR-001: seq continues onto the scope row"
+    )
+    assert _scope_rows(result) == _SCOPE_PASS, (
+        "008 FR-001: a diff with nothing offending gives one pass row with a null ref"
+    )
+    assert result["outcome"] == "delivered", "008 SC-005: the verdict is as before"
+    with open(fake.log_path, encoding="utf-8") as log:
+        methods = [json.loads(line)["method"] for line in log]
+    assert (
+        "changes" in methods
+        and "run_commands" in methods
+        and methods.index("changes") < methods.index("run_commands")
+    ), (
+        "specs/008-scope-check/contracts/verification.md, 'Order of reads in evaluate': "
+        "changes is read before any verify command runs (session-written code), "
+        f"got {methods}"
+    )
+
+
+def test_scope_fails_one_row_per_offending_path_in_byte_order(tmp_path):
+    # In code point order the surrogate (raw byte ff) would sort before the emoji (f0 ...).
+    fake = _changed_repository(
+        tmp_path,
+        _modified("\udcff/conftest.py"),
+        _removed("tests/test_old.py"),
+        _modified("\U0001f600/conftest.py"),
+        _added("tests/test_new.py"),
+        _modified("my tests/conftest.py"),
+        _modified("tests/test_kept.py"),
+        _modified("Makefile"),
+        _removed("src/app.py"),
+        _added(".claude/settings.json"),
+    )
+
+    result = _evaluate(_file_predicate(), BRANCH, fake)
+
+    assert _scope_rows(result) == [
+        (".claude/settings.json", "fail", _PROTECTED, 6),
+        ("Makefile", "fail", _PROTECTED, 6),
+        (r"my\x20tests/conftest.py", "fail", _PROTECTED, 6),
+        ("tests/test_old.py", "fail", "test_removed", 6),
+        (r"\xf0\x9f\x98\x80/conftest.py", "fail", _PROTECTED, 6),
+        (r"\xff/conftest.py", "fail", _PROTECTED, 6),
+    ], (
+        "008 FR-005, FR-007, FR-012: one fail row per offending path, in the path's byte "
+        "order, with the escaped ref and found set to the total"
+    )
+    assert [row["seq"] for row in result["checks"]] == list(range(1, 11)), (
+        "008 FR-001: seq continues over every scope row"
+    )
+    assert result["outcome"] == "partial", (
+        "008 SC-002: an offending path blocks delivery"
+    )
+
+
+@pytest.mark.parametrize(
+    "allow_paths, offending",
+    [
+        pytest.param(["pkg/conftest.py", "tests/test_a.py"], [], id="exact-paths"),
+        pytest.param(["pkg/", "tests/"], [], id="directory-entries"),
+        pytest.param(["pkg/conftest.py"], [1], id="one-of-two"),
+        pytest.param(["pkg", "tests"], [0, 1], id="parent-without-slash"),
+        pytest.param(["Pkg/conftest.py", "Tests/"], [0, 1], id="different-case"),
+        pytest.param([], [0, 1], id="empty"),
+    ],
+)
+def test_scope_reads_allow_paths_from_the_predicate(tmp_path, allow_paths, offending):
+    fake = _changed_repository(
+        tmp_path, _modified("pkg/conftest.py"), _removed("tests/test_a.py")
+    )
+    both = [("pkg/conftest.py", _PROTECTED), ("tests/test_a.py", "test_removed")]
+
+    result = _evaluate(_file_predicate(allow_paths=allow_paths), BRANCH, fake)
+
+    expected = [
+        (both[i][0], "fail", both[i][1], len(offending)) for i in offending
+    ] or _SCOPE_PASS
+    assert _scope_rows(result) == expected, (
+        f"008 SC-003: scope rows with allow_paths {allow_paths}"
+    )
+    assert result["outcome"] == ("partial" if offending else "delivered")
+
+
+def test_scope_stores_at_most_100_rows_with_cut_refs(tmp_path):
+    # Each space escapes to four bytes, so the 200-byte cut falls inside an escape.
+    changed = [_removed(f"tests/{n:04d}{' ' * 60}.py") for n in range(4999, -1, -1)]
+    fake = _changed_repository(tmp_path, *changed)
+
+    started = time.perf_counter()
+    result = _evaluate(_file_predicate(), BRANCH, fake)
+    elapsed = time.perf_counter() - started
+
+    rows = _scope_rows(result)
+    assert len(rows) == 100, (
+        f"008 FR-012, SC-006: 5,000 offending paths store 100 scope rows, got {len(rows)}"
+    )
+    escaped_spaces = r"\x20" * 60
+    assert rows == [
+        (f"tests/{n:04d}{escaped_spaces}"[:200], "fail", "test_removed", 5000)
+        for n in range(100)
+    ], (
+        "008 FR-012: the first 100 paths in byte order, each escaped text cut at 200 "
+        "bytes, with found=5000"
+    )
+    assert elapsed < 1.0, (
+        f"008 SC-006: under 1 s on the fake port, took {elapsed:.2f} s"
+    )
+
+
+@pytest.mark.parametrize(
+    "collected, tip, base_is_ancestor, count, expected",
+    [
+        pytest.param(
+            "factory/other",
+            HEAD,
+            True,
+            1,
+            [(None, "not_evaluated", "branch_failed", None)],
+            id="branch-mismatch",
+        ),
+        pytest.param(
+            BRANCH,
+            None,
+            True,
+            1,
+            [(None, "not_evaluated", "branch_failed", None)],
+            id="branch-missing",
+        ),
+        pytest.param(
+            BRANCH,
+            HEAD,
+            False,
+            1,
+            [(None, "not_evaluated", "commits_failed", None)],
+            id="base-not-ancestor",
+        ),
+        pytest.param(
+            BRANCH,
+            HEAD,
+            True,
+            0,
+            [("conftest.py", "fail", _PROTECTED, 1)],
+            id="too-few-commits-still-evaluates",
+        ),
+    ],
+)
+def test_scope_after_a_failed_branch_or_commits_check(
+    tmp_path, collected, tip, base_is_ancestor, count, expected
+):
+    fake = _changed_repository(tmp_path, _modified("conftest.py"))
+    fake.answer("head", ("repo", collected), tip)
+    fake.answer("is_ancestor", ("repo", BASE, HEAD), base_is_ancestor)
+    fake.answer("count_commits", ("repo", BASE, HEAD), count)
+
+    result = _evaluate(_file_predicate(), collected, fake)
+
+    assert _scope_rows(result) == expected, "008 FR-013: the scope row of this case"
+    assert result["outcome"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "parts, collected, base_is_ancestor, expected",
+    [
+        *(
+            pytest.param(
+                {"allow_paths": value},
+                BRANCH,
+                True,
+                ("fail", "invalid_predicate"),
+                id=case_id,
+            )
+            for case_id, value in (
+                ("not-a-list", "conftest.py"),
+                ("null", None),
+                ("not-a-string", ["conftest.py", 1]),
+                ("dot-slash-entry", ["./conftest.py"]),
+                ("101-entries", ["conftest.py"] * 101),
+            )
+        ),
+        pytest.param(
+            {"allow_paths": ["/a"]},
+            BRANCH,
+            False,
+            ("fail", "invalid_predicate"),
+            id="before-commits-failed",
+        ),
+        pytest.param(
+            {"allow_paths": ["/a"]},
+            "factory/other",
+            True,
+            ("not_evaluated", "branch_failed"),
+            id="after-branch-failed",
+        ),
+        pytest.param(
+            {"min_commits_past_base": -1},
+            BRANCH,
+            False,
+            ("not_evaluated", "commits_failed"),
+            id="invalid-minimum-diverged-base",
+        ),
+    ],
+)
+def test_scope_invalid_allow_paths_and_precedence(
+    tmp_path, parts, collected, base_is_ancestor, expected
+):
+    fake = _changed_repository(tmp_path, _modified("conftest.py"))
+    fake.answer("head", ("repo", collected), HEAD)
+    fake.answer("is_ancestor", ("repo", BASE, HEAD), base_is_ancestor)
+
+    result = _evaluate(_file_predicate(**parts), collected, fake)
+
+    assert _scope_rows(result) == [(None, *expected, None)], (
+        f"008 FR-009, FR-013: the scope row with {parts} on branch {collected!r}, "
+        f"base is ancestor: {base_is_ancestor}"
+    )
+    assert result["outcome"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "method, base_is_ancestor, expected",
+    [
+        pytest.param("is_ancestor", True, ("fail", "check_error"), id="is_ancestor"),
+        pytest.param("changes", True, ("fail", "check_error"), id="changes"),
+        pytest.param(
+            "changes",
+            False,
+            ("not_evaluated", "commits_failed"),
+            id="commits-failed-before-changes",
+        ),
+    ],
+)
+def test_scope_read_errors(tmp_path, method, base_is_ancestor, expected):
+    fake = _changed_repository(tmp_path)
+    fake.answer("is_ancestor", ("repo", BASE, HEAD), base_is_ancestor)
+    fake.answer(method, ("repo", BASE, HEAD), _GitReadFailed("secret text"))
+
+    result = _evaluate(_file_predicate(), BRANCH, fake)
+
+    assert _scope_rows(result) == [(None, *expected, None)], (
+        f"008 FR-013: the scope row when {method} raises, base is ancestor: "
+        f"{base_is_ancestor}"
+    )
+    assert result["outcome"] == "partial"
+
+
+class _BaseReads(FakeVerifier):
+    """Records the paths whose kind was asked at the base commit."""
+
+    def __init__(self, log_path):
+        super().__init__(log_path)
+        self.base_paths = []
+
+    def file_kind(self, repo, head, path):
+        if head == BASE:
+            self.base_paths.append(path)
+        return super().file_kind(repo, head, path)
+
+
+def _command_world(tmp_path, *changed, at_base=()):
+    """`_changed_repository` that records base reads; `at_base` scripts their answers."""
+    fake = _BaseReads(tmp_path / "command-calls.jsonl")
+    fake.answer("head", ("repo", BRANCH), HEAD)
+    fake.answer("is_ancestor", ("repo", BASE, HEAD), True)
+    fake.answer("count_commits", ("repo", BASE, HEAD), 1)
+    fake.answer("run_commands", ("ord_1",), [CommandResult("ran", 0, 5)])
+    fake.answer("changes", ("repo", BASE, HEAD), list(changed))
+    _put_file(fake, "report.md", "done\n")
+    for path, kind in at_base:
+        fake.answer("file_kind", ("repo", BASE, path), kind)
+    return fake
+
+
+def _with_command(cmd, expect="0"):
+    return _file_predicate(verify=[{"cmd": cmd, "expect": expect}])
+
+
+def test_scope_asks_base_only_for_arguments_that_match_a_changed_path(tmp_path):
+    fake = _command_world(
+        tmp_path,
+        _modified("scripts/verify.sh"),
+        _modified("src/app.py"),
+        at_base=[("scripts/verify.sh", "file")],
+    )
+    predicate = _with_command("./scripts/verify.sh -q tests/ other.py")
+
+    result = _evaluate(predicate, BRANCH, fake)
+
+    assert _scope_rows(result) == [("scripts/verify.sh", "fail", _PROTECTED, 1)], (
+        "008 SC-001, FR-004: editing the file a sealed command names as "
+        "./scripts/verify.sh fails"
+    )
+    assert set(fake.base_paths) == {"scripts/verify.sh"}, (
+        "specs/008-scope-check/research.md R2 and tasks.md T049: only an argument equal "
+        f"to a changed path is looked up at base, without its leading ./, got {fake.base_paths}"
+    )
+
+
+@pytest.mark.parametrize(
+    "cmd, changed, at_base, offending",
+    [
+        # A directory at base that became a link: only the base lookup can tell it existed.
+        pytest.param(
+            "bash ./checks",
+            [_removed("checks/run.sh"), Change("checks", "000000", "120000")],
+            [("checks", "unsafe")],
+            "checks",
+            id="directory-replaced-by-link",
+        ),
+        pytest.param(
+            "bash scripts/verify.sh",
+            [_added("Scripts/verify.sh")],
+            [("scripts/verify.sh", "file")],
+            "Scripts/verify.sh",
+            id="added-case-variant-of-a-base-file",
+        ),
+        pytest.param(
+            "./out/new.sh",
+            [_added("out/new.sh")],
+            [("out/new.sh", "absent")],
+            None,
+            id="absent-at-base",
+        ),
+    ],
+)
+def test_scope_protects_what_exists_at_base(tmp_path, cmd, changed, at_base, offending):
+    fake = _command_world(tmp_path, *changed, at_base=at_base)
+
+    result = _evaluate(_with_command(cmd), BRANCH, fake)
+
+    expected = [(offending, "fail", _PROTECTED, 1)] if offending else _SCOPE_PASS
+    rule = (
+        "a lookup answer other than absent protects the path"
+        if offending
+        else "an added file whose lookup answers absent is not protected"
+    )
+    assert _scope_rows(result) == expected, (
+        f"008 FR-004: command {cmd!r}, at base {at_base}: {rule}"
+    )
+
+
+def test_scope_protects_command_files_when_commands_do_not_run(tmp_path):
+    fake = _command_world(
+        tmp_path,
+        _modified("scripts/verify.sh"),
+        at_base=[("scripts/verify.sh", "file")],
+    )
+    fake.answer("count_commits", ("repo", BASE, HEAD), 0)
+
+    result = _evaluate(_with_command("./scripts/verify.sh"), BRANCH, fake)
+
+    assert _scope_rows(result) == [("scripts/verify.sh", "fail", _PROTECTED, 1)], (
+        "008 FR-004, FR-013: too_few_commits stops the commands, not the scope rules"
+    )
+
+
+def test_scope_base_lookup_error_is_check_error(tmp_path):
+    fake = _command_world(
+        tmp_path,
+        _modified("scripts/verify.sh"),
+        at_base=[("scripts/verify.sh", _GitReadFailed("secret text"))],
+    )
+
+    result = _evaluate(_with_command("./scripts/verify.sh"), BRANCH, fake)
+
+    assert _scope_rows(result) == [(None, "fail", "check_error", None)], (
+        "008 FR-013: a raise from the base lookup is one check_error row"
+    )
+    assert result["outcome"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "cmd, expect",
+    [
+        pytest.param("./scripts/verify.sh 'x", "0", id="unbalanced-quote"),
+        pytest.param("./scripts/verify.sh", "zero", id="bad-expect"),
+    ],
+)
+def test_scope_malformed_command_names_nothing(tmp_path, cmd, expect):
+    fake = _command_world(
+        tmp_path,
+        _modified("scripts/verify.sh"),
+        at_base=[("scripts/verify.sh", "file")],
+    )
+
+    result = _evaluate(_with_command(cmd, expect), BRANCH, fake)
+
+    assert _scope_rows(result) == _SCOPE_PASS, (
+        "specs/008-scope-check/plan.md, 'Commands are split once': the malformed entry "
+        f"{cmd!r} expecting {expect!r} names nothing"
+    )
+    assert fake.base_paths == [], (
+        "specs/008-scope-check/plan.md, 'Commands are split once': nothing is looked up "
+        "for a malformed entry"
+    )
+    assert [_verdict(row) for row in result["checks"] if row["kind"] == "verify"] == [
+        ("verify", "fail", "invalid_predicate")
+    ], "plan.md, 'Commands are split once': a malformed entry fails its own row"
+    assert result["outcome"] == "partial", "006 FR-004: that order cannot pass"
+
+
+@pytest.mark.parametrize(
+    "settings_unchanged, changed, settings_row, scope_rows",
+    [
+        pytest.param(
+            False,
+            [],
+            ("fail", "SETTINGS_CHANGED"),
+            _SCOPE_PASS,
+            id="changed-settings-leave-scope",
+        ),
+        pytest.param(
+            True,
+            [_added(".claude/settings.json")],
+            ("pass", None),
+            [(".claude/settings.json", "fail", _PROTECTED, 1)],
+            id="offending-path-leaves-settings",
+        ),
+    ],
+)
+def test_scope_and_settings_are_judged_apart(
+    tmp_path, settings_unchanged, changed, settings_row, scope_rows
+):
+    fake = _changed_repository(tmp_path, *changed)
+    outputs = SimpleNamespace(settings_unchanged=settings_unchanged)
+
+    result = _evaluate(_file_predicate(), BRANCH, fake, outputs=outputs)
+
+    assert _scope_rows(result) == scope_rows, "008 FR-014: scope ignores settings"
+    assert [
+        (row["outcome"], row["reason"])
+        for row in result["checks"]
+        if row["kind"] == "settings"
+    ] == [settings_row], "008 FR-014: settings is decided by its own input alone"
