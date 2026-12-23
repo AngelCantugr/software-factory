@@ -19,6 +19,7 @@ PORT_PARAMETERS = {
     "file_kind": ["repo", "head", "path"],
     "file_size": ["repo", "head", "path"],
     "read_file": ["repo", "head", "path"],
+    "changes": ["repo", "base", "head"],
     "run_commands": [
         "repo",
         "head",
@@ -217,3 +218,29 @@ def test_fake_verifier_is_scriptable_and_counts(tmp_path, monkeypatch):
         "FR-017: run_commands must return after the gate opens"
     )
     assert outcome == [results]
+
+
+def test_fake_verifier_answers_no_changes_unless_scripted(tmp_path):
+    log = tmp_path / "changes.jsonl"
+    fake = fakes.FakeVerifier(log)
+    assert callable(getattr(fake, "changes", None)), (
+        "FR-017: FakeVerifier must define changes(repo, base, head)"
+    )
+
+    assert fake.changes("/repo", "base", "tip") == [], (
+        "FR-017: the fake must answer changes with [] when nothing is scripted"
+    )
+    scripted = [
+        port.Change("tests/test_a.py", "100644", "000000"),
+        port.Change(".github/workflows/ci.yml", "000000", "100644"),
+    ]
+    fake.answer("changes", ("/repo", "base", "tip"), scripted)
+    assert fake.changes("/repo", "base", "tip") == scripted, (
+        "FR-017: the fake must answer changes with the scripted list"
+    )
+    assert fake.changes("/repo", "base", "other-tip") == [], (
+        "FR-017: a scripted answer belongs to its own (repo, base, head) only"
+    )
+    assert [r.get("method") for r in _records(log)] == ["changes"] * 3, (
+        "FR-017: every changes call must be logged once, like every other port call"
+    )

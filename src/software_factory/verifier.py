@@ -43,6 +43,12 @@ class Verifier(Protocol):
 
     def count_commits(self, repo: str, base: str, head: str) -> int: ...
 
+    def changes(self, repo: str, base: str, head: str) -> list[Change]:
+        """One entry per path that differs between the two trees, with no rename pairing."""
+
+    def tree_paths(self, repo: str, rev: str) -> list[str]:
+        """Every path in the tree of `rev`, as git stores it."""
+
     def file_kind(self, repo: str, head: str, path: str) -> Literal["file", "absent", "unsafe"]: ...
 
     def file_size(self, repo: str, head: str, path: str) -> int: ...

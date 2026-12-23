@@ -107,6 +107,53 @@ The session can edit files in its own checkout and run read-only shell commands.
 commit: put tests in `--verify`, and the factory commits what the session leaves. The result is on the
 branch `factory/<order id>`; merging it is up to you.
 
+### What an order may not change: `scope`
+
+Verification compares the tree at the order's base commit with the tree at the head of its branch.
+The order ends `partial` when that difference does either of these:
+
+- **Changes a protected path** (`protected_path_changed`), matched ignoring case:
+  - anything named `.claude`, `.githooks`, `.husky` or `.circleci`, and anything under one;
+  - anything under `.github/workflows/`, and `.github` or `.github/workflows` itself turned into a
+    link or file;
+  - `.gitlab-ci.yml`, `.pre-commit-config.yaml` and `lefthook.yml` at the repository root (also
+    `lefthook.yaml`, `.lefthook.yml`, `.lefthook.yaml`);
+  - test and task runner config by file name, at any depth: `conftest.py`, `pytest.ini`, `tox.ini`,
+    `noxfile.py`, `Makefile`, `justfile`, `Taskfile.yml`, `jest.config.*`, `vite.config.*` and the
+    like (the closed list is in [spec 008](specs/008-scope-check/spec.md), FR-004);
+  - a path that a `--verify` command names as an argument and that exists at the base commit.
+    Dependency manifests such as `pyproject.toml` and `package.json` are not protected.
+  - an added or changed path that, or whose directory, differs from another one in the branch only
+    in letter case or Unicode form, since a case-insensitive checkout keeps one of the two.
+- **Removes a test file** (`test_removed`): deletes, renames, moves or replaces with a non-file a
+  file that is under a `test`, `tests` or `__tests__` directory or has a test name such as
+  `test_*.py` or `*.spec.ts` (FR-006). Adding or editing a test is fine.
+
+When an order is meant to do one of these, allow it at placement with `--allow-path`, once per entry:
+
+```bash
+sf order new ... --allow-path .github/workflows/ --allow-path tests/test_old.py
+# ... allow_paths=.github/workflows/ tests/test_old.py
+```
+
+An entry is an exact repository-relative path, or a directory ending in `/` that covers everything
+under it. There are no other wildcards, and case matters. Pass the raw name; `sf` prints it escaped
+(a space shows as `\x20`). `order new` and `order seal` both print the list (`[]` when empty). It is
+what switches the check off, so read it before you approve the dispatch.
+
+`sf order status` shows up to 10 offending paths (`scope_fail_1=test_removed tests/test_a.py`) and
+`scope_more=+N more` for the rest. A sealed order's list cannot be changed and a verification is not
+run again: **to fix a scope failure, place the order again with the path allowed.** The check looks
+at paths and file types only, so it does not notice a test that was emptied or skipped.
+
+`scope` does not protect:
+
+- a file reached through a symlink that was already at the base commit, a directory argument such as
+  `tests/`, or a path inside a quoted script such as `bash -c "..."`;
+- against a session that rewrites git's internal object files in the source repository: git does not
+  re-hash the trees it reads, so the difference can come out empty. Closing this needs the session
+  to be sandboxed (issue 72).
+
 Other commands:
 
 | Command | What it does |

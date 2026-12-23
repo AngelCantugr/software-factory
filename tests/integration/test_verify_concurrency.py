@@ -48,8 +48,9 @@ FIELDS = {
     "memories": [],
     "conventions": "",
 }
-# branch, commits, one verify, two tasks, report, pr (spec.md Story 1 scenario 1).
-CHECK_ROWS = 7
+# branch, commits, one verify, two tasks, report, pr (spec.md Story 1 scenario 1), then the
+# `scope` row that 008 FR-001 appends.
+CHECK_ROWS = 8
 VERDICTS = ("delivered", "partial")
 FAKE_PGID = 424242  # only ever recorded: FakeVerifier signals nothing
 FAKE_PGID_STARTED = "Thu Jan  1 12:00:00 2026"

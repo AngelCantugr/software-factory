@@ -8,13 +8,17 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.runner import Outputs, Poll
+from software_factory.verification_checks import evaluate
+from software_factory.verifier import VerifyLimits
 from software_factory.verifiers.local_git import LocalGitVerifier
 from tests.fakes.runner import FakeRunner
 from tests.support import raw_db
@@ -178,6 +182,8 @@ def test_story_one_on_a_real_repository(
         ("task", "T2", "pass", None),
         ("report", None, "pass", None),
         ("pr", None, "skipped", "pr_optional"),
+        # 008 FR-001: nothing these branches change is outside the order's scope.
+        ("scope", None, "pass", None),
     ]
     command_failed = [
         ("verify", "0", "fail", "wrong_exit_code") if row[0] == "verify" else row
@@ -225,3 +231,70 @@ def test_story_one_on_a_real_repository(
         "one run for each order with work (FR-005)"
     )
     assert _refs(repo) == refs_before, "verify never changes a branch or tag (FR-002)"
+
+
+def test_five_thousand_offending_paths_on_a_real_repository(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))  # as above
+    repo = tmp_path / "source-repo"
+    (repo / "tests").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    for number in range(5000):
+        (repo / "tests" / f"{number:04d}.py").write_text("")
+    base = _commit(repo, "base", {"report.md": "done\n"})
+    _git(repo, "rm", "-r", "-q", "tests")
+    _git(repo, "commit", "-q", "-m", "remove every test")
+    predicate = {
+        "branch": "main",
+        "min_commits_past_base": 1,
+        "verify": [],
+        "tasks": [],
+        "pr": "optional",
+        "report_path": "report.md",
+    }
+    verifier = LocalGitVerifier(
+        root=tmp_path / "verify-root", runner_home=tmp_path / "verify-home"
+    )
+    # No command is listed, so the budget is never spent.
+    budget = SimpleNamespace(
+        order_id="ord_1",
+        token="t",
+        limits=VerifyLimits(),
+        seconds_left=60,
+        on_group=lambda pgid, started_at: None,
+    )
+
+    started = time.perf_counter()
+    result = evaluate(predicate, "main", str(repo), base, verifier, budget)
+    elapsed = time.perf_counter() - started
+
+    scope = [check for check in result["checks"] if check["kind"] == "scope"]
+    assert [
+        (row["ref"], row["outcome"], row["reason"], row["found"]) for row in scope
+    ] == [
+        (f"tests/{number:04d}.py", "fail", "test_removed", 5000)
+        for number in range(100)
+    ], "008 FR-012: the first 100 paths in byte order, with found=5000"
+    assert result["outcome"] == "partial"
+    assert elapsed < 5.0, (
+        f"008 SC-006: under 5 s on a real repository, took {elapsed:.2f} s"
+    )
+
+
+def test_tree_paths_lists_colliding_names_from_the_tree(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "blob").write_text("x")
+    blob = _git(repo, "hash-object", "-w", "blob")
+    names = ["Scripts/verify.sh", "name with\nnewline", "scripts"]
+    for name in names:
+        entry = f"100644,{blob},{name}"
+        _git(repo, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", entry)
+    tree = _git(repo, "write-tree")
+    adapter = LocalGitVerifier(root=tmp_path / "root", runner_home=tmp_path / "home")
+
+    assert sorted(adapter.tree_paths(str(repo), tree)) == names, (
+        "008 FR-019: every tree path, as git stores it"
+    )

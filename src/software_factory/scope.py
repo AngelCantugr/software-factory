@@ -129,17 +129,18 @@ def offences(
     argvs: list[list[str]],
     existing: Collection[str],
     allow_paths: list[str],
+    colliding: Collection[str] = (),
 ) -> list[tuple[str, str]]:
     """Return ``(path, reason)`` for each change outside the order's scope, in path byte order.
 
     ``argvs`` are the verify commands already split, and ``existing`` the arguments found at
-    base; neither carries a leading ``./``.
+    base; neither carries a leading ``./``. ``colliding`` is what ``colliding_paths`` found.
     """
     named = _command_named_paths(changes, argvs, existing)
     found = []
     for change in changes:
         # Protection is tested first: a protected test file is reported once, as protected.
-        if _is_protected(change.path, named):
+        if change.path in colliding or _is_protected(change.path, named):
             reason = "protected_path_changed"
         elif _is_removed_test(change):
             reason = "test_removed"
@@ -152,15 +153,52 @@ def offences(
     )
 
 
+def colliding_paths(changes: list[Change], head_paths: list[str]) -> set[str]:
+    """Changed paths that a checkout of head would merge with another spelling (FR-019).
+
+    A file system that ignores case or Unicode form keeps one entry for both, so a new link
+    or file can stand in for a protected directory without sharing its spelling. Only the
+    head tree counts: a clash the base already had can still be changed to the same end.
+    """
+    spellings: dict[str, set[str]] = {}
+    for path in head_paths:
+        for prefix in _prefixes(path):
+            spellings.setdefault(checkout_name(prefix), set()).add(prefix)
+    return {
+        change.path
+        for change in changes
+        if change.head_mode != ABSENT_MODE
+        and any(
+            len(spellings.get(checkout_name(prefix), ())) > 1
+            for prefix in _prefixes(change.path)
+        )
+    }
+
+
+def _prefixes(path: str) -> list[str]:
+    """``a/b/c`` as ``a``, ``a/b`` and ``a/b/c``."""
+    components = path.split("/")
+    return ["/".join(components[:end]) for end in range(1, len(components) + 1)]
+
+
+def checkout_name(path: str) -> str:
+    """``path`` folded so that spellings a checkout may treat as one file compare equal."""
+    return unicodedata.normalize(
+        "NFD", unicodedata.normalize("NFD", path).casefold()
+    )
+
+
 def _command_named_paths(
     changes: list[Change], argvs: list[list[str]], existing: Collection[str]
 ) -> set[str]:
-    """Casefolded arguments of the verify commands that name something at base (FR-004(b))."""
-    arguments = {argument.casefold() for argv in argvs for argument in argv}
-    at_base = {path.casefold() for path in existing}
-    # A command may spell a changed path in another case than the tree does.
+    """Arguments of the verify commands that name something at base (FR-004(b)), folded."""
+    arguments = {checkout_name(argument) for argv in argvs for argument in argv}
+    at_base = {checkout_name(path) for path in existing}
+    # A command may spell a changed path in another case or Unicode form than the tree does.
     at_base.update(
-        change.path.casefold() for change in changes if change.base_mode != ABSENT_MODE
+        checkout_name(change.path)
+        for change in changes
+        if change.base_mode != ABSENT_MODE
     )
     return arguments & at_base
 
@@ -175,7 +213,7 @@ def _is_protected(path: str, named: set[str]) -> bool:
         or any(
             fnmatchcase(components[-1], pattern) for pattern in VERIFY_CONFIG_PATTERNS
         )
-        or folded in named
+        or checkout_name(path) in named
     )
 
 

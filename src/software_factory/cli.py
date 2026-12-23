@@ -37,6 +37,7 @@ VERIFY_ROOT_NAME = "verify"
 STORE_NAME = "factory.db"
 DEFAULT_RUNNER = "claude@local"
 MAX_SOURCE_BYTES = 256 * 1024
+MAX_SCOPE_LINES = 10
 _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 
 # The clock handed to the core; ``None`` lets the core use UTC now. Tests and callers may inject one.
@@ -278,6 +279,21 @@ def _teardown_field(core: OrderCore, order_id: str, status: str) -> tuple[str, R
     return "done", None
 
 
+def _scope_failures(checks: Sequence[Mapping[str, object]]) -> dict[str, str]:
+    """The ``scope_fail_<i>`` lines of the failing scope rows, then ``scope_more`` (008 FR-015)."""
+    failed = [check for check in checks if check["kind"] == "scope" and check["outcome"] == "fail"]
+    shown = failed[:MAX_SCOPE_LINES]
+    # A row's `ref` is stored already escaped; a row without one has its reason alone.
+    lines = {
+        f"scope_fail_{number}": " ".join(filter(None, (check["reason"], check["ref"])))
+        for number, check in enumerate(shown, start=1)
+    }
+    # `found` counts every offence, including those past the stored rows; a path-less row has none.
+    if shown and (found := shown[0]["found"]) is not None and found > len(shown):
+        lines["scope_more"] = f"+{found - len(shown)} more"
+    return lines
+
+
 def _order_status(args) -> Mapping[str, object]:
     """Advance the order as its status calls for, then print where it stands (FR-005)."""
     core, order_id = _core(), args.order_id
@@ -298,6 +314,7 @@ def _order_status(args) -> Mapping[str, object]:
     if verification is not None:
         counts = Counter(check["outcome"] for check in verification["checks"])
         fields.update({f"checks_{outcome}": count for outcome, count in sorted(counts.items())})
+        fields.update(_scope_failures(verification["checks"]))
     fields["teardown"] = teardown
     if status == "failed" and order.get("reason") in _SETUP_REASONS:
         fields["next"] = "sf runner setup"

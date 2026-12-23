@@ -373,6 +373,12 @@ NAMED_PATH_CASES = {
         [],
         [SCRIPT],
     ),
+    "command_spelled_in_another_unicode_form": (
+        [modified("scripts/verificacio\u0301n.sh")],
+        [["bash", "scripts/verificaci\u00f3n.sh"]],
+        [],
+        ["scripts/verificacio\u0301n.sh"],
+    ),
     "directory_replaced_by_link": (
         [added("ci", LINK), removed("ci/run.sh")],
         [["bash", "ci"]],

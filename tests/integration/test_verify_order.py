@@ -277,7 +277,7 @@ def _rows(checks):
 
 
 def _expected_rows(**changed):
-    """The 7 rows of ``PREDICATE`` on a run that meets it, with the named rows replaced."""
+    """The 8 rows of ``PREDICATE`` on a run that meets it, with the named rows replaced."""
     rows = {
         "branch": ("branch", None, "pass", None),
         "commits": ("commits", None, "pass", None),
@@ -286,6 +286,8 @@ def _expected_rows(**changed):
         "t2": ("task", "T2", "pass", None),
         "report": ("report", None, "pass", None),
         "pr": ("pr", None, "skipped", "pr_optional"),
+        # 008 FR-001: the appended row; the fake port reports no changed path.
+        "scope": ("scope", None, "pass", None),
     }
     for name, verdict in changed.items():
         rows[name] = (*rows[name][:2], *verdict)
@@ -377,6 +379,7 @@ def test_story_one_scenarios(tmp_path, fixed_clock, fixed_ids) -> None:
         t1=unseen,
         t2=unseen,
         report=unseen,
+        scope=unseen,  # 008 FR-013: no branch, so no diff to judge
     )
     _assert_verdict(gone, result, "partial", "core", None, rows)
     assert gone.commands_run() == 0, "an unresolved branch runs no command"
@@ -628,6 +631,7 @@ def test_get_verification_fixed_fields(tmp_path, fixed_clock, fixed_ids) -> None
         (5, "task", "T2", "pass", None, None, None, None, None),
         (6, "report", None, "pass", None, None, None, None, None),
         (7, "pr", None, "skipped", "pr_optional", None, None, None, None),
+        (8, "scope", None, "pass", None, None, None, None, None),
     ]
     expected = {
         "order_id": world.order_id,

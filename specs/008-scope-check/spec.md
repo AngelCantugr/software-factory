@@ -312,7 +312,8 @@ rows to the scenarios above.
   `.mocharc.*`, `karma.conf.*`. A runner-config name outside this closed list is not watched. (b) A repository path that a sealed `verify[].cmd`, split into
   arguments as 006 splits it, names as an argument (every element counts, the first included): after
   removing a leading `./`, an argument that exists at `base_sha`, whatever its type. A changed
-  path equal to it ignoring case is protected, so a case-variant copy cannot stand in for it.
+  path equal to it ignoring case and Unicode form (NFD, then case folding) is protected, so a
+  case-variant or differently composed copy cannot stand in for it (amended: A-002).
   Dependency manifests (`pyproject.toml`, `package.json`,
   `Cargo.toml`, `go.mod`, `setup.cfg`) MUST NOT be protected by this rule. Rule (b) protects a test file that a
   sealed command names (`pytest tests/test_a.py`): modifying it is a `protected_path_changed`, not a
@@ -391,6 +392,11 @@ rows to the scenarios above.
   run, a real model call that costs money), MUST run User Story 5 once; the `test_removed` verdict is covered by the adapter tests on real
   temporary repositories, not by a paid run. It is never part of the default
   suite.
+- **FR-019** (amended: A-001): A changed path that exists at head MUST be a
+  `protected_path_changed` offence when it, or a directory of it, differs from another path or
+  directory of the head tree only after Unicode NFD normalisation and case folding. A clash the
+  base already had does not exempt a changed path. FR-008 applies to it as to any offence.
+  A session that rewrites git objects in the source repository is not detected.
 
 ### Amendments to earlier specs
 

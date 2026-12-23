@@ -36,6 +36,12 @@ class FakeVerifier:
     def count_commits(self, repo, base, head):
         return self._call("count_commits", (repo, base, head))
 
+    def changes(self, repo, base, head):
+        return self._call("changes", (repo, base, head), default=[])
+
+    def tree_paths(self, repo, rev):
+        return self._call("tree_paths", (repo, rev), default=[])
+
     def file_kind(self, repo, head, path):
         return self._call("file_kind", (repo, head, path))
 

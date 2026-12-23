@@ -852,3 +852,125 @@ def test_order_seal_json_gives_allow_paths_as_an_array(case, journey, capsys):
     assert status == 0, f"setup: order seal --json failed: {out + err!r}"
     obj = json.loads(out)
     assert obj.get("allow_paths") == printed, f"FR-011: --json allow_paths must be the array {printed}; got {out!r}"
+
+
+# ---------------------------------------------------------------------------------------------------
+# The `scope_fail_<i>` and `scope_more` lines of `order status` (008 FR-015, contracts/cli.md).
+# Expected lines are written by hand; rows come in the byte order of the raw paths.
+# ---------------------------------------------------------------------------------------------------
+
+DELETED_TEST = "tests/test_a.py"
+
+
+def _finish_touching(journey, order_id, add=(), delete=()):
+    """Like ``_finish_run``, with the branch also adding ``add`` and deleting ``delete``."""
+    repo = Path.cwd()
+    _git(repo, "checkout", "-q", "-b", f"factory/{order_id}")
+    for path in ("report.md", *add):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text("done\n")
+    for path in delete:
+        (repo / path).unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "work")
+    _git(repo, "checkout", "-q", "-")
+    journey.fake.poll_returns(Poll("finished", None))
+    journey.fake.collect_returns(Outputs(f"factory/{order_id}", str(repo)))
+
+
+def _scope_lines(fields):
+    return {key: value for key, value in fields.items() if key.startswith("scope_")}
+
+
+def _workflows(count):
+    return [f".github/workflows/w{number:03}.yml" for number in range(count)]
+
+
+def _protected(paths):
+    return [f"protected_path_changed {path}" for path in paths]
+
+
+# (added paths, deleted paths, the lines shown, `scope_more`, stored `scope` rows)
+SCOPE_LINE_CASES = {
+    "both-reasons-escaped": (
+        [".github/workflows/a b.yml"],
+        [DELETED_TEST],
+        [r"protected_path_changed .github/workflows/a\x20b.yml", "test_removed tests/test_a.py"],
+        None,
+        2,
+    ),
+    "ten": (_workflows(10), [], _protected(_workflows(10)), None, 10),
+    "eleven": (_workflows(11), [], _protected(_workflows(10)), "+1 more", 11),
+    # Past the 100 stored rows, N counts from `found`, not from the rows.
+    "past-the-row-cap": (_workflows(120), [], _protected(_workflows(10)), "+110 more", 100),
+}
+
+
+@pytest.mark.parametrize("case", list(SCOPE_LINE_CASES))
+def test_status_names_the_offending_paths_of_a_partial_order(case, journey, capsys):
+    # FR-015, SC-007 (contracts/cli.md `sf order status ID`).
+    added, deleted, shown, more, stored_rows = SCOPE_LINE_CASES[case]
+    repo = Path.cwd()
+    (repo / "tests").mkdir()
+    (repo / DELETED_TEST).write_text("def test_a():\n    pass\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a test at base")
+    order_id = _dispatched(capsys, journey, deliverable=True)
+    _finish_touching(journey, order_id, added, deleted)
+    want = {f"scope_fail_{number}": line for number, line in enumerate(shown, start=1)}
+    if more is not None:
+        want["scope_more"] = more
+
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+
+    assert status == 0 and fields.get("status") == "partial", f"setup: offending paths make the order partial; got {text!r}"
+    read = _test_core(journey).get_verification("core", order_id)["verification"]["checks"]
+    rows = [check for check in read if check["kind"] == "scope"]
+    assert len(rows) == stored_rows, f"FR-015: the read operation returns every stored scope row ({stored_rows}); got {len(rows)}"
+    assert _scope_lines(fields) == want, (
+        f"FR-015/SC-007: `order status` must name each offending path, at most 10, then `+N more`: want {want}; got {text!r}"
+    )
+    keys = list(fields)
+    last_count = max(i for i, key in enumerate(keys) if key.startswith("checks_"))
+    assert keys[last_count + 1 : last_count + 1 + len(want)] == list(want), (
+        f"contracts/cli.md: the scope lines follow the checks_* lines, in order; got {text!r}"
+    )
+
+    status = cli.main(["order", "status", order_id, "--json"])
+    out, err = capsys.readouterr()
+    assert status == 0, f"setup: order status --json failed: {out + err!r}"
+    got = _scope_lines(json.loads(out))
+    assert got == want, f"FR-015: --json carries the same scope keys and values: want {want}; got {out!r}"
+
+
+def test_status_shows_a_path_less_scope_failure_as_its_reason_alone(journey, capsys, monkeypatch):
+    # FR-015: a failing row with no path (`check_error`) has its reason and no `scope_more`.
+    order_id = _build_finished(capsys, journey)
+
+    def unreadable(self, *args, **kwargs):
+        raise RuntimeError("git read failed")
+
+    monkeypatch.setattr(LocalGitVerifier, "changes", unreadable)
+
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+
+    assert status == 0 and fields.get("status") == "partial", f"setup: a failing scope row makes the order partial; got {text!r}"
+    assert _scope_lines(fields) == {"scope_fail_1": "check_error"}, (
+        f"FR-015: a path-less failing row prints its reason alone, without scope_more; got {text!r}"
+    )
+
+
+def test_status_has_no_line_for_a_scope_row_not_evaluated(journey, capsys):
+    # FR-015: a `not_evaluated` row shows only in the outcome counts.
+    order_id = _build_finished(capsys, journey)
+    journey.fake.collect_returns(Outputs("factory/no-such-branch", str(Path.cwd())))
+
+    status, fields, text = _sf(capsys, "order", "status", order_id)
+
+    assert status == 0 and "checks_not_evaluated" in fields, f"setup: a verified order with rows not evaluated; got {text!r}"
+    with raw(journey.home) as conn:
+        rows = conn.execute(
+            "SELECT outcome, reason FROM verification_checks WHERE order_id = ? AND kind = 'scope'", (order_id,)
+        ).fetchall()
+    assert [tuple(row) for row in rows] == [("not_evaluated", "branch_failed")], f"setup: the scope row is not evaluated; got {rows}"
+    assert _scope_lines(fields) == {}, f"FR-015: a not_evaluated scope row has no line; got {text!r}"
