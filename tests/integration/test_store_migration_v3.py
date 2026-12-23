@@ -178,10 +178,10 @@ def whole_store(root, tables):
 
 
 def assert_complete_v3(root, old_triggers, old_rows):
-    """Version 3 per data-model.md: every old row and trigger kept, `artefacts` new and empty."""
+    """What version 3 added, per data-model.md, on a store now at version 4: every old row and trigger kept, `artefacts` new and empty."""
     with raw(root) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == 3, f"the store must be at schema version 3, got {version}"
+        assert version == 4, f"the store must be at schema version 4, got {version}"
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert tables == set(V3_TABLES), f"version 3 is the version 2 tables plus artefacts, got {sorted(tables)}"
         assert conn.execute("SELECT count(*) FROM artefacts").fetchone()[0] == 0, "artefacts must start empty"
@@ -216,7 +216,7 @@ def test_v2_migrates_unchanged_in_time(store_root):
     try:
         store = SqliteStore(store_root)
     except FactoryError as exc:
-        pytest.fail(f"opening a version 2 store must migrate it to version 3 (FR-019), refused with {exc.code}")
+        pytest.fail(f"opening a version 2 store must migrate it to version 4 (FR-016), refused with {exc.code}")
     elapsed = time.monotonic() - started
     store.close()
 
@@ -239,7 +239,7 @@ def test_v3_migration_faults_races_and_idempotence(tmp_path):
             f"a kill at migrate:before must leave the version {version} store unchanged"
         )
 
-        # A kill once it has committed leaves the whole of version 3.
+        # A kill once it has committed leaves the whole of version 4.
         root = tmp_path / f"v{version}-killed-after"
         build(root, 20)
         old_triggers, rows = triggers_of(root), stored_rows(root, tables)
@@ -265,9 +265,9 @@ def test_v3_migration_faults_races_and_idempotence(tmp_path):
         points = []
         SqliteStore(root, fault=points.append).close()
         assert not [p for p in points if p.startswith("migrate:")], (
-            f"reopening a version 3 store must run no migration, reached {points}"
+            f"reopening a version 4 store must run no migration, reached {points}"
         )
-        assert whole_store(root, V3_TABLES) == settled, "reopening a version 3 store must change nothing"
+        assert whole_store(root, V3_TABLES) == settled, "reopening a version 4 store must change nothing"
 
 
 def test_backup_before_in_place_upgrade(tmp_path):
@@ -294,13 +294,13 @@ def test_backup_before_in_place_upgrade(tmp_path):
         saved.close()
         contents = backup.read_bytes()
 
-        # A reopen of the now-v3 store writes no further backup and leaves this one alone.
+        # A reopen of the now-v4 store writes no further backup and leaves this one alone.
         SqliteStore(root).close()
-        assert sorted(p.name for p in root.glob("*.bak")) == [backup.name], "a v3 reopen must write no backup"
-        assert backup.read_bytes() == contents, "a v3 reopen must not touch the existing backup"
+        assert sorted(p.name for p in root.glob("*.bak")) == [backup.name], "a v4 reopen must write no backup"
+        assert backup.read_bytes() == contents, "a v4 reopen must not touch the existing backup"
 
     fresh = tmp_path / "fresh"
     SqliteStore(fresh).close()
     assert list(fresh.glob("*.bak")) == [], "a fresh store must write no backup"
     SqliteStore(fresh).close()
-    assert list(fresh.glob("*.bak")) == [], "reopening a fresh v3 store must write no backup"
+    assert list(fresh.glob("*.bak")) == [], "reopening a fresh v4 store must write no backup"

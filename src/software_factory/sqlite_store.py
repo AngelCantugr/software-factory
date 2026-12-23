@@ -28,7 +28,7 @@ from software_factory.safe_paths import open_root
 DB_NAME = "factory.db"
 SIDE_FILES = ("-journal", "-wal", "-shm")
 APPLICATION_ID = 0x53464F52  # "SFOR": marks the file as the factory's store
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MIN_SQLITE = (3, 38, 0)
 DEFAULT_WAIT_SECONDS = 5
 
@@ -39,9 +39,11 @@ _STATES = ", ".join(f"'{state}'" for state in TRANSITIONS)
 _ID_GLOB = "ord_" + "[0-9a-f]" * 16
 # The closed sets of verification results (specs/006-verification-results/data-model.md).
 _VERDICTS = "'delivered', 'partial'"
-# Version 2's kinds are frozen apart from the live set, so widening it cannot change v2's statements.
+# Each older version's kinds are frozen apart from the live set, so widening it cannot change that
+# version's statements.
 _CHECK_KINDS_V2 = "'branch', 'commits', 'verify', 'task', 'report', 'pr'"
-_CHECK_KINDS = f"{_CHECK_KINDS_V2}, 'settings'"
+_CHECK_KINDS_V3 = f"{_CHECK_KINDS_V2}, 'settings'"
+_CHECK_KINDS = f"{_CHECK_KINDS_V3}, 'scope'"
 _CHECK_OUTCOMES = "'pass', 'fail', 'skipped', 'not_evaluated'"
 _UNMET_OUTCOMES = "'fail', 'not_evaluated'"
 # The request hash of the row joined as ``r``; NULL, never an error, for a body that is no object.
@@ -232,6 +234,22 @@ def _verification_checks_triggers() -> list[str]:
     return statements
 
 
+def _verification_checks_rebuild(kinds: str) -> list[str]:
+    """Admit a new set of kinds: SQLite cannot alter a CHECK, so the table is rebuilt.
+
+    Rows are copied first, with no triggers to abort it, and the index and triggers are recreated
+    last (007 research R8). Safe with foreign keys on because nothing references the table.
+    """
+    return [
+        _verification_checks_table("verification_checks_new", kinds),
+        "INSERT INTO verification_checks_new SELECT order_id, seq, kind, ref, outcome, reason,"
+        " exit_code, duration_ms, found, needed FROM verification_checks",
+        "DROP TABLE verification_checks",
+        "ALTER TABLE verification_checks_new RENAME TO verification_checks",
+        *_verification_checks_triggers(),
+    ]
+
+
 def _v2_statements() -> list[str]:
     """The statements schema version 2 adds: verification results and the verify claim."""
     immutable = _abort("STORE_IMMUTABLE")
@@ -284,14 +302,7 @@ def _v3_statements() -> list[str]:
     """The statements schema version 3 adds: transcript artefacts and the ``settings`` check kind."""
     immutable = _abort("STORE_IMMUTABLE")
     statements = [
-        # The rebuild (research R8): copy first, with no triggers to abort it, and recreate the
-        # index and triggers last. Safe with foreign keys on because nothing references the table.
-        _verification_checks_table("verification_checks_new", _CHECK_KINDS),
-        "INSERT INTO verification_checks_new SELECT order_id, seq, kind, ref, outcome, reason,"
-        " exit_code, duration_ms, found, needed FROM verification_checks",
-        "DROP TABLE verification_checks",
-        "ALTER TABLE verification_checks_new RENAME TO verification_checks",
-        *_verification_checks_triggers(),
+        *_verification_checks_rebuild(_CHECK_KINDS_V3),
         """CREATE TABLE artefacts (
             order_id TEXT NOT NULL REFERENCES orders (order_id),
             seq INTEGER NOT NULL,
@@ -326,12 +337,22 @@ def _v3_statements() -> list[str]:
     return statements
 
 
-# Versions 1 and 2 are frozen: later schema changes go in a new list, never into these.
+def _v4_statements() -> list[str]:
+    """The statements schema version 4 adds: the ``scope`` check kind."""
+    return _verification_checks_rebuild(_CHECK_KINDS)
+
+
+# Versions 1 to 3 are frozen: later schema changes go in a new list, never into these.
 _SCHEMA_V1 = tuple(_v1_statements())
 _SCHEMA_V2 = tuple(_v2_statements())
 _SCHEMA_V3 = tuple(_v3_statements())
+_SCHEMA_V4 = tuple(_v4_statements())
 # What an in-place upgrade applies, keyed by the version the file is at.
-_MIGRATIONS = {1: (*_SCHEMA_V2, *_SCHEMA_V3), 2: _SCHEMA_V3}
+_MIGRATIONS = {
+    1: (*_SCHEMA_V2, *_SCHEMA_V3, *_SCHEMA_V4),
+    2: (*_SCHEMA_V3, *_SCHEMA_V4),
+    3: _SCHEMA_V4,
+}
 
 
 def _dumps_handle(handle):
@@ -591,7 +612,7 @@ class SqliteStore:
             self._fault(name)
 
     def _ensure_ready(self) -> None:
-        """Initialise an empty store, migrate a version 1 one, or confirm a ready one (R4).
+        """Initialise an empty store, migrate an older one, or confirm a ready one (R4).
 
         One connection, no events.
         """
@@ -613,7 +634,7 @@ class SqliteStore:
             user_version = conn.execute("PRAGMA user_version").fetchone()[0]
             if tables == 0 and application_id == 0 and user_version == 0:
                 self._point("init:before")
-                for statement in (*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3):
+                for statement in (*_SCHEMA_V1, *_SCHEMA_V2, *_SCHEMA_V3, *_SCHEMA_V4):
                     conn.execute(statement)
                 conn.execute(f"PRAGMA application_id = {APPLICATION_ID}")
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

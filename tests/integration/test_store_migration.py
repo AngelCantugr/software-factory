@@ -89,7 +89,7 @@ def assert_complete_v2(root):
     """A migrated store: the version 2 schema of data-model.md plus 007's `artefacts`, new tables empty."""
     with raw(root) as conn:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == 3, f"the store must be at schema version 3, got {version}"
+        assert version == 4, f"the store must be at schema version 4, got {version}"
         objects = conn.execute("SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall()
         tables = {name for kind, name, _, _ in objects if kind == "table"}
         assert tables == set(V1_TABLES) | set(NEW_TABLES), "migration adds exactly the version 2 and version 3 tables"
