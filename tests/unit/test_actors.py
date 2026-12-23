@@ -25,6 +25,8 @@ ALLOWED = {
     # 007 FR-002: operator-only core reads for the order CLI.
     "sealed_hash": {"operator"},
     "list_artefacts": {"operator"},
+    # 008 FR-011: the sealed allow list, readable by whoever may call get_order.
+    "get_allow_paths": {"model", "operator", "core"},
 }
 ACTORS = {"model", "operator", "core"}
 

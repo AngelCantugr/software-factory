@@ -23,6 +23,7 @@ from software_factory import cli_dispatch, cli_report, config, runner_home, user
 from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
+from software_factory.scope import allow_paths_problem, escape
 from software_factory.verifiers.local_git import LocalGitVerifier
 
 EXIT_OK = 0
@@ -125,6 +126,24 @@ def _read_source(raw: str, root: str) -> str:
         raise FactoryError(CliCode.INVALID_SOURCE) from None
 
 
+class _EntryList(list):
+    """Escaped entries: plain output lists them space separated (``[]`` when empty), ``--json`` as an array.
+
+    JSON rendering in plain output would double every backslash of the escapes.
+    """
+
+
+def _check_allow_paths(entries: list[str], base_sha: str) -> None:
+    """Refuse a value FR-009 refuses, or a directory at ``base_sha`` named without a trailing ``/``."""
+    # The value check runs first: git cannot take a NUL, and it reads ``./`` as relative to the working directory.
+    if allow_paths_problem(entries) or any(
+        # ``<commit>:<path>`` is read from the repository's root, whatever directory ``sf`` runs in.
+        not entry.endswith("/") and _git("cat-file", "-t", f"{base_sha}:{entry}") == "tree\n"
+        for entry in entries
+    ):
+        raise FactoryError(ReasonCode.INVALID_FIELD, field="allow_paths")
+
+
 def _order_new(args) -> Mapping[str, object]:
     """Freeze a draft at the working tree's HEAD; every refusal comes before the order is created."""
     if not args.intent:
@@ -146,6 +165,7 @@ def _order_new(args) -> Mapping[str, object]:
     brief = args.brief if args.source_path is None else _read_source(args.source_path, repo)
     if not brief:
         raise FactoryError(ReasonCode.MISSING_FIELD, field="brief")
+    _check_allow_paths(args.allow_path, base_sha)
     # What `claude@local` launches with (004 data-model "Launch args"); seal adds `branch`, which needs the order id.
     launch_args = {"brief": brief, "repo": repo, "base_sha": base_sha, "permission_mode": "dontAsk"}
     launch_description: dict[str, object] = {"model": model, "args": launch_args}
@@ -166,6 +186,7 @@ def _order_new(args) -> Mapping[str, object]:
                 "tasks": [],
                 "report_path": args.report,
                 "verify": [{"cmd": command, "expect": "0"} for command in args.verify],
+                "allow_paths": args.allow_path,
             },
         },
     )
@@ -174,12 +195,20 @@ def _order_new(args) -> Mapping[str, object]:
         "status": "draft",
         "base_sha": base_sha,
         "uncommitted_changes": str(dirty).lower(),
+        "allow_paths": _EntryList(map(escape, args.allow_path)),
     }
 
 
 def _order_seal(args) -> Mapping[str, object]:
-    request_hash = _core().seal_order(OPERATOR, args.order_id)
-    return {"order_id": args.order_id, "status": "sealed", "request_hash": request_hash}
+    core = _core()
+    request_hash = core.seal_order(OPERATOR, args.order_id)
+    return {
+        "order_id": args.order_id,
+        "status": "sealed",
+        "request_hash": request_hash,
+        # Read back from the sealed request, so the operator sees what was sealed, not what the draft says.
+        "allow_paths": _EntryList(core.get_allow_paths(OPERATOR, args.order_id)),
+    }
 
 
 _SignInRequired = cli_dispatch.SignInRequired
@@ -390,6 +419,7 @@ def _build_parser() -> argparse.ArgumentParser:
     new.add_argument("--verify", action="extend", nargs="+")
     new.add_argument("--time-limit", type=int)
     new.add_argument("--report")
+    new.add_argument("--allow-path", action="append", default=[])
     for verb in ("seal", "dispatch", "status", "teardown", "cancel"):
         leaf(order, verb).add_argument("order_id")
     listing = leaf(order, "list")
@@ -406,6 +436,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def _plain(value: object) -> str:
     if value is None:
         return ""
+    if isinstance(value, _EntryList):
+        return " ".join(value) or "[]"
     if isinstance(value, (dict, list, tuple)):
         return json.dumps(value, separators=(",", ":"), sort_keys=True)
     return str(value)

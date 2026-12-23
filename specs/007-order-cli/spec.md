@@ -340,10 +340,11 @@ denials; compare the report to a hand count.
 - **FR-005c**: `order list` MUST print one line per order (id, repository, status, last event time),
   newest first, optionally filtered by `--repo` and `--status`; an empty result prints nothing and
   exits 0.
-- **FR-006**: Every command MUST print only fixed fields built from ids and structured data (order
-  id, status, event type and time, request hash, check counts by outcome, refusal code), never
-  runner, transcript or command output (constitution V). With `--json` the same fields MUST be
-  printed as one JSON object.
+- **FR-006**: Every command MUST print only fixed fields built from ids and structured data (order (amended: contracts A-006)
+  id, status, event type and time, request hash, check counts by outcome, refusal code, and each
+  `allow_paths` entry that `order new` and `order seal` print, escaped as 008 FR-012 sets out but
+  not cut), never runner, transcript or command output (constitution V). With `--json` the same
+  fields MUST be printed as one JSON object.
 - **FR-007**: Exit status MUST be 0 on success, 2 on a refusal (with the refusal code printed), 64
   on a usage error and 1 on any other failure, with no traceback or exception text printed.
 

@@ -7,7 +7,10 @@ import pytest
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
 from software_factory.hashing import request_hash
+from software_factory.runner import Outputs, Poll
 from software_factory.sqlite_store import SqliteStore as Store
+from tests.fakes.runner import FakeRunner
+from tests.fakes.verifier import FakeVerifier
 from tests.support import raw_db
 from tests.support.raw_db import snapshot as raw_snapshot
 from tests.support.seed import seed_commit, seed_order
@@ -539,3 +542,285 @@ def test_seal_keeps_a_named_launch_branch_and_hashes_the_filled_one(core_factory
     assert returned == request["request_hash"] == request_hash(request), (
         "FR-003: the stored hash must cover the filled launch branch"
     )
+
+
+# --- Seal validates allow_paths (008 FR-009, FR-010, SC-004) -------------------------------
+
+
+def _predicate_allowing(allow_paths):
+    return {**FIELDS["deliverable_predicate"], "allow_paths": allow_paths}
+
+
+# One case per rule of 008 FR-009; each is invalid for exactly the reason it is named after.
+_INVALID_ALLOW_PATHS = {
+    "not_a_list_string": "docs/",
+    "not_a_list_object": {"docs/": True},
+    "not_a_list_null": None,
+    "entry_not_a_string": [5],
+    "empty_entry": [""],
+    "dot": ["."],
+    "dot_slash": ["./"],
+    "leading_dot_slash": ["./docs/a.md"],
+    "leading_slash": ["/etc/passwd"],
+    "not_utf8": ["docs/\udcff"],
+    "backslash": ["docs\\a.md"],
+    "double_slash": ["docs//a.md"],
+    "newline": ["docs/a\nb"],
+    "delete_control": ["docs/a\x7fb"],
+    "c1_control": ["docs/a\u0085b"],
+    "nul": ["docs/a\x00b"],
+    "dot_component": ["docs/./a.md"],
+    "dot_dot_component": ["docs/../a.md"],
+    "git_component": [".git/config"],
+    "nested_git_component": ["vendor/.git/"],
+    "longer_than_255_bytes": ["a" * 256],
+    "longer_than_255_bytes_not_chars": ["\u00e9" * 128],
+    "more_than_100_entries": [f"docs/{n}.md" for n in range(101)],
+    "bad_entry_after_good_one": ["docs/", "../x"],
+}
+
+
+@pytest.mark.parametrize("name", list(_INVALID_ALLOW_PATHS))
+def test_seal_refuses_invalid_allow_paths(core_factory, store_root, name):
+    core = core_factory()
+    order_id = _draft(
+        core, deliverable_predicate=_predicate_allowing(_INVALID_ALLOW_PATHS[name])
+    )
+
+    # FR-009: INVALID_FIELD naming allow_paths; SC-004: no order is sealed; nothing written
+    try:
+        _refused(core, store_root, order_id, ReasonCode.INVALID_FIELD, "allow_paths")
+    except UnicodeEncodeError as exc:
+        pytest.fail(f"case {name}: seal_order must refuse with INVALID_FIELD, but crashed: {exc}")
+    assert Store(store_root).read_order(order_id)["status"] == "draft", (
+        f"case {name}: a refused seal must leave the order draft (FR-009, SC-004)"
+    )
+
+
+def test_seal_reports_invalid_allow_paths_before_unknown_runner(core_factory, store_root):
+    core = core_factory()
+    order_id = _draft(
+        core,
+        runner_id="nonexistent",
+        deliverable_predicate=_predicate_allowing(["../x"]),
+    )
+
+    # FR-009: the allow_paths refusal is an INVALID_FIELD, which comes before UNKNOWN_RUNNER
+    _refused(core, store_root, order_id, ReasonCode.INVALID_FIELD, "allow_paths")
+
+
+def test_seal_accepts_a_draft_without_allow_paths(core_factory, store_root):
+    core = core_factory()
+    order_id = _draft(core)  # FIELDS predicate has no allow_paths
+    core.seal_order("operator", order_id)
+
+    # FR-010: a predicate without the field is not an error
+    assert Store(store_root).read_order(order_id)["status"] == "sealed", (
+        "a draft without allow_paths must seal (FR-010)"
+    )
+
+
+@pytest.mark.parametrize(
+    "allow_paths",
+    [
+        [],
+        ["no/such/file.txt", "absent-dir/"],
+        ["a" * 255],
+        [f"docs/{n}.md" for n in range(100)],
+    ],
+    ids=["empty_list", "absent_paths", "255_bytes", "100_entries"],
+)
+def test_seal_keeps_valid_allow_paths_under_the_request_hash(
+    core_factory, store_root, allow_paths
+):
+    core = core_factory()
+    order_id = _draft(core, deliverable_predicate=_predicate_allowing(allow_paths))
+    core.seal_order("operator", order_id)
+
+    request = Store(store_root).read_request(order_id)
+
+    # FR-009: paths need not exist and the limits are inclusive; FR-010: sealed and hashed
+    assert request["deliverable_predicate"]["allow_paths"] == allow_paths, (
+        "a valid allow_paths must be sealed as given, in order (FR-010)"
+    )
+    assert request["request_hash"] == request_hash(request), (
+        "the sealed hash must be the hash of the sealed request, allow_paths included (FR-010)"
+    )
+    changed = {
+        **request,
+        "deliverable_predicate": {
+            **request["deliverable_predicate"],
+            "allow_paths": [*allow_paths, "extra"],
+        },
+    }
+    assert request_hash(changed) != request["request_hash"], (
+        "the request hash must cover allow_paths (FR-010)"
+    )
+
+
+# --- Reading the sealed allow list (008 FR-010, FR-011, SC-004) ----------------------------
+
+# Raw entries and their printable form: every byte outside [A-Za-z0-9._/@+-] is \xNN, uncut.
+_RAW_ALLOW_PATHS = [
+    "my docs/read me.md",
+    "src/\u00e9[1].py",
+    "a_b-c.d/@e+f/",
+    "x" * 190 + " " * 20,
+]
+_ESCAPED_ALLOW_PATHS = [
+    "my\\x20docs/read\\x20me.md",
+    "src/\\xc3\\xa9\\x5b1\\x5d.py",
+    "a_b-c.d/@e+f/",
+    "x" * 190 + "\\x20" * 20,
+]
+
+
+def _get_allow_paths(core, actor, order_id):
+    read = getattr(core, "get_allow_paths", None)
+    assert read is not None, (
+        "OrderCore must offer get_allow_paths(actor, order_id) to read the sealed "
+        "allow list (FR-011)"
+    )
+    return read(actor, order_id)
+
+
+def _sealed(core, **overrides):
+    order_id = _draft(core, **overrides)
+    core.seal_order("operator", order_id)
+    return order_id
+
+
+@pytest.mark.parametrize("actor", ["model", "operator", "core"])
+def test_get_allow_paths_returns_the_sealed_list_escaped(core_factory, store_root, actor):
+    core = core_factory()
+    order_id = _sealed(core, deliverable_predicate=_predicate_allowing(_RAW_ALLOW_PATHS))
+    before = snapshot(store_root)
+
+    result = _get_allow_paths(core, actor, order_id)
+
+    # FR-011: every sealed entry, in the given order, escaped and not cut
+    assert result == _ESCAPED_ALLOW_PATHS, (
+        f"get_allow_paths by {actor} must return the escaped sealed entries (FR-011), "
+        f"got {result!r}"
+    )
+    assert snapshot(store_root) == before, "get_allow_paths must write nothing"
+
+
+def test_get_allow_paths_reads_a_dispatched_order(
+    store_root, tmp_path, fixed_clock, fixed_ids
+):
+    runner = FakeRunner(tmp_path / "runner.log")
+    core = OrderCore(store_root, {"stub": runner}, clock=fixed_clock, ids=fixed_ids)
+    order_id = _draft(core, deliverable_predicate=_predicate_allowing(["docs/"]))
+    sealed_hash = core.seal_order("operator", order_id)
+    runner.launch_returns("run-handle-1")
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
+    status = Store(store_root).read_order(order_id)["status"]
+    assert status not in ("draft", "sealed"), f"setup: the order must be past sealed, got {status}"
+
+    result = _get_allow_paths(core, "operator", order_id)
+
+    # Only a draft has no sealed list: a dispatched order still reads it
+    assert result == ["docs/"], (
+        f"get_allow_paths on a {status} order must return the sealed list (FR-011), got {result!r}"
+    )
+
+
+@pytest.mark.parametrize("allow_paths", ["absent", "empty"])
+def test_get_allow_paths_is_an_empty_list_when_nothing_is_allowed(core_factory, allow_paths):
+    core = core_factory()
+    predicate = (
+        FIELDS["deliverable_predicate"] if allow_paths == "absent" else _predicate_allowing([])
+    )
+    order_id = _sealed(core, deliverable_predicate=predicate)
+
+    result = _get_allow_paths(core, "operator", order_id)
+
+    # FR-010: a predicate without the field reads as an empty list, never None
+    assert result == [], f"{allow_paths} allow_paths must read as [] (FR-010), got {result!r}"
+
+
+def test_get_allow_paths_is_none_for_a_draft(core_factory):
+    core = core_factory()
+    order_id = _draft(core, deliverable_predicate=_predicate_allowing(["docs/"]))
+
+    result = _get_allow_paths(core, "operator", order_id)
+
+    # FR-010: the list is read from the sealed request only, and a draft has none
+    assert result is None, f"get_allow_paths on a draft must return None, got {result!r}"
+
+
+@pytest.mark.parametrize(
+    "bad", ["docs/", None, [5], ["../x"], [".git/config"]],
+    ids=["string", "null", "number_entry", "dot_dot", "git_component"],
+)
+def test_get_allow_paths_is_none_for_a_sealed_value_fr009_refuses(
+    core_factory, store_root, bad
+):
+    core = core_factory()
+    order_id = _sealed(core)
+
+    # Seal refuses such a value, so plant it, with a hash that matches, as an older order has it
+    def plant(request):
+        request["deliverable_predicate"]["allow_paths"] = bad
+        request["request_hash"] = request_hash(request)
+        return request
+
+    raw_db.edit_sealed_request(store_root, order_id, plant)
+
+    result = _get_allow_paths(core, "operator", order_id)
+
+    # FR-009 / FR-011: an invalid sealed value is None, never shown and never read as []
+    assert result is None, (
+        f"get_allow_paths must return None for the invalid sealed value {bad!r}, got {result!r}"
+    )
+
+
+@pytest.mark.parametrize("bad", [None, "", "admin"])
+def test_get_allow_paths_refuses_an_unknown_actor(core_factory, bad):
+    core = core_factory()
+    order_id = _sealed(core)
+
+    # FR-011: readable by the actors that may call get_order, and no other
+    try:
+        _get_allow_paths(core, bad, order_id)
+    except FactoryError as err:
+        assert err.code is ReasonCode.INVALID_ACTOR, f"expected INVALID_ACTOR, got {err.code}"
+    else:
+        pytest.fail(f"get_allow_paths by {bad!r} must be refused with INVALID_ACTOR")
+
+
+def test_verify_order_refuses_a_sealed_allow_paths_changed_in_the_store(
+    store_root, tmp_path, fixed_clock, fixed_ids
+):
+    """Regression pin: expected to pass before get_allow_paths exists."""
+    runner = FakeRunner(tmp_path / "runner.log")
+    core = OrderCore(
+        store_root,
+        {"stub": runner},
+        clock=fixed_clock,
+        ids=fixed_ids,
+        verifier=FakeVerifier(tmp_path / "verifier.log"),
+    )
+    order_id = _draft(core, deliverable_predicate=_predicate_allowing(["docs/"]))
+    sealed_hash = core.seal_order("operator", order_id)
+    runner.launch_returns("run-handle-1")
+    core.dispatch("operator", order_id, {"request_hash": sealed_hash, "source": "operator_signal"})
+    runner.poll_returns(Poll("finished", None))
+    runner.collect_returns(Outputs("factory/x", None))
+    core.observe_order("core", order_id)
+
+    def widen(request):
+        request["deliverable_predicate"]["allow_paths"] = [".github/workflows/"]
+        return request
+
+    raw_db.edit_sealed_request(store_root, order_id, widen)
+
+    # FR-010: allow_paths is under the sealed hash, so a later widening is never honoured
+    try:
+        core.verify_order("operator", order_id)
+    except FactoryError as err:
+        assert err.code is ReasonCode.HASH_MISMATCH, f"expected HASH_MISMATCH, got {err.code}"
+    else:
+        pytest.fail("verify_order must refuse an altered allow_paths with HASH_MISMATCH (FR-010)")
+    assert Store(store_root).read_order(order_id)["status"] == "running"

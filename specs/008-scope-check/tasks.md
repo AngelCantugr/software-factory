@@ -50,29 +50,30 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### Core
 
-- [ ] T017 [RED] [US2] Write failing tests: `seal_order` refuses an invalid `allow_paths` with `INVALID_FIELD`, `field=allow_paths`, before `UNKNOWN_RUNNER`, and writes nothing; a draft without the field, or naming an absent path, seals — `tests/unit/test_seal.py` (FR-009, FR-010, SC-004)
-- [ ] T018 [GREEN] [US2] Implement seal validation through `scope.allow_paths_problem` — `src/software_factory/core.py` (FR-009) (pairs: T017)
-- [ ] T019 [RED] [US2] Write failing tests: `get_allow_paths(actor, order_id) -> list[str] | None` returns escaped strings for every actor that may call `get_order`, `[]` when the field is absent, `None` for a draft and for a sealed value FR-009 refuses; as a regression pin expected to pass already, `verify_order` refuses a sealed `allow_paths` changed in the store with `HASH_MISMATCH` — `tests/unit/test_seal.py`, `tests/unit/test_actors.py` (FR-010, FR-011, SC-004)
-- [ ] T020 [GREEN] [US2] Implement `get_allow_paths` and its actor entry — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-011) (pairs: T019)
+- [x] T017 [RED] [US2] Write failing tests: `seal_order` refuses an invalid `allow_paths` with `INVALID_FIELD`, `field=allow_paths`, before `UNKNOWN_RUNNER`, and writes nothing; a draft without the field, or naming an absent path, seals — `tests/unit/test_seal.py` (FR-009, FR-010, SC-004)
+- [x] T018 [GREEN] [US2] Implement seal validation through `scope.allow_paths_problem` — `src/software_factory/core.py` (FR-009) (pairs: T017)
+- [x] T019 [RED] [US2] Write failing tests: `get_allow_paths(actor, order_id) -> list[str] | None` returns escaped strings for every actor that may call `get_order`, `[]` when the field is absent, `None` for a draft and for a sealed value FR-009 refuses; as a regression pin expected to pass already, `verify_order` refuses a sealed `allow_paths` changed in the store with `HASH_MISMATCH` — `tests/unit/test_seal.py`, `tests/unit/test_actors.py` (FR-010, FR-011, SC-004)
+- [x] T020 [GREEN] [US2] Implement `get_allow_paths` and its actor entry — `src/software_factory/core.py`, `src/software_factory/lifecycle.py` (FR-011) (pairs: T019)
 
 ### CLI
 
-- [ ] T021 [RED] [US2] Write failing tests: `sf order new` parses `--allow-path` repeatedly, one value each, keeping order — `tests/unit/test_cli_parse.py` (FR-011)
-- [ ] T022 [GREEN] [US2] Implement the argument (`action="append"`) — `src/software_factory/cli.py` (FR-011) (pairs: T021)
-- [ ] T023 [RED] [US2] Write failing tests: `order new` stores the values in `deliverable_predicate.allow_paths` in order and prints `allow_paths=` escaped, uncut, space separated; `allow_paths=[]` when empty; `--json` gives an array — `tests/integration/test_cli_journey.py` (FR-010, FR-011)
-- [ ] T024 [GREEN] [US2] Implement the predicate field and the small list type that `_plain` recognises before its JSON list rendering — `src/software_factory/cli.py` (FR-011) (pairs: T023)
-- [ ] T025 [RED] [US2] Write failing tests: an invalid value (FR-009) is refused `INVALID_FIELD` naming `allow_paths` with no order and no event created — `tests/integration/test_cli_journey.py` (FR-009, FR-011, SC-004)
-- [ ] T026 [GREEN] [US2] Implement validation before `create` — `src/software_factory/cli.py` (FR-011) (pairs: T025)
-- [ ] T027 [RED] [US2] Write failing tests: an entry without a trailing `/` naming a directory at `base_sha` is refused, also when `sf` runs from a subdirectory; a symlink name such as `.claude` is accepted — `tests/integration/test_cli_journey.py` (FR-011)
-- [ ] T028 [GREEN] [US2] Implement the directory test with `git cat-file -t <base_sha>:<entry>` answering `tree` — `src/software_factory/cli.py` (FR-011) (pairs: T027)
-- [ ] T029 [RED] [US2] Write failing tests: `order seal` prints the sealed `allow_paths` read back from the sealed request, `[]` when empty, an array with `--json` — `tests/integration/test_cli_journey.py` (FR-011)
-- [ ] T030 [GREEN] [US2] Implement the `seal` output through `get_allow_paths` — `src/software_factory/cli.py` (FR-011) (pairs: T029)
+- [x] T021 [RED] [US2] Write failing tests: `sf order new` parses `--allow-path` repeatedly, one value each, keeping order — `tests/unit/test_cli_parse.py` (FR-011)
+- [x] T022 [GREEN] [US2] Implement the argument (`action="append"`) — `src/software_factory/cli.py` (FR-011) (pairs: T021)
+- [x] T023 [RED] [US2] Write failing tests: `order new` stores the values in `deliverable_predicate.allow_paths` in order and prints `allow_paths=` escaped, uncut, space separated; `allow_paths=[]` when empty; `--json` gives an array — `tests/integration/test_cli_journey.py` (FR-010, FR-011)
+- [x] T024 [GREEN] [US2] Implement the predicate field and the small list type that `_plain` recognises before its JSON list rendering — `src/software_factory/cli.py` (FR-011) (pairs: T023)
+- [x] T025 [RED] [US2] Write failing tests: an invalid value (FR-009) is refused `INVALID_FIELD` naming `allow_paths` with no order and no event created — `tests/integration/test_cli_journey.py` (FR-009, FR-011, SC-004)
+- [x] T026 [GREEN] [US2] Implement validation before `create` — `src/software_factory/cli.py` (FR-011) (pairs: T025)
+- [x] T027 [RED] [US2] Write failing tests: an entry without a trailing `/` naming a directory at `base_sha` is refused, also when `sf` runs from a subdirectory; a symlink name such as `.claude` is accepted — `tests/integration/test_cli_journey.py` (FR-011)
+- [x] T028 [GREEN] [US2] Implement the directory test with `git cat-file -t <base_sha>:<entry>` answering `tree` — `src/software_factory/cli.py` (FR-011) (pairs: T027)
+- [x] T029 [RED] [US2] Write failing tests: `order seal` prints the sealed `allow_paths` read back from the sealed request, `[]` when empty, an array with `--json` — `tests/integration/test_cli_journey.py` (FR-011)
+- [x] T030 [GREEN] [US2] Implement the `seal` output through `get_allow_paths` — `src/software_factory/cli.py` (FR-011) (pairs: T029)
 
 ### Documents and check
 
-- [ ] T031 [SKIP-TDD: documents only] Amend 007's `order new` and `order seal` rows and FR-006 (escaped path as a fixed field), with ledger entries in `specs/007-order-cli/contracts/amendments.md`; add `get_allow_paths` to `docs/architecture.md` (FR-011)
-- [ ] T032 [VERIFY: attest] The quickstart's "By hand" steps print `allow_paths=.github/workflows/` from `order new` and from `order seal`, on a scratch `SF_HOME` (FR-011)
+- [x] T031 [SKIP-TDD: documents only] Amend 007's `order new` and `order seal` rows and FR-006 (escaped path as a fixed field), with ledger entries in `specs/007-order-cli/contracts/amendments.md`; add `get_allow_paths` to `docs/architecture.md` (FR-011)
+- [x] T032 [VERIFY: attest] The quickstart's "By hand" steps print `allow_paths=.github/workflows/` from `order new` and from `order seal`, on a scratch `SF_HOME` (FR-011)
       attest: the two printed lines, and the scratch `SF_HOME` path used
+      evidence: attest at=2026-12-23T00:55:23Z — Angel chose "Accept it" for this evidence: on the scratch store SF_HOME=/private/tmp/claude-501/sf.LyNot6, `sf order new ... --allow-path .github/workflows/` printed `allow_paths=.github/workflows/`, and `sf order seal` printed the same line. Claude ran the commands.
 
 ## PR 4: The check (`008-scope-check-4-check`)
 

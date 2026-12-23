@@ -811,3 +811,29 @@ def test_order_new_stores_the_given_report_path(world, capsys, report):
 def test_whitespace_report_is_refused_missing_field(world, capsys, report):
     # FR-003 (A-001): a blank --report is an empty report path: MISSING_FIELD report, exit 2, nothing created.
     _refused(world, capsys, ["order", "new", "--intent", "T", "--brief", "B", "--verify", "V", "--report", report], "MISSING_FIELD", "report")
+
+
+def test_order_new_parses_repeated_allow_path_in_order(sf_home, calls, capsys):
+    # FR-011: --allow-path is repeatable, one value each, and the values keep command-line order.
+    calls.install()
+    argv = VALID[("order", "new")]
+
+    status = cli.main(
+        [*argv, "--allow-path", "src/b.py", "--allow-path", "docs/a dir/", "--allow-path", "a.txt", "--allow-path", "src/b.py"]
+    )
+    out, err = _out(capsys)
+
+    assert status == 0, f"FR-011: `order new` must accept a repeated --allow-path; got exit {status}: {out + err!r}"
+    assert [key for key, _ in calls] == [("order", "new")], f"FR-011: the `order new` handler must run once; got {calls}"
+    parsed = getattr(calls[0][1], "allow_path", None)
+    assert parsed == ["src/b.py", "docs/a dir/", "a.txt", "src/b.py"], (
+        f"FR-011: every --allow-path value must be kept, raw and in command-line order; got {parsed!r}"
+    )
+
+    # One value each: a second bare value after --allow-path is a usage error, not a second entry.
+    calls.clear()
+    status = cli.main([*argv, "--allow-path", "a.txt", "b.txt"])
+    _out(capsys)
+    assert status == 64 and calls == [], (
+        f"FR-011: --allow-path takes exactly one value; a second bare value must exit 64, got {status}, calls {calls}"
+    )
