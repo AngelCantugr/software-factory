@@ -54,8 +54,8 @@ No violations. Re-checked after design: unchanged.
 - First task: name the home repository (D24) and run its tests under the profile (loopback, `ps`,
   run time, empty caches). Results go to research.md and gate the 1a merge.
 - New `confinement.py`: builds the profile and argv, self-tests, and sweeps leftover processes.
-  Rules: [contracts/confinement.md](contracts/confinement.md). The marker is stored with the
-  verification claim before the command starts, so a takeover sweeps a crashed run's processes. The
+  Rules: [contracts/confinement.md](contracts/confinement.md). The marker path derives from the data
+  directory and order id, so a takeover can sweep a crashed run's processes with nothing stored. The
   sweep runs in `finally`, treats a vanished pid as inconclusive and needs two clean scans. The kill
   is proven by a test before anything builds on it.
 - `verifiers/local_git.py`, `verifier.py`, `verification_checks.py`, `tests/fakes/verifier.py`:
