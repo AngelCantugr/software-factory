@@ -1776,7 +1776,6 @@ def test_scope_and_settings_are_judged_apart(
 )
 def test_scope_fails_a_change_that_collides_on_checkout(tmp_path, base_paths, added):
     fake = _changed_repository(tmp_path, _added(added))
-    fake.answer("tree_paths", ("repo", BASE), base_paths)
     fake.answer("tree_paths", ("repo", HEAD), [*base_paths, added])
 
     result = _evaluate(_file_predicate(), BRANCH, fake)
@@ -1786,12 +1785,33 @@ def test_scope_fails_a_change_that_collides_on_checkout(tmp_path, base_paths, ad
     ], f"008 FR-019: {added!r} collides with {base_paths}"
 
 
-def test_scope_ignores_a_collision_the_base_already_had(tmp_path):
-    paths = ["Docs/a.md", "docs/b.md"]
-    fake = _changed_repository(tmp_path, _modified("docs/b.md"))
-    fake.answer("tree_paths", ("repo", BASE), paths)
-    fake.answer("tree_paths", ("repo", HEAD), paths)
+def test_scope_fails_a_link_that_replaces_a_twin_the_base_already_had(tmp_path):
+    # base: Scripts/verify.sh and scripts/notes.txt; head swaps the latter for a link
+    fake = _changed_repository(tmp_path, _removed("scripts/notes.txt"), _added("scripts"))
+    fake.answer("tree_paths", ("repo", HEAD), ["Scripts/verify.sh", "scripts"])
 
     result = _evaluate(_file_predicate(), BRANCH, fake)
 
-    assert _scope_rows(result) == _SCOPE_PASS, "008 FR-019: an old collision is not new"
+    assert _scope_rows(result) == [
+        ("scripts", "fail", _PROTECTED, 1)
+    ], "008 FR-019: the clash is in head, whatever base held"
+
+
+@pytest.mark.parametrize(
+    ("changes", "head_paths"),
+    [
+        # an old clash that this order does not touch
+        ([_modified("src/app.py")], ["Docs/a.md", "docs/b.md", "src/app.py"]),
+        # a rename that only changes case leaves one spelling
+        ([_removed("Utils/a.py"), _added("utils/a.py")], ["utils/a.py"]),
+    ],
+)
+def test_scope_passes_when_no_changed_path_clashes_in_head(
+    tmp_path, changes, head_paths
+):
+    fake = _changed_repository(tmp_path, *changes)
+    fake.answer("tree_paths", ("repo", HEAD), head_paths)
+
+    result = _evaluate(_file_predicate(), BRANCH, fake)
+
+    assert _scope_rows(result) == _SCOPE_PASS, "008 FR-019"

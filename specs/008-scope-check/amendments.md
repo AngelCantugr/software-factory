@@ -12,7 +12,7 @@ checkout, so a sealed verify command runs the session's file while `scope` passe
 Protection and test removal compared each changed path on its own.
 
 #### now
-FR-019 also fails a new spelling that a checkout would merge with another path.
+FR-019 also fails a changed path that a checkout of head would merge with another spelling.
 
 #### why
 `scope` judges tree paths, but verify commands run on a checkout. Forged git objects are recorded
