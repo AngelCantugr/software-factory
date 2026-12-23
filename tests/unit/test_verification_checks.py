@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import software_factory.scope as scope
 import software_factory.verification_checks as checks
 from software_factory.verifier import Change, CommandResult, VerifyLimits
 from tests.fakes.verifier import FakeVerifier
@@ -1756,3 +1757,41 @@ def test_scope_and_settings_are_judged_apart(
         for row in result["checks"]
         if row["kind"] == "settings"
     ] == [settings_row], "008 FR-014: settings is decided by its own input alone"
+
+
+@pytest.mark.parametrize(
+    ("base_paths", "added"),
+    [
+        # a link that replaces a directory on a case-insensitive checkout
+        (["Scripts/verify.sh"], "scripts"),
+        # U+017F folds to "s", and sorts after it, so the link is checked out last
+        (["scripts/verify.sh"], "\u017fcripts"),
+        # the Kelvin sign folds to "k"
+        (["checks/run"], "chec\u212as"),
+        # a new file under a differently spelled directory
+        (["docs/a.md"], "Docs/b.md"),
+        # composed and decomposed forms of one name
+        (["caf\u00e9/a"], "cafe\u0301"),
+    ],
+)
+def test_scope_fails_a_change_that_collides_on_checkout(tmp_path, base_paths, added):
+    fake = _changed_repository(tmp_path, _added(added))
+    fake.answer("tree_paths", ("repo", BASE), base_paths)
+    fake.answer("tree_paths", ("repo", HEAD), [*base_paths, added])
+
+    result = _evaluate(_file_predicate(), BRANCH, fake)
+
+    assert _scope_rows(result) == [
+        (scope.escape(added), "fail", "protected_path_changed", 1)
+    ], f"008 FR-019: {added!r} collides with {base_paths}"
+
+
+def test_scope_ignores_a_collision_the_base_already_had(tmp_path):
+    paths = ["Docs/a.md", "docs/b.md"]
+    fake = _changed_repository(tmp_path, _modified("docs/b.md"))
+    fake.answer("tree_paths", ("repo", BASE), paths)
+    fake.answer("tree_paths", ("repo", HEAD), paths)
+
+    result = _evaluate(_file_predicate(), BRANCH, fake)
+
+    assert _scope_rows(result) == _SCOPE_PASS, "008 FR-019: an old collision is not new"

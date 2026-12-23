@@ -278,7 +278,12 @@ def _check_scope(
             for argument in named
             if verifier.file_kind(repo, base_sha, argument) != "absent"
         }
-        offences = scope.offences(changes, argvs, existing, allow_paths)
+        colliding = scope.colliding_paths(
+            changes,
+            verifier.tree_paths(repo, base_sha),
+            verifier.tree_paths(repo, head_sha),
+        )
+        offences = scope.offences(changes, argvs, existing, allow_paths, colliding)
     except Exception:  # an error inside a check is that check's failure, never a raise
         return [(None, _verdict("fail", "check_error"))]
     if not offences:

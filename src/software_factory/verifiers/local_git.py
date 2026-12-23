@@ -133,6 +133,16 @@ class LocalGitVerifier:
             )
         return changes
 
+    def tree_paths(self, repo: str, rev: str) -> list[str]:
+        """Every path in the tree of `rev`; see the `Verifier` port."""
+        listing = self._read(
+            repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", rev
+        )
+        return [
+            path.decode("utf-8", "surrogateescape")
+            for path in listing.split(b"\0")[:-1]
+        ]
+
     def file_kind(
         self, repo: str, head: str, path: str
     ) -> Literal["file", "absent", "unsafe"]:
