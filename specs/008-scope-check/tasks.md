@@ -71,8 +71,9 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 ### Documents and check
 
 - [x] T031 [SKIP-TDD: documents only] Amend 007's `order new` and `order seal` rows and FR-006 (escaped path as a fixed field), with ledger entries in `specs/007-order-cli/contracts/amendments.md`; add `get_allow_paths` to `docs/architecture.md` (FR-011)
-- [ ] T032 [VERIFY: attest] The quickstart's "By hand" steps print `allow_paths=.github/workflows/` from `order new` and from `order seal`, on a scratch `SF_HOME` (FR-011)
+- [x] T032 [VERIFY: attest] The quickstart's "By hand" steps print `allow_paths=.github/workflows/` from `order new` and from `order seal`, on a scratch `SF_HOME` (FR-011)
       attest: the two printed lines, and the scratch `SF_HOME` path used
+      evidence: attest at=2026-12-23T00:55:23Z — Angel chose "Accept it" for this evidence: on the scratch store SF_HOME=/private/tmp/claude-501/sf.LyNot6, `sf order new ... --allow-path .github/workflows/` printed `allow_paths=.github/workflows/`, and `sf order seal` printed the same line. Claude ran the commands.
 
 ## PR 4: The check (`008-scope-check-4-check`)
 
