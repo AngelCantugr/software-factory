@@ -20,6 +20,15 @@ class CommandResult:
 
 
 @dataclass(frozen=True)
+class Change:
+    """One path that differs between two trees. A mode of ``000000`` means absent."""
+
+    path: str
+    base_mode: str
+    head_mode: str
+
+
+@dataclass(frozen=True)
 class VerifyLimits:
     command_seconds: float = 600
     total_seconds: float = 3600

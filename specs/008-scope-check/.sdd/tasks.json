@@ -1,0 +1,469 @@
+{
+  "schema_version": 1,
+  "generated_by": "senior-software-engineer review, tasks-stage",
+  "tasks": {
+    "T001": {
+      "expected_files": [
+        "tests/unit/test_scope_rules.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T002": {
+      "expected_files": [
+        "src/software_factory/scope.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T003": {
+      "expected_files": [
+        "tests/unit/test_scope_rules.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T004": {
+      "expected_files": [
+        "src/software_factory/scope.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T005": {
+      "expected_files": [
+        "tests/unit/test_scope_rules.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T006": {
+      "expected_files": [
+        "src/software_factory/scope.py",
+        "src/software_factory/verifier.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T007": {
+      "expected_files": [
+        "tests/unit/test_scope_rules.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T008": {
+      "expected_files": [
+        "src/software_factory/scope.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T009": {
+      "expected_files": [
+        "tests/unit/test_scope_rules.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T010": {
+      "expected_files": [
+        "src/software_factory/scope.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T011": {
+      "expected_files": [
+        "tests/unit/test_scope_rules.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T012": {
+      "expected_files": [
+        "src/software_factory/scope.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T013": {
+      "expected_files": [
+        "tests/unit/test_scope_rules.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T014": {
+      "expected_files": [
+        "src/software_factory/scope.py"
+      ],
+      "depends_on_packages": []
+    },
+    "T015": {
+      "expected_files": [
+        "tests/integration/test_store_migration_v4.py",
+        "tests/unit/test_store_open.py",
+        "tests/integration/test_store_migration.py",
+        "tests/integration/test_store_migration_v3.py",
+        "tests/integration/test_store_open_race.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T016": {
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T017": {
+      "expected_files": [
+        "tests/unit/test_seal.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T018": {
+      "expected_files": [
+        "src/software_factory/core.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T019": {
+      "expected_files": [
+        "tests/unit/test_seal.py",
+        "tests/unit/test_actors.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T020": {
+      "expected_files": [
+        "src/software_factory/core.py",
+        "src/software_factory/lifecycle.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T021": {
+      "expected_files": [
+        "tests/unit/test_cli_parse.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T022": {
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T023": {
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T024": {
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T025": {
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T026": {
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T027": {
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T028": {
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T029": {
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T030": {
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T031": {
+      "expected_files": [
+        "specs/007-order-cli/contracts/cli.md",
+        "specs/007-order-cli/spec.md",
+        "specs/007-order-cli/contracts/amendments.md",
+        "docs/architecture.md"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T032": {
+      "expected_files": [],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T033": {
+      "expected_files": [
+        "tests/integration/test_local_git_verifier.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T034": {
+      "expected_files": [
+        "src/software_factory/verifier.py",
+        "src/software_factory/verifiers/local_git.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T035": {
+      "expected_files": [
+        "tests/unit/test_fake_verifier.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T036": {
+      "expected_files": [
+        "tests/fakes/verifier.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T037": {
+      "expected_files": [
+        "tests/unit/test_verification_checks.py",
+        "tests/integration/test_verify_order.py",
+        "tests/integration/test_verify_concurrency.py",
+        "tests/integration/test_verify_real_git.py",
+        "tests/integration/test_local_git_verifier.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T038": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T039": {
+      "expected_files": [
+        "tests/unit/test_verification_checks.py",
+        "specs/006-verification-results/data-model.md"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T040": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T041": {
+      "expected_files": [
+        "tests/unit/test_verification_checks.py",
+        "tests/integration/test_verify_real_git.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T042": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T043": {
+      "expected_files": [
+        "tests/unit/test_verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T044": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T045": {
+      "expected_files": [
+        "tests/unit/test_verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T046": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T047": {
+      "expected_files": [
+        "tests/unit/test_verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T048": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T049": {
+      "expected_files": [
+        "tests/unit/test_verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T050": {
+      "expected_files": [
+        "src/software_factory/verification_checks.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T051": {
+      "expected_files": [
+        "tests/integration/test_cli_journey.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T052": {
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T053": {
+      "expected_files": [
+        "specs/006-verification-results/spec.md",
+        "specs/006-verification-results/data-model.md",
+        "specs/006-verification-results/contracts/amendments.md",
+        "specs/007-order-cli/contracts/cli.md",
+        "specs/007-order-cli/spec.md",
+        "specs/007-order-cli/contracts/amendments.md",
+        "README.md",
+        "docs/architecture.md"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T054": {
+      "expected_files": [],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T055": {
+      "expected_files": [
+        "tests/contract/test_sc_coverage.py"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T056": {
+      "expected_files": [
+        "tests/support/coverage_map.py",
+        "specs/008-scope-check/acceptance-runs.md"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T057": {
+      "expected_files": [],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T058": {
+      "expected_files": [
+        "specs/008-scope-check/acceptance-runs.md"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    },
+    "T059": {
+      "expected_files": [
+        "README.md"
+      ],
+      "depends_on_packages": [
+        "."
+      ]
+    }
+  }
+}

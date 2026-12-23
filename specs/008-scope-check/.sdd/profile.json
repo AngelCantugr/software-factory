@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "Matches specs 001-007 and AGENTS.md: spec-kit planner with a separate tasks stage, and an amendment to spec 006 that earns converge coverage.",
+  "explored_from": null
+}
