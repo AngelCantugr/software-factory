@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 from software_factory.verification_checks import evaluate
-from software_factory.verifier import CommandResult, VerifyLimits
+from software_factory.verifier import Change, CommandResult, VerifyLimits
 from tests.fakes.verifier import FakeVerifier
 
 MIB = 1024 * 1024
@@ -285,7 +285,12 @@ def test_hooks_off_and_timeouts(tmp_path, monkeypatch):
         "every git call runs with the repository's hooks and fsmonitor off and a timeout",
     )
     path = str(repo)
+    assert callable(getattr(verifier, "changes", None)), (
+        "LocalGitVerifier must define changes(), run with hooks and fsmonitor off like "
+        "every other git read"
+    )
     calls = {
+        "changes": lambda: verifier.changes(path, base, head),
         "head": lambda: verifier.head(path, "main"),
         "is_ancestor": lambda: verifier.is_ancestor(path, base, head),
         "count_commits": lambda: verifier.count_commits(path, base, head),
@@ -1538,12 +1543,18 @@ def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
     )
 
     seen = tmp_path / "command-home.txt"
-    record_home = "import os, sys; open(sys.argv[1], 'w').write(os.environ.get('HOME', ''))"
+    record_home = (
+        "import os, sys; open(sys.argv[1], 'w').write(os.environ.get('HOME', ''))"
+    )
 
-    assert verifier.head(str(repo), "main") == head, "setup: head() must still read the repository"
+    assert verifier.head(str(repo), "main") == head, (
+        "setup: head() must still read the repository"
+    )
     results = _run_commands(verifier, repo, head, [_py(record_home, seen)])
 
-    assert _outcomes(results) == [("ran", 0)], "setup: the verify command must run to its end"
+    assert _outcomes(results) == [("ran", 0)], (
+        "setup: the verify command must run to its end"
+    )
     assert seen.read_text() == str(runner_home), (
         "a sealed verify command must run with HOME set to the runner home (FR-008a)"
     )
@@ -1567,3 +1578,154 @@ def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
         "the adapter's own git reads, the throwaway clone and the checkout must keep the "
         f"operator's HOME, but these git calls ran elsewhere: {wrong}"
     )
+
+
+# `changes`: the net difference between two commits' trees (008 FR-002, FR-017).
+
+ABSENT = "000000"
+
+
+def _changes(tmp_path: Path, repo: Path, base: str, head: str) -> list[Change]:
+    """`changes()` sorted by path, since the port promises no order."""
+    verifier = _adapter(
+        tmp_path,
+        "changes(repo, base, head) lists every path that differs between the two trees",
+    )
+    assert callable(getattr(verifier, "changes", None)), (
+        "LocalGitVerifier must define changes(repo, base, head): one entry per path that "
+        "differs between the two trees"
+    )
+    return sorted(
+        verifier.changes(str(repo), base, head), key=lambda change: change.path
+    )
+
+
+def _configure(repo: Path, text: str) -> None:
+    with (repo / ".git" / "config").open("a") as config:
+        config.write(text)
+
+
+def test_changes_reports_the_net_difference_between_the_two_trees(tmp_path):
+    repo = _new_repo(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "gone.md").write_text("to be deleted\n")
+    (repo / "edited.txt").write_text("before\n")
+    (repo / "run.sh").write_text("#!/bin/sh\n")
+    (repo / "swapped.txt").write_text("a regular file\n")
+    (repo / "reverted.txt").write_text("original\n")
+    (repo / "untouched.txt").write_text("same\n")
+    base = _commit(repo, "base")
+    # History in between must not show: a file that is edited and put back, one that comes and goes.
+    (repo / "reverted.txt").write_text("temporary\n")
+    (repo / "short-lived.txt").write_text("temporary\n")
+    _commit(repo, "in between")
+    (repo / "reverted.txt").write_text("original\n")
+    (repo / "short-lived.txt").unlink()
+    (repo / "docs" / "gone.md").unlink()
+    (repo / "src" / "deep").mkdir(parents=True)
+    (repo / "src" / "deep" / "new.py").write_text("new\n")
+    (repo / "edited.txt").write_text("after\n")
+    (repo / "run.sh").chmod(0o755)
+    (repo / "swapped.txt").unlink()
+    (repo / "swapped.txt").symlink_to("edited.txt")
+    head = _commit(repo, "head")
+
+    assert _changes(tmp_path, repo, base, head) == [
+        Change("docs/gone.md", "100644", ABSENT),
+        Change("edited.txt", "100644", "100644"),
+        Change("run.sh", "100644", "100755"),
+        Change("src/deep/new.py", ABSENT, "100644"),
+        Change("swapped.txt", "100644", "120000"),
+    ], (
+        "changes() must report exactly the delete, modify, mode change, nested add and type "
+        "change between the two trees, and nothing that only differed in between"
+    )
+
+
+@pytest.mark.parametrize(
+    "config",
+    ["", "[diff]\n\trenames = true\n"],
+    ids=["default", "diff.renames=true"],
+)
+def test_changes_reports_a_rename_as_a_delete_and_an_add(tmp_path, config):
+    repo = _new_repo(tmp_path)
+    (repo / "web.test.ts").write_text("test('works', () => {})\n")
+    base = _commit(repo, "base")
+    _git(repo, "mv", "web.test.ts", "web.spec.ts")
+    head = _commit(repo, "rename")
+    _configure(repo, config)
+
+    assert _changes(tmp_path, repo, base, head) == [
+        Change("web.spec.ts", ABSENT, "100644"),
+        Change("web.test.ts", "100644", ABSENT),
+    ], "a rename must be reported as the old path removed and the new path added"
+
+
+@pytest.mark.parametrize(
+    "config",
+    ["", "[diff]\n\tignoreSubmodules = all\n"],
+    ids=["default", "diff.ignoreSubmodules=all"],
+)
+def test_changes_reports_a_gitlink(tmp_path, config):
+    repo = _new_repo(tmp_path)
+    base = _commit(repo, "base")
+    # A gitlink entry written straight into the index: no submodule has to exist on disk.
+    _git(repo, "update-index", "--add", "--cacheinfo", f"160000,{base},sub")
+    _git(repo, "commit", "-q", "-m", "gitlink")
+    head = _git(repo, "rev-parse", "HEAD")
+    _configure(repo, config)
+
+    assert _changes(tmp_path, repo, base, head) == [Change("sub", ABSENT, "160000")], (
+        "an added gitlink must be reported whatever the repository says about submodules"
+    )
+
+
+def test_changes_reports_a_name_that_is_not_utf8(tmp_path):
+    repo = _new_repo(tmp_path)
+    base = _commit(repo, "base")
+    (repo / "seed.txt").write_text("content\n")
+    blob = _git(repo, "hash-object", "-w", "seed.txt")
+    # macOS refuses such a name on disk, so the tree is built from its entry alone.
+    tree = (
+        subprocess.run(
+            ["git", "mktree", "-z"],
+            cwd=repo,
+            input=b"100644 blob " + blob.encode() + b"\tbad-\xff.txt\0",
+            check=True,
+            capture_output=True,
+        )
+        .stdout.decode("ascii")
+        .strip()
+    )
+    head = _git(repo, "commit-tree", tree, "-p", base, "-m", "non-utf8 name")
+
+    assert _changes(tmp_path, repo, base, head) == [
+        Change("bad-\udcff.txt", ABSENT, "100644")
+    ], (
+        "a non-UTF-8 name must be reported, decoded with surrogateescape so its bytes "
+        "are kept"
+    )
+
+
+@pytest.mark.parametrize("broken", ["unknown base", "unknown head", "not a repository"])
+def test_changes_raises_when_git_fails(tmp_path, broken):
+    repo = _new_repo(tmp_path)
+    commit = _commit(repo, "base")
+    unknown = "1" * 40
+    target, base, head = repo, commit, commit
+    if broken == "unknown base":
+        base = unknown
+    elif broken == "unknown head":
+        head = unknown
+    else:
+        target = tmp_path / "plain-directory"
+        target.mkdir()
+    verifier = _adapter(tmp_path, "changes() raises when git cannot answer")
+    assert callable(getattr(verifier, "changes", None)), (
+        "LocalGitVerifier must define changes(), raising when git fails instead of "
+        "answering with no changes"
+    )
+
+    with pytest.raises(Exception):  # noqa: B017 - the port allows any exception
+        verifier.changes(str(target), base, head)
+        pytest.fail(f"changes() must raise for {broken}, not answer")
