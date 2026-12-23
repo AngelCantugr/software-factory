@@ -280,3 +280,21 @@ def test_five_thousand_offending_paths_on_a_real_repository(
     assert elapsed < 5.0, (
         f"008 SC-006: under 5 s on a real repository, took {elapsed:.2f} s"
     )
+
+
+def test_tree_paths_lists_colliding_names_from_the_tree(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "blob").write_text("x")
+    blob = _git(repo, "hash-object", "-w", "blob")
+    names = ["Scripts/verify.sh", "name with\nnewline", "scripts"]
+    for name in names:
+        entry = f"100644,{blob},{name}"
+        _git(repo, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", entry)
+    tree = _git(repo, "write-tree")
+    adapter = LocalGitVerifier(root=tmp_path / "root", runner_home=tmp_path / "home")
+
+    assert sorted(adapter.tree_paths(str(repo), tree)) == names, (
+        "008 FR-019: every tree path, as git stores it"
+    )

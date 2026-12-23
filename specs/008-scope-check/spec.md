@@ -391,6 +391,11 @@ rows to the scenarios above.
   run, a real model call that costs money), MUST run User Story 5 once; the `test_removed` verdict is covered by the adapter tests on real
   temporary repositories, not by a paid run. It is never part of the default
   suite.
+- **FR-019** (amended: A-001): A changed path that exists at head MUST be a
+  `protected_path_changed` offence when it, or a directory of it, differs from another path or
+  directory of the base or head tree only after Unicode NFD normalisation and case folding, unless
+  every spelling of that name was already in the base tree. FR-008 applies to it as to any offence.
+  A session that rewrites git objects in the source repository is not detected.
 
 ### Amendments to earlier specs
 

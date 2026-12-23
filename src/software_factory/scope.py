@@ -129,17 +129,18 @@ def offences(
     argvs: list[list[str]],
     existing: Collection[str],
     allow_paths: list[str],
+    colliding: Collection[str] = (),
 ) -> list[tuple[str, str]]:
     """Return ``(path, reason)`` for each change outside the order's scope, in path byte order.
 
     ``argvs`` are the verify commands already split, and ``existing`` the arguments found at
-    base; neither carries a leading ``./``.
+    base; neither carries a leading ``./``. ``colliding`` is what ``colliding_paths`` found.
     """
     named = _command_named_paths(changes, argvs, existing)
     found = []
     for change in changes:
         # Protection is tested first: a protected test file is reported once, as protected.
-        if _is_protected(change.path, named):
+        if change.path in colliding or _is_protected(change.path, named):
             reason = "protected_path_changed"
         elif _is_removed_test(change):
             reason = "test_removed"
@@ -149,6 +150,45 @@ def offences(
             found.append((change.path, reason))
     return sorted(
         found, key=lambda offence: offence[0].encode("utf-8", "surrogateescape")
+    )
+
+
+def colliding_paths(
+    changes: list[Change], base_paths: list[str], head_paths: list[str]
+) -> set[str]:
+    """Changed paths that a checkout would merge with a differently spelled one (FR-019).
+
+    A file system that ignores case or Unicode form keeps one entry for both, so a new link
+    or file can stand in for a protected directory without sharing its spelling. A clash the
+    base tree already had is left alone.
+    """
+    at_base = {prefix for path in base_paths for prefix in _prefixes(path)}
+    present = [change.path for change in changes if change.head_mode != ABSENT_MODE]
+    spellings: dict[str, set[str]] = {}
+    for path in [*base_paths, *head_paths, *present]:
+        for prefix in _prefixes(path):
+            spellings.setdefault(_checkout_name(prefix), set()).add(prefix)
+    clashes = {
+        name
+        for name, group in spellings.items()
+        if len(group) > 1 and not group <= at_base
+    }
+    return {
+        path
+        for path in present
+        if any(_checkout_name(prefix) in clashes for prefix in _prefixes(path))
+    }
+
+
+def _prefixes(path: str) -> list[str]:
+    """``a/b/c`` as ``a``, ``a/b`` and ``a/b/c``."""
+    components = path.split("/")
+    return ["/".join(components[:end]) for end in range(1, len(components) + 1)]
+
+
+def _checkout_name(path: str) -> str:
+    return unicodedata.normalize(
+        "NFD", unicodedata.normalize("NFD", path).casefold()
     )
 
 

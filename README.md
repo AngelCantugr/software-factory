@@ -121,6 +121,8 @@ The order ends `partial` when that difference does either of these:
     like (the closed list is in [spec 008](specs/008-scope-check/spec.md), FR-004);
   - a path that a `--verify` command names as an argument and that exists at the base commit.
     Dependency manifests such as `pyproject.toml` and `package.json` are not protected.
+  - a new path, or directory of it, that differs from another one only in letter case or Unicode
+    form, since a case-insensitive checkout keeps one of the two.
 - **Removes a test file** (`test_removed`): deletes, renames, moves or replaces with a non-file a
   file that is under a `test`, `tests` or `__tests__` directory or has a test name such as
   `test_*.py` or `*.spec.ts` (FR-006). Adding or editing a test is fine.
@@ -141,6 +143,14 @@ what switches the check off, so read it before you approve the dispatch.
 `scope_more=+N more` for the rest. A sealed order's list cannot be changed and a verification is not
 run again: **to fix a scope failure, place the order again with the path allowed.** The check looks
 at paths and file types only, so it does not notice a test that was emptied or skipped.
+
+`scope` does not protect:
+
+- a file reached through a symlink that was already at the base commit, a directory argument such as
+  `tests/`, or a path inside a quoted script such as `bash -c "..."`;
+- against a session that rewrites git's internal object files in the source repository: git does not
+  re-hash the trees it reads, so the difference can come out empty. Closing this needs the session
+  to be sandboxed (issue 72).
 
 Other commands:
 
