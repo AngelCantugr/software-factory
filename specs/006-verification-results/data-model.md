@@ -27,7 +27,7 @@ Indexes: `verifications(outcome)`, `verification_checks(kind, reason)`.
 |---|---|
 | `kind` | `branch`, `commits`, `verify`, `task`, `report`, `pr` |
 | `outcome` (check) | `pass`, `fail`, `skipped`, `not_evaluated` |
-| `reason` | `branch_mismatch`, `branch_missing`, `too_few_commits`, `base_not_ancestor`, `wrong_exit_code`, `timed_out`, `not_started`, `invalid_predicate`, `task_absent`, `task_unchecked`, `task_file_absent`, `report_missing`, `report_empty`, `unsafe_path`, `check_error`, `branch_failed`, `commits_failed`, `no_git_host`, `pr_optional` |
+| `reason` | `branch_mismatch`, `branch_missing`, `too_few_commits`, `base_not_ancestor`, `wrong_exit_code`, `timed_out`, `not_started`, `invalid_predicate`, `task_absent`, `task_unchecked`, `task_file_absent`, `report_missing`, `report_empty`, `unsafe_path`, `check_error`, `branch_failed`, `commits_failed`, `no_git_host`, `pr_optional`, `protected_path_changed`, `test_removed` |
 
 | Reason | Kinds it can appear on | Outcome |
 |---|---|---|

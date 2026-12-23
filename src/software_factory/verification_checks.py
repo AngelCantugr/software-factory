@@ -4,12 +4,16 @@ import re
 import shlex
 from typing import Any, Literal
 
+from software_factory import scope
 from software_factory.verifier import CommandResult, Verifier
 
 # A skipped check does not block delivery; one the core could not evaluate does.
 _BLOCKING_OUTCOMES = frozenset({"fail", "not_evaluated"})
 # Stricter than `int()`, which would also take "1_000", " 1 " and "+1".
 _INTEGER = re.compile(r"-?[0-9]+")
+# 008 FR-012: a session chooses how many paths offend and how long their names are.
+_MAX_SCOPE_ROWS = 100
+_MAX_REF_BYTES = 200
 
 
 def evaluate(
@@ -34,6 +38,14 @@ def evaluate(
         if branch_failed
         else _check_commits(predicate, repo, base_sha, head_sha, verifier)
     )
+    commands = _parse_commands(predicate)
+    # Judged before any command: they run session-written code that can reach the objects
+    # this reads. Its rows are still stored last.
+    scope_rows = (
+        [(None, _verdict("not_evaluated", "branch_failed"))]
+        if branch_failed
+        else _check_scope(predicate, commands, repo, base_sha, head_sha, verifier)
+    )
     # A run with no work must not be able to pass a command that proves nothing.
     verify_blocker = None
     if branch_failed:
@@ -41,7 +53,7 @@ def evaluate(
     elif commits_verdict["outcome"] != "pass":
         verify_blocker = "commits_failed"
     verify_verdicts = iter(
-        _check_verify(predicate, repo, head_sha, verifier, budget, verify_blocker)
+        _check_verify(commands, repo, head_sha, verifier, budget, verify_blocker)
     )
 
     checks = []
@@ -69,6 +81,8 @@ def evaluate(
             else _verdict("fail", "SETTINGS_CHANGED")
         )
         checks.append(_check_row(len(checks) + 1, "settings", None, verdict))
+    for ref, verdict in scope_rows:
+        checks.append(_check_row(len(checks) + 1, "scope", ref, verdict))
     blocked = any(check["outcome"] in _BLOCKING_OUTCOMES for check in checks)
     return {
         "head_sha": head_sha,
@@ -142,8 +156,16 @@ def _check_commits(
         return _verdict("fail", "check_error")
 
 
+def _parse_commands(predicate: dict[str, Any]) -> list[tuple[list[str], int] | None]:
+    """The `verify` entries, parsed once for both the `verify` rows and the `scope` rules."""
+    entries = predicate.get("verify")
+    if not isinstance(entries, list):
+        entries = [None]  # the single row of a part that is not a list
+    return [_parse_command(entry) for entry in entries]
+
+
 def _check_verify(
-    predicate: dict[str, Any],
+    commands: list[tuple[list[str], int] | None],
     repo: str,
     head_sha: str | None,
     verifier: Verifier,
@@ -155,13 +177,9 @@ def _check_verify(
     A raise from `run_commands` is deliberately not caught: it means the checkout could not be
     made, and the caller must store nothing.
     """
-    entries = predicate.get("verify")
-    if not isinstance(entries, list):
-        entries = [None]  # the single row of a part that is not a list
     if blocker:
-        return [_verdict("not_evaluated", blocker) for _ in entries]
+        return [_verdict("not_evaluated", blocker) for _ in commands]
 
-    commands = [_parse_command(entry) for entry in entries]
     argvs = [command[0] for command in commands if command]
     results = []
     if argvs:
@@ -222,6 +240,56 @@ def _file_kind(
     if "\0" in path or "\\" in path or path.startswith("/") or ".." in path.split("/"):
         return "unsafe"
     return verifier.file_kind(repo, head_sha, path)
+
+
+def _check_scope(
+    predicate: dict[str, Any],
+    commands: list[tuple[list[str], int] | None],
+    repo: str,
+    base_sha: str,
+    head_sha: str,
+    verifier: Verifier,
+) -> list[tuple[str | None, dict[str, Any]]]:
+    """The `ref` and verdict of each `scope` row of a branch that passed its check (008)."""
+    allow_paths = predicate.get("allow_paths", [])
+    if scope.allow_paths_problem(allow_paths):
+        return [(None, _verdict("fail", "invalid_predicate"))]
+    try:
+        # Asked again here: the `commits` row may have stopped before asking.
+        if not verifier.is_ancestor(repo, base_sha, head_sha):
+            return [(None, _verdict("not_evaluated", "commits_failed"))]
+        changes = verifier.changes(repo, base_sha, head_sha)
+        argvs = [
+            [argument.removeprefix("./") for argument in command[0]]
+            for command in commands
+            if command
+        ]
+        # Only a changed path can offend, so no other argument is looked up at base. One
+        # that matches a path git listed cannot leave the tree, so it goes to the port as is.
+        changed = {change.path.casefold() for change in changes}
+        named = {
+            argument
+            for argv in argvs
+            for argument in argv
+            if argument.casefold() in changed
+        }
+        existing = {
+            argument
+            for argument in named
+            if verifier.file_kind(repo, base_sha, argument) != "absent"
+        }
+        offences = scope.offences(changes, argvs, existing, allow_paths)
+    except Exception:  # an error inside a check is that check's failure, never a raise
+        return [(None, _verdict("fail", "check_error"))]
+    if not offences:
+        return [(None, _verdict("pass"))]
+    return [
+        (
+            scope.escape(path)[:_MAX_REF_BYTES],  # escaped text is ASCII
+            _verdict("fail", reason, found=len(offences)),
+        )
+        for path, reason in offences[:_MAX_SCOPE_ROWS]
+    ]
 
 
 def _check_task(

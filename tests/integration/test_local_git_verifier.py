@@ -1407,8 +1407,9 @@ def test_real_and_fake_agree_on_generated_repositories(tmp_path):
         assert _without_duration(got) == _without_duration(expected), (
             f"local_git and the fake loaded with the same facts disagree: {context}"
         )
-        assert len(got["checks"]) == 5 + len(predicate["verify"]), (
-            f"one row per part of the predicate (SC-002): {context}"
+        # 008 FR-001 adds the `scope` row; no generated change offends, so there is one.
+        assert len(got["checks"]) == 6 + len(predicate["verify"]), (
+            f"one row per part of the predicate (SC-002) and one scope row: {context}"
         )
         assert got["outcome"] == "partial" or all(
             row["outcome"] not in ("fail", "not_evaluated") for row in got["checks"]
