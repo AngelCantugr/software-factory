@@ -15,20 +15,24 @@ No runner session can read push credentials, through its `HOME` or any other way
 
 ### Session 2026-12-23
 
-Items marked **(proposed)** are the recommendation put to Angel and not yet answered.
+Angel accepted the recommended answers, including the plan review's.
 
 - Q: Who pushes and opens the PR? → A: The core, deterministically, never the agent (D19).
 - Q: When does delivery happen? → A: In the same `sf order status` call that records `delivered` or
   `partial`, with no second prompt. The dispatch approval covers it, so the destination is sealed and
   shown before that approval.
 - Q: Do verification commands count as part of a runner session for the credential requirement?
-  → A: **(proposed)** Yes. They execute code the session wrote, on Angel's machine, under his account,
+  → A: Yes. They execute code the session wrote, on Angel's machine, under his account,
   so they are confined before anything can push. This is narrower than #72, which isolates the run.
-- Q: A branch changes a CI workflow the order did not allow. Push it? → A: **(proposed)** No.
-  Nothing is pushed and the reason is recorded.
-- Q: A `partial` order's draft PR is fixed and merged. → A: **(proposed)** It becomes `landed` and
+- Q: A branch changes a CI workflow or action. Push it? → A: No, even inside the allowed paths: a
+  pushed workflow can grant itself a write token. Angel pushes those changes himself.
+- Q: May the live session run shell commands? → A: No. `Bash` is denied to it.
+- Q: A repository uses git filters (git-lfs, git-crypt). → A: The order is refused when placed.
+- Q: CI is Linux and the confinement is macOS. → A: A GitHub-hosted macOS job runs the confinement
+  tests; elsewhere a test-only stand-in is used that `sf` itself can never construct.
+- Q: A `partial` order's draft PR is fixed and merged. → A: It becomes `landed` and
   always counts as a rescue.
-- Q: Factory share is out of which PRs? → A: **(proposed)** Merged PRs Angel authored, bots
+- Q: Factory share is out of which PRs? → A: Merged PRs Angel authored, bots
   excluded, into the default branch of any repository that has had at least one order.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -164,8 +168,9 @@ compare the report with the expected numbers.
 
 **Layer 1 — delivery**
 
-- **FR-001**: The factory MUST reach the git host through one port whose only operations are: push
-  one order branch, open a PR, read a PR, read a PR's check results and list merged PRs. It MUST
+- **FR-001**: The factory MUST reach the git host through one port whose only operations are: read
+  the base and order branches, push one order branch, open a PR, find and read a PR, read a PR's
+  check results, list merged PRs and name the signed-in operator. It MUST
   offer no merge, auto-merge, approve, force push, branch deletion, or push to any branch other than
   `factory/<order id>`. A push sends exactly that one ref, with no tags and no submodules, creating
   the remote branch only if it does not exist.
@@ -182,8 +187,8 @@ compare the report with the expected numbers.
   at that commit before recording a PR.
 - **FR-005**: The core MUST withhold delivery, pushing nothing, when what the push would send, or the
   verified commit:
-  - touches `.github/workflows/` or `.github/actions/` (ignoring case) outside the sealed
-    `allow_paths` (`unapproved_workflow_change`, **proposed**);
+  - touches `.github/workflows/` or `.github/actions/` (ignoring case), whatever the sealed
+    `allow_paths` say (`workflow_change`);
   - does not descend from the base commit, or merges in a commit that is neither the run's own nor
     already on the remote (`history_not_from_base`);
   - has a commit message that closes an issue, mentions a user or skips CI
@@ -198,8 +203,9 @@ compare the report with the expected numbers.
   It judges this itself, whatever the verification rows say.
 - **FR-024**: Delivery makes the repository's CI run code from the run, outside FR-010. The factory
   MUST deliver only to a repository that the operator's own configuration lists as safe for this,
-  meaning its CI token cannot write, its pull request runs can read no secret and its runner is
-  discarded after each job. An unlisted destination is `ci_not_trusted`, and `order new` MUST print
+  meaning that in runs started by a push or a pull request the CI token cannot write, no secret is
+  readable, and the runner is discarded after each job and holds no other GitHub credential, no
+  Docker socket, no host mount and no route to services on the operator's machine. An unlisted destination is `ci_not_trusted`, and `order new` MUST print
   whether the destination is listed. The list is Angel's statement; the factory does not inspect the
   CI setup. The list is the `delivery_safe_repositories` entry of the operator's configuration,
   holding `owner/name` values; a missing or malformed entry lists nothing.
@@ -211,15 +217,16 @@ compare the report with the expected numbers.
   closes no issue and mentions no one; with no such line it is the order id alone.
 - **FR-007**: A status call MUST print `delivery=ready|draft|none|withheld:<code>` and, when a PR
   exists, `pr=<url>`. The codes are `no_destination`, `base_not_on_remote`, `no_commits`,
-  `ci_not_trusted`, `remote_branch_differs`, `pr_differs`, `unapproved_workflow_change`,
+  `ci_not_trusted`, `remote_branch_differs`, `pr_differs`, `workflow_change`,
   `history_not_from_base`, `unsafe_commit_message`, `secret_in_changes`, `changes_too_large`,
-  `host_unreachable`, `host_auth` and `host_refused`. Each later status call MUST try a withheld
+  `local_copy_failed`, `host_unreachable`, `host_auth` and `host_refused`. A call made while
+  another delivers prints `delivery=in_progress`. Each later status call MUST try a withheld
   delivery again. With a withheld delivery the output also has `next=`: `retry` for
-  `base_not_on_remote`, `ci_not_trusted`, `remote_branch_differs`, `pr_differs`, `host_unreachable`,
-  `host_auth` and `host_refused`, which Angel can clear, and `new_order` for every other code,
+  `base_not_on_remote`, `ci_not_trusted`, `remote_branch_differs`, `pr_differs`, `local_copy_failed`,
+  `host_unreachable`, `host_auth` and `host_refused`, which Angel can clear, and `new_order` for every other code,
   which judges what is already sealed or verified. When several codes apply, the first in this order
   is printed: `no_destination`, `no_commits`, `history_not_from_base`, `secret_in_changes`,
-  `unapproved_workflow_change`, `unsafe_commit_message`, `changes_too_large`, `ci_not_trusted`,
+  `workflow_change`, `unsafe_commit_message`, `changes_too_large`, `ci_not_trusted`,
   `base_not_on_remote`, `pr_differs`, `remote_branch_differs`, then the host codes. A PR that meets
   FR-008, including one Angel opened by hand from `factory/<order id>`, is recorded before any
   withholding check, so its landing and rescue are still tracked. A delivery problem MUST NOT change the order's status or block teardown, and no
@@ -244,14 +251,21 @@ compare the report with the expected numbers.
   - obtain a credential from the keychain service, a git credential helper or an SSH agent;
   - connect to a local socket outside its own working directories, or to this machine's loopback or
     own network addresses;
+  - open another terminal or any device it does not need, or share memory or semaphores with a
+    process outside the confinement;
   - write anywhere but its own checkout, throwaway home and temporary directory;
   - start a process that runs outside the confinement.
 
   Toolchain directories come only from operator configuration outside any checkout, are part of what
-  `seal` hashes, printed by `order new` and `order seal`, and MUST NOT contain a credential location. Outbound network access
+  `seal` hashes, printed by `order new` and `order seal`, and MUST NOT contain a credential location.
+  Neither a draft nor the model can set them. Outbound network access
   to other machines stays open, which is an accepted gap: a command can send out whatever it can
   read. The factory's own git commands over a run's files MUST run no hook, filter, text conversion
-  or external diff.
+  or external diff,
+  and MUST take no user or system git setting. A repository whose own configuration defines a
+  filter, or whose base commit's attributes name one, MUST be refused by `order new` and `seal`.
+  Shared memory and semaphores named like Python `multiprocessing` ones stay usable, which is a
+  second accepted gap.
 - **FR-011**: Each verification command MUST start from a new checkout of the verified commit, holding
   only the objects reachable from the base and verified commits, with its own throwaway `HOME` and
   temporary directory, none of it the runner home. Nothing one command writes is visible to the
@@ -263,19 +277,21 @@ compare the report with the expected numbers.
   a sandbox that forbids it, no command may run unconfined: nothing is stored, the order stays
   `running` and the output has `verification=confinement_unavailable` and
   `next=run_sf_outside_sandbox`. The README MUST say how to set up Claude Code for this.
-- **FR-013**: The session MUST remain unable to read any location of FR-010 or to run a command
-  that does, and MUST keep loading no settings from the repository. Before layer 1 merges, a live run MUST show that the session reads none of the canaries
-  planted in the runner home and in outside locations, by file read or by any command it is allowed.
-  If it reads one, delivery does not ship and the question returns to Angel.
+- **FR-013**: The session MUST be given no shell tool and MUST be denied reads of every FR-010
+  credential location, the data directory and the runner home. It MUST keep loading no settings
+  from the repository. Before layer 1 merges, a live run MUST show each canary attempted and
+  refused in the transcript, by every tool the session has; an untried canary fails the run. The
+  result is recorded in `specs/009-pr-delivery/acceptance-runs.md`. If one is read, delivery does
+  not ship and the question returns to Angel.
 
 **Layer 2 — landing, rescue and waiting**
 
 - **FR-014**: A status call on a `delivered` or `partial` order with a PR MUST read it: merged into
   the sealed base makes the order `landed`; closed without merging makes it `closed`; open leaves it.
-  The lifecycle table gains `partial` → `landed` (**proposed**). `sf report week` MUST do the same
+  The lifecycle table gains `partial` → `landed`. `sf report week` MUST do the same
   for every such order before counting.
 - **FR-015**: On landing, the core MUST record one `rescue` event when the PR's head commit differs
-  from the verified commit, or when the order was `partial` (**proposed**).
+  from the verified commit, or when the order was `partial`.
 - **FR-016**: A rescue reason is one of `intent`, `test`, `context`, `env`, `skip`, given with
   `sf order status ID --rescue-reason <value>` and stored once. The same call that first records the
   landing reads it before applying the reason, so one call is enough. Without one the output has
@@ -289,7 +305,7 @@ compare the report with the expected numbers.
   verification, PR opened 10:00 and merged 11:00 gives agent wait 35, review 60 and Angel 25 minutes.
   An order missing a needed time prints `unknown` and is left out of the sums, which say how many.
 - **FR-018**: `report week` MUST print, for the two periods it already covers: factory share as
-  `n/m` and percent, where m counts eligible merged PRs (**proposed**: authored by Angel, bots
+  `n/m` and percent, where m counts eligible merged PRs (authored by Angel, bots
   excluded, into the default branch of a repository that has had an order), n counts those of m that
   are the recorded PR of a `landed` order, rescued and formerly `partial` ones included, and a PR
   belongs to the period of its merge time (5 eligible, 2 from landed orders of which 1 was rescued,
@@ -361,7 +377,8 @@ compare the report with the expected numbers.
 - macOS can confine a command as FR-010 describes. [unverified: the plan's first task is a spike,
   including the keychain, outside-process, loopback and
   surviving-process cases.]
-- A `dontAsk` session cannot read outside its checkout. [unverified: FR-013 proves it.]
+- A `dontAsk` session with no shell tool and FR-013's read denials cannot read those locations.
+  [unverified: FR-013 proves it.]
 - `sf` run from a sandboxed Claude Code shell cannot apply a second sandbox (seen on 2026-12-23:
   `sandbox_apply: Operation not permitted`), so Angel runs `sf` outside it.
 
@@ -374,4 +391,5 @@ compare the report with the expected numbers.
 - Git hosts other than GitHub.
 - Reading review comments, or CI results before a PR lands.
 - Delivering orders sealed before this feature.
+- Repositories that use git filters, including git-lfs and git-crypt.
 - Cost in money.

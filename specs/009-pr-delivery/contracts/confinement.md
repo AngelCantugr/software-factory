@@ -1,0 +1,78 @@
+# Contract: confined command execution (FR-010 to FR-012)
+
+One `sandbox-exec` profile per verification command. Parameters: `WORK` (the command's checkout),
+`VHOME`, `VTMP`, `MARKER`. Paths are passed as `-D` parameters, never spliced into the profile text.
+
+## Rules
+
+```scheme
+(version 1)
+(deny default)
+(deny sysctl*)
+(deny process-info*)
+(allow process-exec process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target self))
+(allow process-info* (target same-sandbox))
+(allow sysctl-read
+  (sysctl-name-prefix "hw.") (sysctl-name-prefix "machdep.") (sysctl-name-prefix "vm.")
+  (sysctl-name "kern.ostype" "kern.osrelease" "kern.osversion" "kern.version" "kern.hostname"
+    "kern.argmax" "kern.ngroups" "kern.osproductversion" "kern.boottime" "kern.maxfilesperproc"
+    "kern.usrstack64" "kern.osvariant_status" "kern.secure_kernel"))
+(allow file-read-metadata)
+(allow file-read* (literal "/") (subpath "/usr") (subpath "/bin") (subpath "/sbin")
+  (subpath "/System") (subpath "/Library") (subpath "/opt/homebrew") (subpath "/private/etc")
+  (subpath "/private/var/db") (subpath "/private/var/select")
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom")
+  (subpath "/dev/fd") (literal "/dev/tty") (literal "/dev/ptmx")
+  (subpath (param "WORK")) (subpath (param "VHOME")) (subpath (param "VTMP"))
+  (literal (param "MARKER")))
+(deny file-read* (subpath "/Library/Keychains") (subpath "/private/var/db/dslocal")
+  (subpath "/opt/homebrew/var"))
+(allow file-write* (subpath (param "WORK")) (subpath (param "VHOME")) (subpath (param "VTMP"))
+  (literal "/dev/null") (literal "/dev/tty") (literal "/dev/ptmx"))
+(allow file-ioctl (literal "/dev/null") (literal "/dev/tty") (literal "/dev/ptmx"))
+(allow file-read* file-write* file-ioctl
+  (require-all (regex #"^/dev/ttys[0-9]+") (extension "com.apple.sandbox.pty")))
+(allow pseudo-tty)
+(allow ipc-posix-sem (ipc-posix-name-regex #"^/mp-"))
+(allow ipc-posix-shm (ipc-posix-name-regex #"^/psm_"))
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow system-socket)
+(allow network-bind (subpath (param "WORK")) (subpath (param "VTMP")))
+(allow network-outbound (remote tcp "*:*") (remote udp "*:*"))
+(deny network-outbound (remote tcp "localhost:*") (remote udp "localhost:*"))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(allow network-outbound (subpath (param "WORK")) (subpath (param "VTMP")))
+```
+
+Added per run: a `file-read*` subpath for each sealed toolchain directory, and `file-read-data`
+literals for the parent folders of `WORK`.
+
+The `(remote tcp|udp "localhost:*")` form is required: the same denial written with `remote ip` did
+not block under `deny default`. The credential denials follow the toolchain allowances. The three `deny file-read*` lines were not part of the spike and need
+their own canary tests.
+
+## Environment
+
+`PATH`, `USER`, `HOME=VHOME`, `TMPDIR=VTMP`. Nothing else is inherited.
+
+## Outcomes
+
+| Condition | Result | Stored |
+|---|---|---|
+| `sandbox-exec` cannot apply, or the `sandbox_check` self-test fails | `verification=confinement_unavailable`, `next=run_sf_outside_sandbox` | nothing |
+| A marked process survives the sweep | `verification=processes_left` | nothing |
+| Otherwise | the command's own result, as today | as today |
+
+## Canary tests (each must be refused)
+
+Also refused: the SSH agent socket, a git credential helper, user preferences (read and write),
+`launchctl submit` and `bootstrap`, `osascript`, `crontab`, `at`, another terminal's tty (read,
+write, ioctl), loopback spelled `0.0.0.0`, `::`, `::ffff:127.0.0.1` and `fe80::1%lo0`, and VPN or
+Docker bridge addresses.
+
+Read: every FR-010 location, the data directory, another temp directory, a stash object, an outside
+process's environment, the keychain service. Write: data directory, source repository. Connect:
+loopback TCP and UDP (IPv4, IPv6), own LAN address, outside unix socket. Also: signal an outside
+process, pasteboard, `open`, and a `setsid` daemon that must not outlive its command.

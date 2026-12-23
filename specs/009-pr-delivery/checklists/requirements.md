@@ -15,7 +15,7 @@
 
 - The spec names the git host port, `sf` commands and macOS because the request and earlier
   decisions (D19, spec 007) fix them.
-- Four items marked (proposed) in Clarifications await Angel's answer.
+- The proposed clarifications were accepted on 2026-12-23.
 - Open wording points for the plan: toolchain directories for orders sealed earlier (FR-010);
   SC-005 "recorded data alone" also needs read-only host reads; keys for the rescue split (FR-018);
   `next=` hint for `no_destination` (FR-007).
