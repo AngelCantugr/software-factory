@@ -79,10 +79,10 @@ Nothing judges `scope` yet, so an order can list paths before the check can bloc
 
 ### Port
 
-- [ ] T033 [RED] [US1] Write failing tests on real temporary repositories: `changes(repo, base, head)` reports add, delete, modify, mode, type change, a rename as delete plus add (also with `diff.renames=true`), a gitlink (also with `diff.ignoreSubmodules=all`), a non-UTF-8 name built with `git mktree`; raises on a git failure; add `changes` to the hooks-off call table — `tests/integration/test_local_git_verifier.py` (FR-002, FR-017)
-- [ ] T034 [GREEN] [US1] Implement `Verifier.changes` on the protocol and the adapter: `diff-tree -r -z --no-renames --full-index --ignore-submodules=none --end-of-options` through `_read` — `src/software_factory/verifier.py`, `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T033)
-- [ ] T035 [RED] [US1] Write failing test: the fake answers `changes` with `[]` unless scripted, and a scripted list otherwise; add `changes: [repo, base, head]` to `PORT_PARAMETERS` — `tests/unit/test_fake_verifier.py` (FR-017)
-- [ ] T036 [GREEN] [US1] Implement the fake method — `tests/fakes/verifier.py` (FR-017) (pairs: T035)
+- [x] T033 [RED] [US1] Write failing tests on real temporary repositories: `changes(repo, base, head)` reports add, delete, modify, mode, type change, a rename as delete plus add (also with `diff.renames=true`), a gitlink (also with `diff.ignoreSubmodules=all`), a non-UTF-8 name built with `git mktree`; raises on a git failure; add `changes` to the hooks-off call table — `tests/integration/test_local_git_verifier.py` (FR-002, FR-017)
+- [x] T034 [GREEN] [US1] Implement `Verifier.changes` on the protocol and the adapter: `diff-tree -r -z --no-renames --full-index --ignore-submodules=none --end-of-options` through `_read` — `src/software_factory/verifier.py`, `src/software_factory/verifiers/local_git.py` (FR-002) (pairs: T033)
+- [x] T035 [RED] [US1] Write failing test: the fake answers `changes` with `[]` unless scripted, and a scripted list otherwise; add `changes: [repo, base, head]` to `PORT_PARAMETERS` — `tests/unit/test_fake_verifier.py` (FR-017)
+- [x] T036 [GREEN] [US1] Implement the fake method — `tests/fakes/verifier.py` (FR-017) (pairs: T035)
 
 ### Scope rows
 

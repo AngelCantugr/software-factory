@@ -17,7 +17,7 @@ from software_factory import process_identity
 from software_factory.errors import FactoryError
 from software_factory.git_hooks import disable_configured_hooks
 from software_factory.safe_paths import DIR_FLAGS, open_root
-from software_factory.verifier import CommandResult, VerifyLimits
+from software_factory.verifier import Change, CommandResult, VerifyLimits
 
 _MAX_READ_BYTES = 1024 * 1024
 # A clone and checkout write a whole working tree, so they get longer than a read.
@@ -103,6 +103,35 @@ class LocalGitVerifier:
                 repo, "rev-list", "--count", "--end-of-options", f"{base}..{head}"
             )
         )
+
+    def changes(self, repo: str, base: str, head: str) -> list[Change]:
+        """One entry per path that differs between the two trees; see the `Verifier` port."""
+        listing = self._read(
+            repo,
+            "diff-tree",
+            "-r",
+            "-z",
+            "--no-renames",
+            "--full-index",
+            "--ignore-submodules=none",
+            "--end-of-options",
+            base,
+            head,
+        )
+        # A record is ":<modes> <ids> <status>" and then the path, each ended by a NUL.
+        fields = listing.split(b"\0")[:-1]
+        changes = []
+        for facts, path in zip(fields[::2], fields[1::2], strict=True):
+            base_mode, head_mode = facts.removeprefix(b":").split()[:2]
+            changes.append(
+                Change(
+                    # A name need not be UTF-8, and dropping or replacing bytes would hide it.
+                    path.decode("utf-8", "surrogateescape"),
+                    base_mode.decode("ascii"),
+                    head_mode.decode("ascii"),
+                )
+            )
+        return changes
 
     def file_kind(
         self, repo: str, head: str, path: str
