@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 from software_factory import user_settings
-from software_factory.runners.claude_local_args import SETTINGS_BYTES
+from software_factory.runners.claude_local_args import settings_bytes
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -51,8 +51,9 @@ def test_no_shipped_or_written_allow(tmp_path):
     assert user_settings.conflicts(_allows(written)) == [], "FR-004: the written settings hold no conflicting allow"
     assert user_settings.scan(pw_home, tmp_path / "norepo").conflicting_allow is False
 
-    # The per-order runner settings constant holds none.
-    assert user_settings.conflicts(_allows(SETTINGS_BYTES)) == [], (
+    # The per-order runner settings hold none.
+    written = settings_bytes(checkout=tmp_path / "order" / "work", denied=[tmp_path / "data"])
+    assert user_settings.conflicts(_allows(written)) == [], (
         "FR-004: the per-order runner settings must not allow a conflicting rule"
     )
 

@@ -21,13 +21,14 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from software_factory import config
 from software_factory import runner_home as runner_home_checks
+from software_factory.confinement import credential_locations
 from software_factory.runner import RunnerRefused
 from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
     SESSION_ID,
-    SETTINGS_BYTES,
     SETTINGS_FILE,
     LaunchArgs,
     build_env,
@@ -35,6 +36,7 @@ from software_factory.runners.claude_local_args import (
     build_runner_env,
     is_safe_order_id,
     parse_launch_args,
+    settings_bytes,
 )
 from software_factory.runners.claude_local_control import ClaudeLocalControl
 from software_factory.safe_paths import open_root
@@ -85,6 +87,7 @@ class ClaudeLocalRunner(ClaudeLocalControl):
         self._root = Path(os.path.abspath(root))
         self._runner_home = Path(runner_home)
         self._artefact_root = Path(artefact_root)
+        self._data_dir = config.data_dir(os.environ)
         self._claude = claude
         self._git = git
         self._env = build_env(os.environ if env is None else env)
@@ -160,7 +163,7 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                 self._remove_worktree(args, worktree)
             raise RunnerError()
         try:
-            settings = self._write_settings(order_dir)
+            settings = self._write_settings(order_id, order_dir)
             self._trust_worktree(worktree)
         except Exception:  # noqa: BLE001 - nothing was started: undo, then fail bare
             if created:
@@ -239,15 +242,26 @@ class ClaudeLocalRunner(ClaudeLocalControl):
         if failed:
             raise RunnerError()
 
-    @staticmethod
-    def _write_settings(order_dir: Path) -> Path:
+    def _settings_bytes(self, order_id: str) -> bytes:
+        """The order's session settings: computed, so ``collect`` can tell whether they changed."""
+        return settings_bytes(
+            checkout=self._root / order_id / CHECKOUT_DIR,
+            denied=[
+                *credential_locations(config.pw_home()),
+                self._data_dir,
+                self._runner_home,
+                self._artefact_root,
+            ],
+        )
+
+    def _write_settings(self, order_id: str, order_dir: Path) -> Path:
         """Write ``settings.json`` (mode 0600, canonical bytes) beside the receipt, atomically."""
         target = order_dir / SETTINGS_FILE
         fd, tmp = tempfile.mkstemp(dir=order_dir, prefix=".settings-")
         try:
             with os.fdopen(fd, "wb") as fh:
                 os.fchmod(fh.fileno(), 0o600)
-                fh.write(SETTINGS_BYTES)
+                fh.write(self._settings_bytes(order_id))
             os.replace(tmp, target)
         except BaseException:
             with contextlib.suppress(OSError):
@@ -402,7 +416,7 @@ class ClaudeLocalRunner(ClaudeLocalControl):
             sessions.append(entry)
         return sessions
 
-    def _git_out(self, *argv: str) -> str:
+    def _git_out(self, *argv: str, env: Mapping[str, str] | None = None) -> str:
         return (
             run_bounded(
                 [
@@ -414,7 +428,7 @@ class ClaudeLocalRunner(ClaudeLocalControl):
                     *argv,
                 ],
                 timeout=self._timeouts.git,
-                env=self._env,
+                env=self._env if env is None else env,
             )
             .decode("utf-8", errors="replace")
             .strip()

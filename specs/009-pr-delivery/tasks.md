@@ -68,20 +68,20 @@ Every `[RED]` test is watched failing before its `[GREEN]`; one that passes at o
 
 ### Toolchain directories, session and filters
 
-- [ ] T035 [RED] [US2] Write failing test: `toolchain_dirs` from operator config is sealed into the hash and printed by `order new` and `order seal` — tests/journeys/test_toolchain_dirs.py::test_sealed_and_printed (FR-010)
-- [ ] T036 [GREEN] [US2] Implement: list parsing in config, sealed request key `toolchain_dirs`, printed field, passed to `run_commands` — src/software_factory/config.py, src/software_factory/core.py, src/software_factory/cli.py, src/software_factory/verifier.py, src/software_factory/verifiers/local_git.py, src/software_factory/verification_checks.py, src/software_factory/verification.py, src/software_factory/confinement.py, tests/fakes/verifier.py (pairs: T035)
-- [ ] T037 [RED] [US2] Write failing test: a draft or the model cannot set `toolchain_dirs` — tests/journeys/test_toolchain_dirs.py::test_draft_cannot_set (FR-010)
-- [ ] T038 [GREEN] [US2] Implement: core takes it from configuration only, never a draft field — src/software_factory/core.py (pairs: T037)
-- [ ] T039 [RED] [US2] Write failing test: an entry that overlaps a credential location or the data directory (real path, any case), or is the home directory, is refused at seal and again at run time — tests/journeys/test_toolchain_dirs.py::test_unsafe_entry_refused (FR-010)
-- [ ] T040 [GREEN] [US2] Implement: the check; credential denials follow the toolchain allowances in the profile — src/software_factory/core.py and src/software_factory/confinement.py (pairs: T039)
-- [ ] T041 [RED] [US2] Write failing test: the session settings deny `Bash` and reads of every credential location, the data directory and the runner home, and load no repository settings — tests/unit/test_claude_local_args.py::test_session_denies_shell_and_credential_reads (FR-013)
-- [ ] T042 [GREEN] [US2] Implement: `SETTINGS_BYTES` becomes computed per installation, with absolute-path read denials — src/software_factory/runners/claude_local_args.py, src/software_factory/runners/claude_local.py, src/software_factory/runners/claude_local_control.py, tests/integration/test_claude_local_launch.py, tests/contract/test_no_dispatch_allow.py (pairs: T041)
-- [ ] T043 [RED] [US2] Write failing test: the leftover commit runs no global filter or config of the operator — tests/integration/test_leftover_commit_hardening.py::test_global_filter_not_run (FR-010)
-- [ ] T044 [GREEN] [US2] Implement: set `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1` for the leftover commit — src/software_factory/runners/claude_local_control.py and src/software_factory/runners/claude_local.py (pairs: T043)
-- [ ] T045 [RED] [US2] Write failing test: `order new` and `seal` refuse a repository whose own config defines a filter with `GIT_FILTER_UNSUPPORTED` — tests/journeys/test_git_filter_refusal.py::test_config_filter_refused (FR-010)
-- [ ] T046 [GREEN] [US2] Implement: the config check and error code — src/software_factory/core.py, src/software_factory/verifiers/local_git.py, src/software_factory/errors.py, tests/unit/test_errors.py (pairs: T045)
-- [ ] T047 [RED] [US2] Write failing test: the same refusal when the base commit's attributes name a filter — tests/journeys/test_git_filter_refusal.py::test_attribute_filter_refused (FR-010)
-- [ ] T048 [GREEN] [US2] Implement: the attributes check at the base commit — src/software_factory/verifiers/local_git.py (pairs: T047)
+- [x] T035 [RED] [US2] Write failing test: `toolchain_dirs` from operator config is sealed into the hash and printed by `order new` and `order seal` — tests/journeys/test_toolchain_dirs.py::test_sealed_and_printed (FR-010)
+- [x] T036 [GREEN] [US2] Implement: list parsing in config, sealed request key `toolchain_dirs`, printed field, passed to `run_commands` — src/software_factory/config.py, src/software_factory/core.py, src/software_factory/cli.py, src/software_factory/verifier.py, src/software_factory/verifiers/local_git.py, src/software_factory/verification_checks.py, src/software_factory/verification.py, src/software_factory/confinement.py, tests/fakes/verifier.py (pairs: T035)
+- [x] T037 [RED] [US2] Write failing test: a draft or the model cannot set `toolchain_dirs` — tests/journeys/test_toolchain_dirs.py::test_draft_cannot_set (FR-010)
+- [x] T038 [GREEN] [US2] Implement: core takes it from configuration only, never a draft field — src/software_factory/core.py (pairs: T037)
+- [x] T039 [RED] [US2] Write failing test: an entry that overlaps a credential location or the data directory (real path, any case), or is the home directory, is refused at seal and again at run time — tests/journeys/test_toolchain_dirs.py::test_unsafe_entry_refused (FR-010)
+- [x] T040 [GREEN] [US2] Implement: the check; credential denials follow the toolchain allowances in the profile — src/software_factory/core.py and src/software_factory/confinement.py (pairs: T039)
+- [x] T041 [RED] [US2] Write failing test: the session settings deny `Bash` and reads of every credential location, the data directory and the runner home, and load no repository settings — tests/unit/test_claude_local_args.py::test_session_denies_shell_and_credential_reads (FR-013)
+- [x] T042 [GREEN] [US2] Implement: `SETTINGS_BYTES` becomes computed per installation, with absolute-path read denials — src/software_factory/runners/claude_local_args.py, src/software_factory/runners/claude_local.py, src/software_factory/runners/claude_local_control.py, tests/integration/test_claude_local_launch.py, tests/contract/test_no_dispatch_allow.py (pairs: T041)
+- [x] T043 [RED] [US2] Write failing test: the leftover commit runs no global filter or config of the operator — tests/integration/test_leftover_commit_hardening.py::test_global_filter_not_run (FR-010)
+- [x] T044 [GREEN] [US2] Implement: set `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1` for the leftover commit — src/software_factory/runners/claude_local_control.py and src/software_factory/runners/claude_local.py (pairs: T043)
+- [x] T045 [RED] [US2] Write failing test: `order new` and `seal` refuse a repository whose own config defines a filter with `GIT_FILTER_UNSUPPORTED` — tests/journeys/test_git_filter_refusal.py::test_config_filter_refused (FR-010)
+- [x] T046 [GREEN] [US2] Implement: the config check and error code — src/software_factory/core.py, src/software_factory/verifiers/local_git.py, src/software_factory/errors.py, tests/unit/test_errors.py (pairs: T045)
+- [x] T047 [RED] [US2] Write failing test: the same refusal when the base commit's attributes name a filter — tests/journeys/test_git_filter_refusal.py::test_attribute_filter_refused (FR-010)
+- [x] T048 [GREEN] [US2] Implement: the attributes check at the base commit — src/software_factory/verifiers/local_git.py (pairs: T047)
 
 ### Docs and gates
 

@@ -10,7 +10,7 @@ import stat
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -43,6 +43,9 @@ _SCRATCH_PARENT = os.path.realpath("/tmp")
 # and the twin that the confinement does not let a command read.
 _MARKER_PREFIX = "marker-"
 _TWIN_SUFFIX = ".not"
+_FILTER_PROGRAMS = (b"clean", b"smudge", b"process")
+# The scopes of the settings a repository holds itself, included files among them.
+_REPOSITORY_SCOPES = (b"local", b"worktree")
 _OBJECT_ID_LINE = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
@@ -62,7 +65,9 @@ class Confinement(Protocol):
 
     def self_test(self) -> None: ...
 
-    def build_argv(self, argv: list[str], *, work, vhome, vtmp, marker) -> list[str]: ...
+    def build_argv(
+        self, argv: list[str], *, work, vhome, vtmp, marker, toolchain_dirs=(), denied=()
+    ) -> list[str]: ...
 
     def environment(self, *, vhome, vtmp) -> dict[str, str]: ...
 
@@ -98,6 +103,7 @@ class LocalGitVerifier:
         confinement: Confinement,
         read_timeout: float = 30,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        denied: Sequence[str | os.PathLike[str]] = (),
     ) -> None:
         # Absolute because a confined command is given paths under it.
         self._root = Path(root).absolute()
@@ -106,6 +112,57 @@ class LocalGitVerifier:
         self._confinement = confinement
         self._read_timeout = read_timeout
         self._clock = clock
+        # What no command may read, whatever else is allowed: the factory's own directories.
+        self._denied = tuple(denied)
+
+    def uses_git_filter(self, repo: str, base: str | None) -> bool:
+        """See the `Verifier` port. The operator's own settings are never looked at."""
+        if not os.path.isdir(repo):
+            return False
+        status, _ = self._run([*_ALWAYS_OFF, "-C", repo, "rev-parse", "--git-dir"], (0, 128))
+        if status != 0:
+            return False
+        return self._configures_filter(repo) or (
+            base is not None and self._attributes_name_filter(repo, base)
+        )
+
+    def _configures_filter(self, repo: str) -> bool:
+        _, listing = self._run(
+            [*_ALWAYS_OFF, "-C", repo, "config", "--list", "--show-scope", "--name-only", "-z"],
+            (0,),
+        )
+        fields = listing.split(b"\0")[:-1]
+        return any(
+            scope in _REPOSITORY_SCOPES
+            and name.startswith(b"filter.")
+            and name.rpartition(b".")[2] in _FILTER_PROGRAMS
+            for scope, name in zip(fields[::2], fields[1::2], strict=True)
+        )
+
+    def _attributes_name_filter(self, repo: str, base: str) -> bool:
+        """Whether a `.gitattributes` anywhere in the tree of `base` sets `filter=<name>`."""
+        if not _OBJECT_ID_LINE.fullmatch(os.fsencode(base).lower()):
+            return False
+        status, _ = self._git(repo, "cat-file", "-e", f"{base}^{{commit}}", accepted=(0, 1, 128))
+        if status != 0:
+            return False
+        listing = self._read(
+            repo, "ls-tree", "-r", "-z", "--long", "--full-tree", "--end-of-options", base
+        )
+        for record in listing.split(b"\0")[:-1]:
+            facts, _, path = record.partition(b"\t")
+            mode, kind, object_id, size = facts.split()
+            # Any letter case: git reads ".GitAttributes" too on a case-insensitive disk.
+            if path.rpartition(b"/")[2].lower() != b".gitattributes":
+                continue
+            if not _is_regular_file(_TreeEntry(mode, kind, "", size)):
+                continue
+            if int(size) > _MAX_READ_BYTES:
+                raise GitReadError("an attributes file is over the read limit")
+            content = self._read(repo, "cat-file", "blob", object_id.decode("ascii"))
+            if any(_names_filter(line) for line in content.splitlines()):
+                return True
+        return False
 
     def head(self, repo: str, branch: str) -> str | None:
         """40-hex tip of refs/heads/<branch>, or None if it does not resolve."""
@@ -213,6 +270,7 @@ class LocalGitVerifier:
         limits: VerifyLimits,
         seconds_left: float,
         on_group: Callable[[int, int | str | None], None],
+        toolchain_dirs: Sequence[str] = (),
     ) -> list[CommandResult]:
         """Run each argv in its own repository detached at `head`; see the `Verifier` port."""
         deadline = self._clock() + timedelta(seconds=seconds_left)
@@ -220,7 +278,8 @@ class LocalGitVerifier:
         with self._order_run(order_id, token) as run:
             return [
                 self._run_confined(
-                    argv, repo, head, order_id, run, limits.command_seconds, deadline, on_group
+                    argv, repo, head, order_id, run, limits.command_seconds, deadline, on_group,
+                    toolchain_dirs,
                 )
                 for argv in argvs
             ]
@@ -466,6 +525,7 @@ class LocalGitVerifier:
         command_seconds: float,
         deadline: datetime,
         on_group: Callable[[int, int | str | None], None],
+        toolchain_dirs: Sequence[str],
     ) -> CommandResult:
         with self._command_directory(order_id) as scratch:
             work, home, tmp = scratch / "work", scratch / "home", scratch / "tmp"
@@ -480,8 +540,14 @@ class LocalGitVerifier:
             # Asked here: the wrapper would report a missing program as an exit code of its own.
             if not _is_program(argv[0], work, env["PATH"]):
                 return CommandResult("not_started", None, 0)
+            options = {"toolchain_dirs": toolchain_dirs, "denied": self._denied}
             confined = self._confinement.build_argv(
-                argv, work=work, vhome=home, vtmp=tmp, marker=run.marker
+                argv,
+                work=work,
+                vhome=home,
+                vtmp=tmp,
+                marker=run.marker,
+                **{name: value for name, value in options.items() if value},
             )
             return self._run_command(
                 confined, work, env, run, command_seconds, deadline, on_group
@@ -653,6 +719,14 @@ class LocalGitVerifier:
         if done.returncode not in accepted:
             raise GitReadError("git failed")
         return done.returncode, done.stdout
+
+
+def _names_filter(line: bytes) -> bool:
+    """Whether an attributes line gives a pattern, or a macro, a named filter."""
+    fields = line.split()
+    if not fields or fields[0].startswith(b"#"):
+        return False
+    return any(field.startswith(b"filter=") for field in fields[1:])
 
 
 def _search_path() -> str:

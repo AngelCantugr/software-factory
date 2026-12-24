@@ -19,7 +19,7 @@ EXPECTED_CODES = {
     # Added by 007-order-cli PR 4 (FR-014): a failed transcript save refuses teardown.
     "TRANSCRIPT_NOT_SAVED",
     # Added by 009-pr-delivery (FR-011, FR-012): confined verification commands.
-    "CONFINEMENT_UNAVAILABLE", "PROCESSES_LEFT",
+    "CONFINEMENT_UNAVAILABLE", "PROCESSES_LEFT", "GIT_FILTER_UNSUPPORTED",
 }
 
 

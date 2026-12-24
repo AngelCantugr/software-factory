@@ -165,10 +165,7 @@ os.execv({wrapper!r}, [{wrapper!r}] + sys.argv[1:])
 
 # Canonical JSON (sorted keys, compact separators, as software_factory.hashing writes it) of the
 # fixed constant, spelled out here so the expectation never comes from the runner.
-_SETTINGS_BYTES = (
-    b'{"permissions":{"allow":["Edit(/work/**)"],'
-    b'"deny":["Bash(sf:*)","Bash(git push:*)","CronCreate","Monitor","ScheduleWakeup"]}}'
-)
+_DENIED_TOOLS = ["Bash", "Bash(sf:*)", "Bash(git push:*)", "CronCreate", "Monitor", "ScheduleWakeup"]
 
 
 def _recording_claude(base, wrapper):
@@ -261,10 +258,25 @@ def test_launch_env_marker_and_settings_file(tmp_path):
     assert not (real_settings == real_work or real_settings.startswith(real_work + os.sep)), (
         "settings.json must live outside the worktree (FR-011)"
     )
-    assert settings.read_bytes() == _SETTINGS_BYTES, (
-        "settings.json must hold exactly the canonical JSON bytes of "
-        f"{_SETTINGS_BYTES!r}: edits allowed only in the checkout, every `sf` command, `git push` "
-        "and self-scheduling tool denied (FR-011; plan-sourced: contract step 2 for the exact constant)"
+    written = settings.read_bytes()
+    parsed = json.loads(written)
+    assert written == json.dumps(parsed, sort_keys=True, separators=(",", ":")).encode(), (
+        "settings.json must hold canonical JSON bytes (plan-sourced: contract step 2)"
+    )
+    assert set(parsed) == {"permissions"} and set(parsed["permissions"]) == {"allow", "deny"}, (
+        f"settings.json must set nothing but the two permission lists, got {list(parsed)}"
+    )
+    assert parsed["permissions"]["allow"] == ["Edit(/work/**)"], (
+        "edits are allowed only in the checkout (FR-011)"
+    )
+    deny = parsed["permissions"]["deny"]
+    assert deny[: len(_DENIED_TOOLS)] == _DENIED_TOOLS, (
+        "the shell, every `sf` command, `git push` and the self-scheduling tools must be denied "
+        f"(FR-011, 009 FR-013), got {deny[: len(_DENIED_TOOLS)]}"
+    )
+    reads = deny[len(_DENIED_TOOLS) :]
+    assert reads and all(rule.startswith("Read(//") for rule in reads), (
+        "every other rule is a read denial by absolute path (009 FR-013)"
     )
 
 

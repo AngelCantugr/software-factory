@@ -21,6 +21,7 @@ class Config:
     runner_home: str | None = None
     default_model: str | None = None
     artefact_root: str | None = None
+    toolchain_dirs: tuple[str, ...] = ()
 
 
 def pw_home() -> Path:
@@ -54,10 +55,31 @@ def _read(directory: Path) -> dict[str, object]:
 
 
 def load(directory: Path) -> Config:
-    """Read ``config.json``; a missing file or key is ``None``, a malformed file a fixed-code error."""
+    """Read ``config.json``; a missing file or key is ``None``, a malformed file a fixed-code error.
+
+    An absent `toolchain_dirs` is empty.
+    """
     data = _read(directory)
     values = {k: data[k] if isinstance(data.get(k), str) else None for k in _KEYS}
-    return Config(**values)
+    return Config(**values, toolchain_dirs=_toolchain_dirs(data))
+
+
+def _toolchain_dirs(data: Mapping[str, object]) -> tuple[str, ...]:
+    """The `toolchain_dirs` list; refused when malformed, so that no entry is silently dropped."""
+    entries = data.get("toolchain_dirs", [])
+    if isinstance(entries, list) and all(_is_path_text(entry) for entry in entries):
+        return tuple(entries)
+    raise FactoryError(ReasonCode.INVALID_FIELD, field="toolchain_dirs")
+
+
+def _is_path_text(value: object) -> bool:
+    if not isinstance(value, str) or not value or "\0" in value:
+        return False
+    try:
+        value.encode()
+    except UnicodeEncodeError:  # a lone surrogate cannot be hashed or printed
+        return False
+    return True
 
 
 def write_missing(directory: Path, model: str | None) -> bool:

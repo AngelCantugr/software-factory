@@ -5,7 +5,7 @@ from a read fails that check as `check_error`; a raise from `open` or from `run_
 up its checkout is `OUTPUTS_UNAVAILABLE`, with nothing stored.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -56,6 +56,12 @@ class Verifier(Protocol):
     def read_file(self, repo: str, head: str, path: str) -> str:
         """Text of a regular file at head, at most 1 MiB, else raises."""
 
+    def uses_git_filter(self, repo: str, base: str | None) -> bool:
+        """True if the repository's own config defines a filter, or `base`'s attributes name one.
+
+        False for what is not a git repository; a `base` that is not there has no attributes.
+        """
+
     def run_commands(
         self,
         repo: str,
@@ -66,10 +72,12 @@ class Verifier(Protocol):
         limits: VerifyLimits,
         seconds_left: float,
         on_group: Callable[[int, int | str | None], None],
+        toolchain_dirs: Sequence[str] = (),
     ) -> list[CommandResult]:
         """Run each argv, confined, in a new repository of its own detached at `head`.
 
-        That repository holds only what `head` reaches, and it is removed in all cases.
+        That repository holds only what `head` reaches, and it is removed in all cases. A command
+        may also read `toolchain_dirs`.
 
         Returns one result per argv, in order. Raises (the caller stores nothing) if a checkout
         cannot be made, and `FactoryError` with `CONFINEMENT_UNAVAILABLE` or `PROCESSES_LEFT` if

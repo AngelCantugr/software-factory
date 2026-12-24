@@ -29,6 +29,9 @@ class FakeVerifier:
         """
         self._answers[method, key] = value
 
+    def uses_git_filter(self, repo, base):
+        return self._call("uses_git_filter", (repo, base), default=False)
+
     def head(self, repo, branch):
         return self._call("head", (repo, branch))
 
@@ -53,7 +56,9 @@ class FakeVerifier:
     def read_file(self, repo, head, path):
         return self._call("read_file", (repo, head, path))
 
-    def run_commands(self, repo, head, order_id, token, argvs, limits, seconds_left, on_group):
+    def run_commands(
+        self, repo, head, order_id, token, argvs, limits, seconds_left, on_group, toolchain_dirs=()
+    ):
         return self._call("run_commands", (order_id,), gate=self._gate, order_id=order_id)
 
     def holder_alive(self, pid, started_at):

@@ -80,12 +80,22 @@ def _core(settings: config.Config | None = None) -> OrderCore:
     """The composition root: data dir, config, store and runners. Only handlers call this, never ``main``."""
     data_dir = config.data_dir(os.environ)
     settings = settings if settings is not None else config.load(data_dir)
+    home = settings.runner_home or data_dir / runner_home.RUNNER_HOME_NAME
+    factory_dirs = (home, settings.artefact_root or data_dir / "artefacts")
     verifier = LocalGitVerifier(
         data_dir / VERIFY_ROOT_NAME,
-        runner_home=settings.runner_home or data_dir / runner_home.RUNNER_HOME_NAME,
+        runner_home=home,
         confinement=confinement,
+        denied=(data_dir, *factory_dirs),
     )
-    return OrderCore(data_dir, _runners(data_dir, settings), clock=CLOCK, verifier=verifier)
+    return OrderCore(
+        data_dir,
+        _runners(data_dir, settings),
+        clock=CLOCK,
+        verifier=verifier,
+        toolchain_dirs=settings.toolchain_dirs,
+        protected_dirs=factory_dirs,
+    )
 
 
 def _git(*argv: str) -> str | None:
@@ -141,6 +151,10 @@ class _EntryList(list):
 
     JSON rendering in plain output would double every backslash of the escapes.
     """
+
+
+def _toolchain_field(toolchain_dirs: Sequence[str]) -> object:
+    return _EntryList(map(escape, toolchain_dirs)) or "none"
 
 
 def _check_allow_paths(entries: list[str], base_sha: str) -> None:
@@ -206,11 +220,13 @@ def _order_new(args) -> Mapping[str, object]:
         "base_sha": base_sha,
         "uncommitted_changes": str(dirty).lower(),
         "allow_paths": _EntryList(map(escape, args.allow_path)),
+        "toolchain_dirs": _toolchain_field(settings.toolchain_dirs),
     }
 
 
 def _order_seal(args) -> Mapping[str, object]:
-    core = _core()
+    settings = config.load(config.data_dir(os.environ))
+    core = _core(settings)
     request_hash = core.seal_order(OPERATOR, args.order_id)
     return {
         "order_id": args.order_id,
@@ -218,6 +234,8 @@ def _order_seal(args) -> Mapping[str, object]:
         "request_hash": request_hash,
         # Read back from the sealed request, so the operator sees what was sealed, not what the draft says.
         "allow_paths": _EntryList(core.get_allow_paths(OPERATOR, args.order_id)),
+        # The very list the core was built with, and so the one it sealed.
+        "toolchain_dirs": _toolchain_field(settings.toolchain_dirs),
     }
 
 

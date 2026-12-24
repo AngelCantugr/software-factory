@@ -13,12 +13,34 @@ import struct
 import subprocess
 import tempfile
 import time
+import unicodedata
 from contextlib import suppress
 from pathlib import Path
 
+from software_factory.config import pw_home
 from software_factory.errors import FactoryError, ReasonCode
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+
+# 007 FR-010's list, the Claude sign-in files and the login keychain, relative to the operator's home.
+_CREDENTIALS_IN_HOME = (
+    ".ssh",
+    ".config/gh",
+    ".config/git/credentials",
+    ".git-credentials",
+    ".netrc",
+    ".aws",
+    ".config/gcloud",
+    ".azure",
+    ".kube",
+    ".docker/config.json",
+    ".npmrc",
+    ".pypirc",
+    ".claude",
+    ".claude.json",
+    "Library/Keychains",
+)
+_SYSTEM_CREDENTIALS = ("/Library/Keychains", "/private/var/db/dslocal")
 
 # Paths reach the profile only as -D parameters, so no path can add a rule of its own.
 _PROFILE_RULES = """\
@@ -80,11 +102,61 @@ _MAX_SCANS = 20
 _SCAN_INTERVAL_SECONDS = 0.1
 
 
-def build_argv(argv, *, work, vhome, vtmp, marker, toolchain_dirs=()) -> list[str]:
+def credential_locations(home) -> list[str]:
+    """The places a confined command or a session must never read, for the operator's ``home``."""
+    return [*(os.path.join(home, name) for name in _CREDENTIALS_IN_HOME), *_SYSTEM_CREDENTIALS]
+
+
+def _spelled_alike(path: str) -> str:
+    """One spelling for names that a case-insensitive disk holds to be the same."""
+    return unicodedata.normalize("NFD", path).casefold()
+
+
+def _identity(path) -> tuple[int, int] | None:
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
+def _is_within(inner, outer) -> bool:
+    """Whether ``inner`` is ``outer`` or lies under it, by real path or by the files themselves."""
+    real_inner, real_outer = os.path.realpath(inner), os.path.realpath(outer)
+    folded_inner, folded_outer = _spelled_alike(real_inner), _spelled_alike(real_outer)
+    if folded_inner == folded_outer or folded_inner.startswith(folded_outer.rstrip("/") + "/"):
+        return True
+    # A macOS firmlink gives one directory two real paths, which only the file numbers tell.
+    wanted = _identity(real_outer)
+    return wanted is not None and any(
+        _identity(path) == wanted for path in (real_inner, *Path(real_inner).parents)
+    )
+
+
+def is_unsafe_toolchain_dir(entry: str, *, home, factory_dirs) -> bool:
+    """Whether ``entry`` must not be readable as a toolchain directory (009 FR-010).
+
+    It is unsafe when it is relative, is the home directory, or holds or lies in a credential
+    location or one of the factory's own directories.
+    """
+    if not os.path.isabs(entry):
+        return True
+    if _is_within(entry, home) and _is_within(home, entry):
+        return True
+    return any(
+        _is_within(entry, location) or _is_within(location, entry)
+        for location in (*credential_locations(home), *factory_dirs)
+    )
+
+
+def build_argv(
+    argv, *, work, vhome, vtmp, marker, toolchain_dirs=(), denied=()
+) -> list[str]:
     """``argv`` wrapped so that it runs confined to ``work``, ``vhome`` and ``vtmp``.
 
     The caller creates ``marker`` and ``marker.not`` first; the sweep finds the command's processes
-    by which of the two they may read.
+    by which of the two they may read. No toolchain allowance opens a credential location or a
+    ``denied`` path.
     """
     # The kernel matches rules against real paths, so a symlinked spelling would match nothing.
     work = os.path.realpath(work)
@@ -104,7 +176,15 @@ def build_argv(argv, *, work, vhome, vtmp, marker, toolchain_dirs=()) -> list[st
         parameters[name] = str(parent)
         allowances.append(f'(allow file-read-data (literal (param "{name}")))\n')
 
-    profile = _PROFILE_RULES + "".join(allowances) + _PROFILE_DENIALS_AND_REST
+    denials = []
+    for index, path in enumerate((*credential_locations(pw_home()), *denied)):
+        name = f"DENIED_{index}"
+        parameters[name] = os.path.realpath(path)
+        denials.append(f'(deny file-read* (subpath (param "{name}")))\n')
+    # The marker may lie in a denied directory, and the sweep needs it to stay readable.
+    denials.append('(allow file-read* (literal (param "MARKER")))\n')
+
+    profile = _PROFILE_RULES + "".join(allowances + denials) + _PROFILE_DENIALS_AND_REST
     definitions = [part for name, value in parameters.items() for part in ("-D", f"{name}={value}")]
     return [SANDBOX_EXEC, *definitions, "-p", profile, "--", *argv]
 

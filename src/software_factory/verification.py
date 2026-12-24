@@ -33,6 +33,7 @@ class _Budget:
     started: datetime
     clock: Callable[[], datetime]
     on_group: Callable[[int, int | str | None], None]
+    toolchain_dirs: tuple[str, ...] = ()
 
     @property
     def seconds_left(self) -> float:
@@ -42,7 +43,7 @@ class _Budget:
 
 class Verification:
     """Verification operations; the host supplies ``_store``, ``_verifier``, ``_verify_limits``,
-    ``_clock``, ``_retrying`` and the ``RunControl`` helpers.
+    ``_clock``, ``_retrying``, ``_check_toolchain_dirs`` and the ``RunControl`` helpers.
     """
 
     def verify_order(self, actor, order_id):
@@ -138,6 +139,9 @@ class Verification:
         commands or clear up after them.
         """
         order_id = order["order_id"]
+        # A request sealed before 009 names none.
+        toolchain_dirs = tuple(request.get("toolchain_dirs", ()))
+        self._check_toolchain_dirs(toolchain_dirs)
         runner = self._runner_for(request)
         budget = _Budget(
             order_id=order_id,
@@ -148,6 +152,7 @@ class Verification:
             on_group=lambda pgid, started_at: self._store.record_command_group(
                 order_id, token, pgid, started_at
             ),
+            toolchain_dirs=toolchain_dirs,
         )
         refusal = ReasonCode.OUTPUTS_UNAVAILABLE
         try:
