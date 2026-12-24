@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from software_factory import cli
+from software_factory.errors import FactoryError, ReasonCode
 from tests.fakes.runner import FakeRunner
 from tests.integration.test_cli_journey import _git
 from tests.support.raw_db import raw
@@ -126,3 +127,38 @@ def test_attribute_filter_refused(installation, capsys, attributes):
     assert _stored(installation.data) == [("draft",)], (
         "FR-010: a refused seal must leave the order a draft"
     )
+
+
+def test_unreadable_repository_refused(installation, tmp_path, capsys):
+    """Git failing to read a repository is not the same answer as "no repository" (FR-010)."""
+    order_id = _draft(capsys)
+    plain = tmp_path / "not-a-repository"
+    plain.mkdir()
+    core = cli._core()
+    try:
+        accepted = core.create_order(OPERATOR, {"intent": "plain", "repo": str(plain)})
+        assert accepted, "FR-010: a directory that is not a git repository has no filter"
+
+        config = installation.repo / ".git" / "config"
+        config.write_text(config.read_text() + "[filter\n")
+        before = _stored(installation.data)
+
+        # `order new` in the core: the CLI's own HEAD lookup must not be the only thing refusing.
+        try:
+            core.create_order(OPERATOR, {"intent": "corrupt", "repo": str(installation.repo)})
+            refusal = None
+        except FactoryError as exc:
+            refusal = exc.code
+        assert refusal == ReasonCode.INVALID_FIELD, (
+            "FR-010: order new must refuse a repository whose .git/config git cannot read, "
+            f"got refusal {refusal!r}"
+        )
+        assert _stored(installation.data) == before, "FR-010: a refused order new creates no order"
+    finally:
+        core._store.close()
+
+    status, fields, text = _sf(capsys, "order", "seal", order_id)
+    assert (status, fields.get("code")) == (cli.EXIT_REFUSED, "INVALID_FIELD"), (
+        f"FR-010: order seal must refuse a repository git cannot read, got exit {status}: {text!r}"
+    )
+    assert _stored(installation.data) == before, "FR-010: a refused seal leaves the order a draft"
