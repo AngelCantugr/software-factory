@@ -1598,6 +1598,62 @@
       "expected_files": [
         "tests/integration/test_confinement.py"
       ]
+    },
+    "T205": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_verifier_runs.py"
+      ]
+    },
+    "T206": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T207": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_verifier_runs.py"
+      ]
+    },
+    "T208": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T209": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_verifier_runs.py"
+      ]
+    },
+    "T210": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T217": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_local_git_verifier.py"
+      ]
+    },
+    "T218": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement_takeover.py"
+      ]
     }
   }
 }
