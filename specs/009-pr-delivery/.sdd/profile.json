@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "preset": "spec-kit-tdd",
+  "planner": "spec-kit",
+  "flow": "tdd",
+  "cadence": "unit",
+  "delivery": "gh-stack",
+  "chosen_by": "skill-recommendation",
+  "why": "Changes the core's interfaces and lifecycle and adds a security boundary, so the separate tasks and converge stages are worth it.",
+  "explored_from": null
+}

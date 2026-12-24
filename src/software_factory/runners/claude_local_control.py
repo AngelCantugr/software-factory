@@ -16,7 +16,7 @@ import stat
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
@@ -27,7 +27,6 @@ from software_factory.runners._proc import RunnerError, run_bounded
 from software_factory.runners.claude_local_args import (
     CHECKOUT_DIR,
     SESSION_ID,
-    SETTINGS_BYTES,
     SETTINGS_FILE,
     LaunchArgs,
     is_safe_order_id,
@@ -89,7 +88,14 @@ _COMMIT_CONFIG = (
     "user.name=Software Factory",
     "-c",
     "user.email=software-factory@localhost",
+    # Unset, git would still read the files under the operator's HOME by these names.
+    "-c",
+    "core.excludesFile=/dev/null",
+    "-c",
+    "core.attributesFile=/dev/null",
 )
+# A configuration name that gives a filter a program; git lowercases all of it but the filter's name.
+_FILTER_PROGRAM_KEY = re.compile(rb"filter\..*\.(?:clean|smudge|process)", re.DOTALL)
 _CLAUDE_JSON = ".claude.json"
 # Bound on git listings that must be read whole; a longer one is refused, never cut.
 _GIT_LISTING_MAX_BYTES = 1024 * 1024
@@ -132,18 +138,18 @@ def _is_real_directory(path: Path) -> bool:
     return stat.S_ISDIR(mode)
 
 
-def _settings_unchanged(path: Path) -> bool:
-    """True only for a regular file (never a link) whose bytes hash to the constant's (FR-011)."""
+def _settings_unchanged(path: Path, expected: bytes) -> bool:
+    """True only for a regular file (never a link) whose bytes hash to ``expected``'s (FR-011)."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as fh:
             if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
                 return False
-            # One byte past the constant's length is enough to tell a longer file apart.
-            found = fh.read(len(SETTINGS_BYTES) + 1)
+            # One byte past the expected length is enough to tell a longer file apart.
+            found = fh.read(len(expected) + 1)
     except OSError:  # missing, a link, unreadable: all changed
         return False
-    return hashlib.sha256(found).digest() == hashlib.sha256(SETTINGS_BYTES).digest()
+    return hashlib.sha256(found).digest() == hashlib.sha256(expected).digest()
 
 
 def _raise(error: OSError) -> None:
@@ -723,7 +729,9 @@ class ClaudeLocalControl:
         # Before the lock, which would otherwise write through a linked root.
         _require_no_symlink(order_dir)
         with self._order_lock(order_id):
-            settings_unchanged = _settings_unchanged(order_dir / SETTINGS_FILE)
+            settings_unchanged = _settings_unchanged(
+                order_dir / SETTINGS_FILE, self._settings_bytes(order_id)
+            )
             if not _is_real_directory(checkout):
                 return Outputs(args.branch, None, settings_unchanged)
             self._commit_leftovers(args, checkout)
@@ -731,15 +739,29 @@ class ClaudeLocalControl:
 
     def _commit_leftovers(self, args: LaunchArgs, checkout: Path) -> None:
         _require_no_nested_git(checkout)
+        # No user or system setting applies to git over a run's files (009 FR-010).
+        env = {
+            **self._env,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_ATTR_NOSYSTEM": "1",
+            # A promisor remote in the repository's configuration would otherwise run a program.
+            "GIT_NO_LAZY_FETCH": "1",
+        }
         common_dir = self._git_out(
-            "-C", args.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"
+            "-C", args.repo, "rev-parse", "--path-format=absolute", "--git-common-dir", env=env
         )
         git_dir = _worktree_git_dir(Path(common_dir), checkout)
         located = (f"--git-dir={git_dir}", f"--work-tree={checkout}")
-        hooks_off = _hooks_off(self._config_names(*located))
+        config_names = self._config_names(*located, env=env)
+        # The run's own .gitattributes can select any filter the repository defines. Listed from
+        # the run's worktree, so that includes conditional on its branch are read too.
+        if any(map(_FILTER_PROGRAM_KEY.fullmatch, config_names.split(b"\0"))):
+            raise RunnerError()
+        hooks_off = _hooks_off(config_names)
 
         def git(*argv: str) -> str:
-            return self._git_out(*_COMMIT_CONFIG, *hooks_off, *located, *argv)
+            return self._git_out(*_COMMIT_CONFIG, *hooks_off, *located, *argv, env=env)
 
         # A detached HEAD makes symbolic-ref fail, which raises as well.
         if git("symbolic-ref", "HEAD") != f"refs/heads/{args.branch}":
@@ -849,11 +871,11 @@ class ClaudeLocalControl:
         wanted = b"worktree " + os.fsencode(os.path.realpath(checkout))
         return wanted in listing.split(b"\0")
 
-    def _config_names(self, *located: str) -> bytes:
+    def _config_names(self, *located: str, env: Mapping[str, str] | None = None) -> bytes:
         """Names (no values) of all the configuration git reads at ``located``; read-only."""
-        return self._git_whole(*located, "config", "--list", "--name-only", "-z")
+        return self._git_whole(*located, "config", "--list", "--name-only", "-z", env=env)
 
-    def _git_whole(self, *argv: str) -> bytes:
+    def _git_whole(self, *argv: str, env: Mapping[str, str] | None = None) -> bytes:
         """All of git's output as bytes, or a RunnerError when it exceeds the bound.
 
         Run directly because ``_git_out`` would cut it and alter bytes that are not UTF-8.
@@ -868,7 +890,7 @@ class ClaudeLocalControl:
                 *argv,
             ],
             timeout=self._timeouts.git,
-            env=self._env,
+            env=self._env if env is None else env,
             max_bytes=_GIT_LISTING_MAX_BYTES + 1,
         )
         if len(out) > _GIT_LISTING_MAX_BYTES:

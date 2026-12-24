@@ -19,6 +19,9 @@ _RESULT_FIELDS = ("outcome", "head_sha", "started_at", "finished_at", "checks")
 # Tokens of the claims this process is verifying under: its own pid cannot tell its threads apart.
 _LIVE_CLAIMS: set[str] = set()
 
+# The verifier cannot vouch for a run of the commands, and the caller is told which way (009).
+_UNTRUSTED_RUNS = frozenset({ReasonCode.CONFINEMENT_UNAVAILABLE, ReasonCode.PROCESSES_LEFT})
+
 
 @dataclass(frozen=True)
 class _Budget:
@@ -30,6 +33,7 @@ class _Budget:
     started: datetime
     clock: Callable[[], datetime]
     on_group: Callable[[int, int | str | None], None]
+    toolchain_dirs: tuple[str, ...] = ()
 
     @property
     def seconds_left(self) -> float:
@@ -39,7 +43,7 @@ class _Budget:
 
 class Verification:
     """Verification operations; the host supplies ``_store``, ``_verifier``, ``_verify_limits``,
-    ``_clock``, ``_retrying`` and the ``RunControl`` helpers.
+    ``_clock``, ``_retrying``, ``_check_toolchain_dirs`` and the ``RunControl`` helpers.
     """
 
     def verify_order(self, actor, order_id):
@@ -129,8 +133,15 @@ class Verification:
             self._store.release_claim(order_id, token)
 
     def _judge(self, order, request, token, started):
-        """Collect the run's work and evaluate it, or refuse with ``OUTPUTS_UNAVAILABLE``."""
+        """Collect the run's work and evaluate it, or refuse.
+
+        The refusal is ``OUTPUTS_UNAVAILABLE``, or the verifier's own when it cannot confine the
+        commands or clear up after them.
+        """
         order_id = order["order_id"]
+        # A request sealed before 009 names none.
+        toolchain_dirs = tuple(request.get("toolchain_dirs", ()))
+        self._check_toolchain_dirs(toolchain_dirs)
         runner = self._runner_for(request)
         budget = _Budget(
             order_id=order_id,
@@ -141,7 +152,9 @@ class Verification:
             on_group=lambda pgid, started_at: self._store.record_command_group(
                 order_id, token, pgid, started_at
             ),
+            toolchain_dirs=toolchain_dirs,
         )
+        refusal = ReasonCode.OUTPUTS_UNAVAILABLE
         try:
             # The claim is ours, so whatever an earlier verify of this order left is leftover.
             self._verifier.clean(order_id)
@@ -158,10 +171,11 @@ class Verification:
                     budget,
                     outputs,
                 )
-        except Exception:  # noqa: BLE001 - the port's exception is never stored or chained
-            pass
+        except Exception as error:  # noqa: BLE001 - the port's exception is never stored or chained
+            if isinstance(error, FactoryError) and error.code in _UNTRUSTED_RUNS:
+                refusal = error.code
         # Raised outside the `except` block: inside it the port's exception would be chained.
-        raise FactoryError(ReasonCode.OUTPUTS_UNAVAILABLE)
+        raise FactoryError(refusal)
 
     def _commit_verdict(self, actor, order_id, verification):
         """One ``_retrying`` attempt.

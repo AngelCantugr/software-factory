@@ -43,6 +43,11 @@ class ReasonCode(StrEnum):
     RUNNER_AUTH_MISSING = "RUNNER_AUTH_MISSING"
     # Added by 007-order-cli (a transcript that could not be saved or recorded).
     TRANSCRIPT_NOT_SAVED = "TRANSCRIPT_NOT_SAVED"
+    # Added by 009-pr-delivery (confined verification commands).
+    CONFINEMENT_UNAVAILABLE = "CONFINEMENT_UNAVAILABLE"
+    PROCESSES_LEFT = "PROCESSES_LEFT"
+    # Added by 009-pr-delivery (a source repository that uses a git filter).
+    GIT_FILTER_UNSUPPORTED = "GIT_FILTER_UNSUPPORTED"
 
 
 class FactoryError(Exception):

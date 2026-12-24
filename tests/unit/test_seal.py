@@ -33,7 +33,7 @@ FIELDS = {
     "memories": [],
     "conventions": "",
 }
-SEALED_FIELDS = [*FIELDS, "order_id", "target_branch", "request_hash"]
+SEALED_FIELDS = [*FIELDS, "toolchain_dirs", "order_id", "target_branch", "request_hash"]
 
 
 @pytest.fixture
@@ -73,6 +73,7 @@ def test_seal_complete_draft(core_factory, store_root):
     sealed_launch = {**FIELDS["launch_description"], "time_limit_seconds": 21600}
     for name, value in {**FIELDS, "launch_description": sealed_launch}.items():
         assert request.get(name) == value, f"request.json must hold sealed field {name}"
+    assert request.get("toolchain_dirs") == [], "no toolchain directory is configured"
     assert request.get("order_id") == order_id
     assert request.get("target_branch") == f"factory/{order_id}", (
         "sealing must set target_branch to factory/<order-id> (FR-003)"

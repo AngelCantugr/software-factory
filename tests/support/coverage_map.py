@@ -132,3 +132,19 @@ SC_COVERAGE_008 = {
         "specs/008-scope-check/acceptance-runs.md",
     ],
 }
+
+# 009 success criteria delivered so far; each later PR adds its own.
+_CONFINEMENT = "tests/integration/test_confinement.py"
+
+SC_COVERAGE_009 = {
+    # SC-003: no canary read, write, connection or credential request succeeds. ``acceptance-runs.md``
+    # records the live session and is written by the attested paid run (tasks.md T053).
+    "009/SC-003": [
+        _CONFINEMENT + "::test_outside_reads_refused",
+        _ADAPTER + "::test_checkout_holds_only_reachable_objects",
+        _CONFINEMENT + "::test_outside_writes_refused",
+        _CONFINEMENT + "::test_local_network_refused",
+        _CONFINEMENT + "::test_credential_services_refused",
+        "specs/009-pr-delivery/acceptance-runs.md",
+    ],
+}

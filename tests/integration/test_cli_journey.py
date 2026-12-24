@@ -16,6 +16,7 @@ import pytest
 from software_factory import cli
 from software_factory.runners import claude_local_control
 from tests.fakes.runner import FakeRunner
+from tests.fakes.verifier import PassthroughConfinement
 from tests.support.raw_db import raw
 
 ASK = "Bash(sf order dispatch:*)"
@@ -49,6 +50,9 @@ class NoStdin:
 
 @pytest.fixture
 def journey(tmp_path, monkeypatch):
+    # `cli._core` builds the real confinement, which only macOS has (009 plan, "Testing").
+    if sys.platform != "darwin":
+        monkeypatch.setattr(cli, "confinement", PassthroughConfinement())
     for name in ("SF_RUNNER_CONTEXT", "SF_RUNNER_ROOT"):
         monkeypatch.delenv(name, raising=False)
     repo = tmp_path / "repo"
@@ -199,7 +203,11 @@ def _finish_run(journey, order_id):
 
 def _test_core(journey):
     """A core on the CLI's store with a real verifier, used only to put orders in a state."""
-    verifier = LocalGitVerifier(root=journey.home.parent / "verify-root", runner_home=journey.home / "runner-home")
+    verifier = LocalGitVerifier(
+        root=journey.home.parent / "verify-root",
+        runner_home=journey.home / "runner-home",
+        confinement=PassthroughConfinement(),
+    )
     return OrderCore(journey.home, {RUNNER_ID: journey.fake}, verifier=verifier)
 
 

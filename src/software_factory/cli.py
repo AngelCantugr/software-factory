@@ -19,7 +19,14 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from software_factory import cli_dispatch, cli_report, config, runner_home, user_settings
+from software_factory import (
+    cli_dispatch,
+    cli_report,
+    config,
+    confinement,
+    runner_home,
+    user_settings,
+)
 from software_factory.cli_codes import CliCode
 from software_factory.core import OrderCore
 from software_factory.errors import FactoryError, ReasonCode
@@ -73,10 +80,22 @@ def _core(settings: config.Config | None = None) -> OrderCore:
     """The composition root: data dir, config, store and runners. Only handlers call this, never ``main``."""
     data_dir = config.data_dir(os.environ)
     settings = settings if settings is not None else config.load(data_dir)
+    home = settings.runner_home or data_dir / runner_home.RUNNER_HOME_NAME
+    factory_dirs = (home, settings.artefact_root or data_dir / "artefacts")
     verifier = LocalGitVerifier(
-        data_dir / VERIFY_ROOT_NAME, runner_home=settings.runner_home or data_dir / runner_home.RUNNER_HOME_NAME
+        data_dir / VERIFY_ROOT_NAME,
+        runner_home=home,
+        confinement=confinement,
+        denied=(data_dir, *factory_dirs),
     )
-    return OrderCore(data_dir, _runners(data_dir, settings), clock=CLOCK, verifier=verifier)
+    return OrderCore(
+        data_dir,
+        _runners(data_dir, settings),
+        clock=CLOCK,
+        verifier=verifier,
+        toolchain_dirs=settings.toolchain_dirs,
+        protected_dirs=factory_dirs,
+    )
 
 
 def _git(*argv: str) -> str | None:
@@ -132,6 +151,10 @@ class _EntryList(list):
 
     JSON rendering in plain output would double every backslash of the escapes.
     """
+
+
+def _toolchain_field(toolchain_dirs: Sequence[str]) -> object:
+    return _EntryList(map(escape, toolchain_dirs)) or "none"
 
 
 def _check_allow_paths(entries: list[str], base_sha: str) -> None:
@@ -197,11 +220,13 @@ def _order_new(args) -> Mapping[str, object]:
         "base_sha": base_sha,
         "uncommitted_changes": str(dirty).lower(),
         "allow_paths": _EntryList(map(escape, args.allow_path)),
+        "toolchain_dirs": _toolchain_field(settings.toolchain_dirs),
     }
 
 
 def _order_seal(args) -> Mapping[str, object]:
-    core = _core()
+    settings = config.load(config.data_dir(os.environ))
+    core = _core(settings)
     request_hash = core.seal_order(OPERATOR, args.order_id)
     return {
         "order_id": args.order_id,
@@ -209,6 +234,8 @@ def _order_seal(args) -> Mapping[str, object]:
         "request_hash": request_hash,
         # Read back from the sealed request, so the operator sees what was sealed, not what the draft says.
         "allow_paths": _EntryList(core.get_allow_paths(OPERATOR, args.order_id)),
+        # The very list the core was built with, and so the one it sealed.
+        "toolchain_dirs": _toolchain_field(settings.toolchain_dirs),
     }
 
 
@@ -240,21 +267,35 @@ _CANCEL_TEARDOWN_CODES = frozenset(
 )
 
 
-def _verify_finished(core: OrderCore, order_id: str) -> None:
-    """Verify a run that finished; busy or in progress is another caller's work, so status just re-reads."""
+# What to do about a run that could not be judged, per contracts/cli-output.md (009).
+_UNJUDGED_NEXT = {
+    ReasonCode.CONFINEMENT_UNAVAILABLE: "run_sf_outside_sandbox",
+    ReasonCode.PROCESSES_LEFT: "retry",
+}
+
+
+def _verify_finished(core: OrderCore, order_id: str) -> ReasonCode | None:
+    """Verify a run that finished; busy or in progress is another caller's work, so status just re-reads.
+
+    Returns why the run could not be judged, when the order stays running for that reason.
+    """
     try:
         core.verify_order(CORE, order_id)
     except FactoryError as refusal:
+        if refusal.code in _UNJUDGED_NEXT:
+            return refusal.code
         if refusal.code not in _VERIFY_BUSY:
             raise
+    return None
 
 
-def _advance(core: OrderCore, order_id: str) -> str | None:
+def _advance(core: OrderCore, order_id: str) -> tuple[str | None, ReasonCode | None]:
     """Make the one core call the order's current status calls for (never a launch).
 
-    Returns what the run was seen doing, or None when no run was observed.
+    Returns what the run was seen doing, or None when no run was observed, and why a finished
+    run could not be judged, or None.
     """
-    run = None
+    run = unjudged = None
     status = core.get_order(CORE, order_id)["status"]
     if status == "launching":
         core.resolve(CORE, order_id)
@@ -262,8 +303,8 @@ def _advance(core: OrderCore, order_id: str) -> str | None:
         run = core.observe_order(CORE, order_id)["run"]
         finished = any(e["type"] == "run_finished" for e in core.get_events(CORE, order_id))
         if core.get_order(CORE, order_id)["status"] == "running" and finished:
-            _verify_finished(core, order_id)
-    return run
+            unjudged = _verify_finished(core, order_id)
+    return run, unjudged
 
 
 def _teardown_field(core: OrderCore, order_id: str, status: str) -> tuple[str, ReasonCode | None]:
@@ -297,7 +338,7 @@ def _scope_failures(checks: Sequence[Mapping[str, object]]) -> dict[str, str]:
 def _order_status(args) -> Mapping[str, object]:
     """Advance the order as its status calls for, then print where it stands (FR-005)."""
     core, order_id = _core(), args.order_id
-    run = _advance(core, order_id)
+    run, unjudged = _advance(core, order_id)
     order = core.get_order(CORE, order_id)
     status = order["status"]
     teardown, refusal = _teardown_field(core, order_id, status)
@@ -318,6 +359,9 @@ def _order_status(args) -> Mapping[str, object]:
     fields["teardown"] = teardown
     if status == "failed" and order.get("reason") in _SETUP_REASONS:
         fields["next"] = "sf runner setup"
+    if unjudged is not None:
+        fields["verification"] = unjudged.value.lower()
+        fields["next"] = _UNJUDGED_NEXT[unjudged]
     if refusal is not None:
         raise _Refused(refusal, fields)
     return fields

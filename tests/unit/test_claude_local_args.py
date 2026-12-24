@@ -1,10 +1,23 @@
 """Launch-argument validation of the claude-local runner (FR-004, FR-005, FR-007, FR-011)."""
 
 import importlib
+import json
+import os
+import re
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from software_factory.runners._proc import RunnerError
+from software_factory.runners.claude_local import ClaudeLocalRunner
+from tests.integration._claude_local_helpers import (
+    launch_description,
+    make_repo,
+    make_wrapper,
+    runner_home_kwargs,
+    start_calls,
+)
 
 ORDER_ID = "ord-0001"
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -241,6 +254,84 @@ def test_brief_is_capped_at_100_kib_of_encoded_bytes(tmp_path):
     for brief in ("a" * (limit + 1), "a" * 131_072, "é" * (limit // 2 + 1)):
         with pytest.raises(RunnerError):
             parse(ORDER_ID, _description(str(tmp_path), brief=brief))
+
+
+def _read_denied(rules, target):
+    """Whether an absolute-path ``Read(//...)`` rule covers ``target`` or a directory above it.
+
+    Only ``//`` rules count: ``~`` in a session's settings means the runner home, not the operator's.
+    """
+    for rule in rules:
+        if not (rule.startswith("Read(//") and rule.endswith(")")):
+            continue
+        pattern = rule[len("Read(/") : -1]
+        parts = re.split(r"(/\*\*$|\*\*|\*)", pattern)
+        globs = {"/**": "/.*", "**": ".*", "*": "[^/]*"}
+        regex = "".join(globs.get(part, re.escape(part)) for part in parts)
+        if any(re.fullmatch(regex, str(path)) for path in (target, *target.parents)):
+            return True
+    return False
+
+
+def test_session_denies_shell_and_credential_reads(tmp_path, monkeypatch):
+    operator, data = tmp_path / "operator", tmp_path / "data"
+    operator.mkdir()
+    data.mkdir()
+    monkeypatch.setenv("SF_HOME", str(data))
+    monkeypatch.setenv("HOME", str(operator))
+    monkeypatch.setattr(
+        "pwd.getpwuid", lambda uid: SimpleNamespace(pw_dir=str(operator), pw_name="sfuser")
+    )
+    repo, sha = make_repo(tmp_path)
+    wrapper, log, _ = make_wrapper(tmp_path)
+    homes = runner_home_kwargs(tmp_path)  # a runner home outside the data directory
+    runner = ClaudeLocalRunner(
+        root=data / "runners",
+        claude=str(wrapper),
+        env={"PATH": os.environ["PATH"], "HOME": str(operator), "USER": "sfuser"},
+        **homes,
+    )
+
+    runner.launch(ORDER_ID, launch_description(repo, sha))
+
+    (argv,) = [call["argv"] for call in start_calls(log)]
+    permissions = json.loads(Path(argv[argv.index("--settings") + 1]).read_bytes())["permissions"]
+    deny, allow = permissions["deny"], permissions.get("allow", [])
+
+    assert "Bash" in deny, f"the session must be given no shell tool (FR-013), deny rules are {deny}"
+    assert not [rule for rule in allow if rule.startswith("Bash")], (
+        f"no shell command may be allowed (FR-013), got {allow}"
+    )
+    assert argv[argv.index("--setting-sources") + 1] == "", (
+        "the session must load no settings from the repository (FR-013)"
+    )
+    # 007 FR-010's list, the Claude sign-in file and the login keychain.
+    credentials = [
+        ".ssh/id_ed25519", ".config/gh/hosts.yml", ".git-credentials", ".netrc", ".aws/credentials",
+        ".config/gcloud/credentials.db", ".azure/msal_token_cache.json", ".kube/config",
+        ".docker/config.json", ".npmrc", ".pypirc", ".claude/.credentials.json",
+        "Library/Keychains/login.keychain-db",
+    ]
+    targets = [
+        *(operator / name for name in credentials),
+        data / "factory.db",
+        data / "config.json",
+        data / "factory.db-wal",
+        data / "factory.db.v3.bak",
+        data / "verify" / "ord-0002" / "work" / "secret.txt",
+        data / "artefacts" / "transcript.jsonl",
+        homes["runner_home"] / ".claude" / ".credentials.json",
+    ]
+    readable = [str(target) for target in targets if not _read_denied(deny, target)]
+    assert not readable, (
+        "every credential location, the data directory and the runner home must be denied to Read "
+        f"by absolute path (FR-013); not denied: {readable}"
+    )
+    # A guard, not a 009 FR-013 denial: the session edits files inside its checkout (007 FR-011).
+    own_file = data / "runners" / ORDER_ID / "work" / "README.md"
+    assert not _read_denied(deny, own_file), (
+        f"the denials must leave the session its own checkout (007 FR-011), but {own_file} is denied"
+    )
 
 
 def test_brief_with_an_embedded_nul_is_refused(tmp_path):

@@ -2,6 +2,7 @@
 
 import itertools
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -75,11 +76,14 @@ def stub_runner():
 
 
 def pytest_collection_modifyitems(config, items):
-    if not os.environ.get("SF_NESTED"):
-        return
+    nested = os.environ.get("SF_NESTED")
     kept, dropped = [], []
     for item in items:
-        (dropped if item.path.name in NESTED_DESELECTED else kept).append(item)
+        # Deselected, not skipped: the session hook below fails a run on any skip.
+        unwanted = (nested and item.path.name in NESTED_DESELECTED) or (
+            sys.platform != "darwin" and item.get_closest_marker("macos")
+        )
+        (dropped if unwanted else kept).append(item)
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = kept

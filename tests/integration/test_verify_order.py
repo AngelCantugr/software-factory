@@ -21,7 +21,7 @@ from software_factory.sqlite_store import SqliteStore
 from software_factory.verifier import CommandResult, VerifyLimits
 from software_factory.verifiers.local_git import LocalGitVerifier
 from tests.fakes.runner import FakeRunner
-from tests.fakes.verifier import FakeVerifier
+from tests.fakes.verifier import FakeVerifier, PassthroughConfinement
 from tests.support import raw_db
 from tests.support.seed import seed_commit
 
@@ -820,7 +820,11 @@ def test_limits_are_injected_and_bound_the_whole_verify(tmp_path, fixed_clock, f
         {"stub": runner},
         clock=fixed_clock,
         ids=fixed_ids,
-        verifier=LocalGitVerifier(root / "verify-root", runner_home=root / "verify-home"),
+        verifier=LocalGitVerifier(
+            root / "verify-root",
+            runner_home=root / "verify-home",
+            confinement=PassthroughConfinement(),
+        ),
         verify_limits=VerifyLimits(total_seconds=12),
     )
     runner.launch_returns(HANDLE)

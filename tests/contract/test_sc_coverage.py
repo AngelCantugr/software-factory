@@ -420,3 +420,86 @@ def test_every_008_success_criterion_has_named_tests():
                 )
             else:
                 assert artifact in entries, f"{criterion} must map to {artifact}"
+
+
+# 009 success criteria delivered so far. PR 1 (confinement) delivers SC-003 only; later PRs add their
+# own criteria here and in ``SC_COVERAGE_009`` in tests/support/coverage_map.py (same shape as 008).
+# SC-003 names each kind of canary, so each kind pins the test that holds it, and its live session
+# (FR-013) is recorded in acceptance-runs.md.
+_RUNS_009 = "specs/009-pr-delivery/acceptance-runs.md"
+_CONFINEMENT = "tests/integration/test_confinement.py"
+_REQUIRED_009 = {
+    "009/SC-003": (
+        _CONFINEMENT + "::test_outside_reads_refused",  # files, outside environment
+        "tests/integration/test_local_git_verifier.py"
+        "::test_checkout_holds_only_reachable_objects",  # stashed objects
+        _CONFINEMENT + "::test_outside_writes_refused",  # writes
+        _CONFINEMENT + "::test_local_network_refused",  # connections
+        _CONFINEMENT + "::test_credential_services_refused",  # credential requests
+        _RUNS_009,  # the live session
+    ),
+}
+
+
+# Records every collected item before tests/conftest.py deselects the ``macos`` ones off macOS.
+_COLLECT_BEFORE_DESELECTION = """
+import sys
+import pytest
+
+class Recorder:
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_collection_modifyitems(self, items):
+        for item in items:
+            print("NODE " + item.nodeid)
+
+sys.exit(pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider"], plugins=[Recorder()]))
+"""
+
+
+def _node_ids_on_any_platform() -> set[str]:
+    result = subprocess.run(
+        [sys.executable, "-c", _COLLECT_BEFORE_DESELECTION],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"collection failed:\n{result.stdout}\n{result.stderr}"
+    )
+    return {
+        line.removeprefix("NODE ").strip()
+        for line in result.stdout.splitlines()
+        if line.startswith("NODE ")
+    }
+
+
+def test_sc_coverage_009():
+    # 009 SC-003: every criterion delivered so far maps to collected tests, ``macos`` ones included
+    # on every platform, and to the record of the live run.
+    from tests.support import coverage_map
+
+    mapping = getattr(coverage_map, "SC_COVERAGE_009", None)
+    assert mapping is not None, (
+        "tests/support/coverage_map.py must define SC_COVERAGE_009, mapping 009/SC-003 to the "
+        "tests and artifacts that hold it"
+    )
+    assert sorted(mapping) == sorted(_REQUIRED_009), (
+        f"SC_COVERAGE_009 must hold exactly {sorted(_REQUIRED_009)}, "
+        "the criteria delivered so far"
+    )
+    collected = _node_ids_on_any_platform()
+    for criterion, required in _REQUIRED_009.items():
+        entries = mapping[criterion]
+        assert len(set(entries)) == len(entries), f"{criterion} lists an entry twice"
+        for item in required:
+            assert item in entries, f"{criterion} must map to {item}"
+        for entry in entries:
+            if "::" in entry:
+                exists = entry in collected or any(
+                    c.startswith(entry + "[") for c in collected
+                )
+                assert exists, f"{criterion}: {entry} is not in the collected suite"
+            # acceptance-runs.md is written by Angel's live run (tasks.md T053), not by this PR's code.
+            elif entry != _RUNS_009:
+                assert (ROOT / entry).is_file(), f"{criterion}: {entry} does not exist"

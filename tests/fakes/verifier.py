@@ -9,6 +9,8 @@ import json
 import os
 import threading
 
+from software_factory import confinement
+
 _UNSCRIPTED = object()
 
 
@@ -26,6 +28,9 @@ class FakeVerifier:
         `(pgid,)` for `stop_group`, `(pid,)` for `holder_alive`, otherwise all the arguments.
         """
         self._answers[method, key] = value
+
+    def uses_git_filter(self, repo, base):
+        return self._call("uses_git_filter", (repo, base), default=False)
 
     def head(self, repo, branch):
         return self._call("head", (repo, branch))
@@ -51,7 +56,9 @@ class FakeVerifier:
     def read_file(self, repo, head, path):
         return self._call("read_file", (repo, head, path))
 
-    def run_commands(self, repo, head, order_id, token, argvs, limits, seconds_left, on_group):
+    def run_commands(
+        self, repo, head, order_id, token, argvs, limits, seconds_left, on_group, toolchain_dirs=()
+    ):
         return self._call("run_commands", (order_id,), gate=self._gate, order_id=order_id)
 
     def holder_alive(self, pid, started_at):
@@ -111,3 +118,21 @@ class FakeVerifier:
         except FileNotFoundError:
             return 0
         return sum(1 for r in records if r["method"] == method and r[field] == value)
+
+
+class PassthroughConfinement:
+    """Test-only stand-in that confines nothing, for platforms without ``sandbox-exec``.
+
+    It lives under ``tests`` so that ``cli._core`` cannot construct it.
+    """
+
+    environment = staticmethod(confinement.environment)
+
+    def self_test(self) -> None:
+        pass
+
+    def build_argv(self, argv, **_paths) -> list[str]:
+        return list(argv)
+
+    def sweep(self, marker) -> None:
+        pass

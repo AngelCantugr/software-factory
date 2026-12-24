@@ -18,6 +18,8 @@ EXPECTED_CODES = {
     "RUNNER_HOME_UNSET", "RUNNER_HOME_UNSAFE", "RUNNER_AUTH_MISSING",
     # Added by 007-order-cli PR 4 (FR-014): a failed transcript save refuses teardown.
     "TRANSCRIPT_NOT_SAVED",
+    # Added by 009-pr-delivery (FR-011, FR-012): confined verification commands.
+    "CONFINEMENT_UNAVAILABLE", "PROCESSES_LEFT", "GIT_FILTER_UNSUPPORTED",
 }
 
 

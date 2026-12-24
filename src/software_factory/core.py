@@ -4,10 +4,12 @@ import os
 import secrets
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from software_factory import process_identity
+from software_factory.config import pw_home
+from software_factory.confinement import is_unsafe_toolchain_dir
 from software_factory.errors import FactoryError, IdCollision, ReasonCode, StoreConflict
 from software_factory.events import _event
 from software_factory.hashing import check_sealed_values, request_hash
@@ -180,11 +182,16 @@ class OrderCore(RunControl, Verification):
         store_options=None,
         verifier=None,
         verify_limits=None,
+        toolchain_dirs: Sequence[str] = (),
+        protected_dirs: Sequence[str | os.PathLike[str]] = (),
     ):
         self._clock = clock if clock is not None else _utc_now
         self._runners = runners
         self._verifier = verifier
         self._verify_limits = verify_limits
+        # From the operator's configuration only: no draft field can name one (009 FR-010).
+        self._toolchain_dirs = tuple(toolchain_dirs)
+        self._protected_dirs = (store_root, *protected_dirs)
         self._launch_grace = launch_grace
         self._ids = ids if ids is not None else (lambda: secrets.token_hex(8))
         options = dict(store_options or {})
@@ -211,9 +218,36 @@ class OrderCore(RunControl, Verification):
                 with self._retry_lock:
                     self.conflict_retries += 1
 
+    def _check_toolchain_dirs(self, toolchain_dirs):
+        """Refuse an entry that would open a credential location, the factory's data or the home.
+
+        Asked at seal and again before the commands run, as a path can come to lead elsewhere.
+        """
+        home = pw_home()
+        if any(
+            is_unsafe_toolchain_dir(entry, home=home, factory_dirs=self._protected_dirs)
+            for entry in toolchain_dirs
+        ):
+            raise FactoryError(ReasonCode.INVALID_FIELD, field="toolchain_dirs")
+
+    def _check_git_filters(self, repo, base_sha):
+        """Refuse a repository that uses a git filter (009 FR-010)."""
+        if self._verifier is None or not isinstance(repo, str):
+            return
+        try:
+            found = self._verifier.uses_git_filter(repo, base_sha)
+        except Exception:  # noqa: BLE001 - the port's exception is never stored or chained
+            found = None
+        # Raised outside the `except` block: inside it the port's exception would be chained.
+        if found is None:
+            raise FactoryError(ReasonCode.INVALID_FIELD, field="repo")
+        if found:
+            raise FactoryError(ReasonCode.GIT_FILTER_UNSUPPORTED, field="repo")
+
     def create_order(self, actor, fields):
         check_actor("create_order", actor)
         _check_fields(fields)
+        self._check_git_filters(fields.get("repo"), fields.get("base_sha"))
         now = self._clock().isoformat()
         event = {
             "type": "created",
@@ -276,6 +310,8 @@ class OrderCore(RunControl, Verification):
         if not isinstance(draft["runner_id"], str) or draft["runner_id"] not in self._runners:
             raise FactoryError(ReasonCode.UNKNOWN_RUNNER, field="runner_id")
         _scan_draft(draft)
+        self._check_git_filters(draft["repo"], draft["base_sha"])
+        self._check_toolchain_dirs(self._toolchain_dirs)
         now = self._clock().isoformat()
         # Defaulted here, not in the draft, so the request hash covers the limit (005 FR-008).
         launch_description = {
@@ -293,6 +329,7 @@ class OrderCore(RunControl, Verification):
             "deliverable_predicate": {"branch": target_branch, **draft["deliverable_predicate"]},
             "order_id": order_id,
             "target_branch": target_branch,
+            "toolchain_dirs": list(self._toolchain_dirs),
         }
         request["request_hash"] = request_hash(request)
         record = {**order, "status": sealed, "draft": None, "updated_at": now}

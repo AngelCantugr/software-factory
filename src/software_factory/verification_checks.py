@@ -183,6 +183,9 @@ def _check_verify(
     argvs = [command[0] for command in commands if command]
     results = []
     if argvs:
+        toolchain_dirs = getattr(budget, "toolchain_dirs", ())
+        # Named only when there are any, so that the port's default stands otherwise.
+        options = {"toolchain_dirs": toolchain_dirs} if toolchain_dirs else {}
         results = verifier.run_commands(
             repo,
             head_sha,
@@ -192,6 +195,7 @@ def _check_verify(
             budget.limits,
             budget.seconds_left,
             budget.on_group,
+            **options,
         )
     remaining = iter(results)
     return [
