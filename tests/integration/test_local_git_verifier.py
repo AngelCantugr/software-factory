@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import random
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1730,3 +1731,174 @@ def test_changes_raises_when_git_fails(tmp_path, broken):
     with pytest.raises(Exception):  # noqa: B017 - the port allows any exception
         verifier.changes(str(target), base, head)
         pytest.fail(f"changes() must raise for {broken}, not answer")
+
+
+def _verify_rows(tmp_path: Path, verifier, repo: Path, base: str, argvs: list[list[str]]):
+    """The `verify` rows for `argvs` on factory/x, through the checks, which know the base commit."""
+    predicate = {
+        "branch": "factory/x",
+        "min_commits_past_base": 1,
+        "verify": [{"cmd": shlex.join(argv), "expect": "0"} for argv in argvs],
+        "tasks": [],
+        "pr": "optional",
+        "report_path": "report.txt",
+    }
+    budget = SimpleNamespace(
+        order_id="order-1",
+        token="token-1",
+        limits=VerifyLimits(command_seconds=20),
+        seconds_left=60,
+        on_group=lambda pgid, started_at: None,
+    )
+    result = evaluate(predicate, "factory/x", str(repo), base, verifier, budget)
+    return [
+        (row["outcome"], row["exit_code"])
+        for row in result["checks"]
+        if row["kind"] == "verify"
+    ]
+
+
+# Exit bits: 1 the stash object is readable, 2 another branch's object is readable, 4 the objects
+# are not exactly those reachable from base and head, 8 HEAD is not the verified commit.
+_INSPECT_OBJECTS = """
+import subprocess, sys
+head, stashed, sibling, planted, *reachable = sys.argv[1:]
+def git(*argv, data=None):
+    return subprocess.run(["git", *argv], input=data, capture_output=True, text=True)
+code = 0
+if git("cat-file", "-e", stashed).returncode == 0:
+    code |= 1
+if git("cat-file", "-e", sibling).returncode == 0:
+    code |= 2
+listed = git("cat-file", "--batch-all-objects", "--batch-check=%(objectname)").stdout.split()
+if set(listed) != set(reachable):
+    code |= 4
+if git("rev-parse", "HEAD").stdout.strip() != head:
+    code |= 8
+git("hash-object", "-w", "--stdin", data=planted)
+sys.exit(code)
+"""
+
+
+def test_checkout_holds_only_reachable_objects(tmp_path, monkeypatch):
+    """FR-011: each command starts from a checkout holding only what base and head reach."""
+    _private_home(tmp_path, monkeypatch)
+    repo = _new_repo(tmp_path)
+    (repo / "report.txt").write_text("before base\n")
+    _commit(repo, "root")
+    (repo / "report.txt").write_text("at base\n")
+    base = _commit(repo, "base")
+    _git(repo, "checkout", "-q", "-b", "factory/x")
+    (repo / "work.txt").write_text("the verified work\n")
+    head = _commit(repo, "work")
+    _git(repo, "checkout", "-q", "-b", "other", base)
+    (repo / "other.txt").write_text("another branch only\n")
+    _commit(repo, "other")
+    sibling = _git(repo, "rev-parse", "other:other.txt")
+    _git(repo, "checkout", "-q", "main")
+    (repo / "report.txt").write_text("stashed and never committed\n")
+    _git(repo, "stash", "push", "-q")
+    stashed = _git(repo, "rev-parse", "stash@{0}:report.txt")
+    reachable = [
+        line.split()[0]
+        for line in _git(repo, "rev-list", "--objects", base, head).splitlines()
+    ]
+    assert stashed not in reachable and sibling not in reachable, (
+        "setup: neither object may be reachable from base or head"
+    )
+    verifier = _runner(tmp_path, "it gives each command only the base and verified objects")
+    inspect = _py(_INSPECT_OBJECTS, head, stashed, sibling)
+
+    rows = _verify_rows(
+        tmp_path,
+        verifier,
+        repo,
+        base,
+        # The first writes an object into its repository; the second must not find it.
+        [
+            [*inspect, "written by the first command", *reachable],
+            [*inspect, "written by the second command", *reachable],
+        ],
+    )
+
+    assert rows == [("pass", 0), ("pass", 0)], (
+        "FR-011: each command must see exactly the objects reachable from base and head, at head; "
+        "exit bits: 1 stash object readable, 2 other branch's object readable, "
+        f"4 object set differs (extra or missing), 8 wrong HEAD; got {rows}"
+    )
+
+
+# Writes a tracked file, a new one, one in HOME and one in TMPDIR, after the location checks.
+# Exit bits: 1 cwd, HOME or TMPDIR is under the data directory, 2 under the runner home,
+# 4 TMPDIR is unset.
+_WRITE_STATE = """
+import os, sys
+data_dir, runner_home = (os.path.realpath(path) for path in sys.argv[1:])
+def under(path, root):
+    return os.path.commonpath([os.path.realpath(path), root]) == root
+places = [os.getcwd(), os.environ["HOME"], os.environ.get("TMPDIR")]
+code = 0
+if any(under(place, data_dir) for place in places if place):
+    code |= 1
+if any(under(place, runner_home) for place in places if place):
+    code |= 2
+if not places[2]:
+    code |= 4
+with open("report.txt", "w") as handle:
+    handle.write("changed by the first command\\n")
+for place in places:
+    if place:
+        with open(os.path.join(place, "left-behind"), "w") as handle:
+            handle.write("x")
+sys.exit(code)
+"""
+
+# Exit bits: 1 a source file change or addition is visible, 2 the HOME file, 4 the TMPDIR file.
+_LOOK_FOR_STATE = """
+import os, sys
+code = 0
+if os.path.exists("left-behind") or open("report.txt").read() != "at head\\n":
+    code |= 1
+if os.path.exists(os.path.join(os.environ["HOME"], "left-behind")):
+    code |= 2
+tmp = os.environ.get("TMPDIR")
+if tmp and os.path.exists(os.path.join(tmp, "left-behind")):
+    code |= 4
+sys.exit(code)
+"""
+
+
+def test_commands_do_not_share_state(tmp_path, monkeypatch):
+    """FR-011, SC-003: nothing one command writes is visible to the next."""
+    _private_home(tmp_path, monkeypatch)
+    repo = _new_repo(tmp_path)
+    (repo / "report.txt").write_text("at base\n")
+    base = _commit(repo, "base")
+    _git(repo, "checkout", "-q", "-b", "factory/x")
+    (repo / "report.txt").write_text("at head\n")
+    _commit(repo, "work")
+    _git(repo, "checkout", "-q", "main")
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(mode=0o700)
+    runner_home = tmp_path / "separate-runner-home"
+    runner_home.mkdir()
+    # The verification root is inside the data directory, as `cli._core` builds it.
+    verifier = _runner(
+        data_dir,
+        "it gives each command its own checkout, HOME and TMPDIR",
+        runner_home=runner_home,
+    )
+
+    rows = _verify_rows(
+        tmp_path,
+        verifier,
+        repo,
+        base,
+        [_py(_WRITE_STATE, data_dir, runner_home), _py(_LOOK_FOR_STATE)],
+    )
+
+    assert rows == [("pass", 0), ("pass", 0)], (
+        "FR-011/SC-003: first command's exit bits: 1 a directory is under the data directory, "
+        "2 under the runner home, 4 no TMPDIR; second command's exit bits: 1 source file, "
+        f"2 HOME file, 4 TMPDIR file from the first is visible; got {rows}"
+    )
