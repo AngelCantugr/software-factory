@@ -65,6 +65,12 @@ their own canary tests.
 - The sweep takes its candidates only from `marked_processes`, rechecks each start time, and
   signals one pid at a time with `os.kill`.
 
+## Factory git over a source repository
+
+- The factory's own git, which runs unconfined, never lazy-fetches (`GIT_NO_LAZY_FETCH=1`): a
+  promisor remote in the source's config would otherwise run a program.
+- It copies no symlinked file from the source into a command's checkout.
+
 ## Environment
 
 `PATH`, `USER`, `HOME=VHOME`, `TMPDIR=VTMP`. Nothing else is inherited.
