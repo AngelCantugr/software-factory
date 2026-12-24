@@ -1,1568 +1,1582 @@
 {
- "schema_version": 1,
- "generated_by": "senior-software-engineer review, tasks-stage",
- "tasks": {
-  "T001": {
-   "expected_files": [
-    "specs/009-pr-delivery/research.md"
-   ],
-   "depends_on_packages": []
-  },
-  "T002": {
-   "expected_files": [
-    "tests/conftest.py",
-    "pyproject.toml",
-    ".github/workflows/ci.yml"
-   ],
-   "depends_on_packages": []
-  },
-  "T003": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T004": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T005": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T006": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T007": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T008": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T009": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T010": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T011": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T012": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T013": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T014": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T015": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T016": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T017": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T018": {
-   "expected_files": [
-    "src/software_factory/confinement.py",
-    "src/software_factory/errors.py",
-    "tests/unit/test_errors.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T019": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T020": {
-   "expected_files": [
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T021": {
-   "expected_files": [
-    "tests/integration/test_confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T022": {
-   "expected_files": [
-    "src/software_factory/confinement.py",
-    "src/software_factory/errors.py",
-    "tests/unit/test_errors.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T023": {
-   "expected_files": [
-    "tests/integration/test_local_git_verifier.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T024": {
-   "expected_files": [
-    "src/software_factory/verifiers/local_git.py",
-    "src/software_factory/verifier.py",
-    "src/software_factory/verification_checks.py",
-    "tests/fakes/verifier.py",
-    "src/software_factory/cli.py",
-    "tests/integration/test_cli_journey.py",
-    "tests/integration/test_verify_order.py",
-    "tests/integration/test_verify_concurrency.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T025": {
-   "expected_files": [
-    "tests/integration/test_local_git_verifier.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T026": {
-   "expected_files": [
-    "src/software_factory/verifiers/local_git.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T027": {
-   "expected_files": [
-    "tests/integration/test_factory_git_hardening.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T028": {
-   "expected_files": [
-    "src/software_factory/verifiers/local_git.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T029": {
-   "expected_files": [
-    "tests/journeys/test_confinement_outcomes.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T030": {
-   "expected_files": [
-    "src/software_factory/verification.py",
-    "src/software_factory/cli.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T031": {
-   "expected_files": [
-    "tests/journeys/test_confinement_outcomes.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T032": {
-   "expected_files": [
-    "src/software_factory/verification.py",
-    "src/software_factory/cli.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T033": {
-   "expected_files": [
-    "tests/integration/test_confinement_takeover.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T034": {
-   "expected_files": [
-    "src/software_factory/verification.py",
-    "src/software_factory/confinement.py",
-    "src/software_factory/verifiers/local_git.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T035": {
-   "expected_files": [
-    "tests/journeys/test_toolchain_dirs.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T036": {
-   "expected_files": [
-    "src/software_factory/config.py",
-    "src/software_factory/core.py",
-    "src/software_factory/cli.py",
-    "src/software_factory/verifier.py",
-    "src/software_factory/verifiers/local_git.py",
-    "src/software_factory/verification_checks.py",
-    "src/software_factory/verification.py",
-    "src/software_factory/confinement.py",
-    "tests/fakes/verifier.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T037": {
-   "expected_files": [
-    "tests/journeys/test_toolchain_dirs.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T038": {
-   "expected_files": [
-    "src/software_factory/core.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T039": {
-   "expected_files": [
-    "tests/journeys/test_toolchain_dirs.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T040": {
-   "expected_files": [
-    "src/software_factory/core.py",
-    "src/software_factory/confinement.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T041": {
-   "expected_files": [
-    "tests/unit/test_claude_local_args.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T042": {
-   "expected_files": [
-    "src/software_factory/runners/claude_local_args.py",
-    "src/software_factory/runners/claude_local.py",
-    "src/software_factory/runners/claude_local_control.py",
-    "tests/integration/test_claude_local_launch.py",
-    "tests/contract/test_no_dispatch_allow.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T043": {
-   "expected_files": [
-    "tests/integration/test_leftover_commit_hardening.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T044": {
-   "expected_files": [
-    "src/software_factory/runners/claude_local_control.py",
-    "src/software_factory/runners/claude_local.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T045": {
-   "expected_files": [
-    "tests/journeys/test_git_filter_refusal.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T046": {
-   "expected_files": [
-    "src/software_factory/core.py",
-    "src/software_factory/verifiers/local_git.py",
-    "src/software_factory/errors.py",
-    "tests/unit/test_errors.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T047": {
-   "expected_files": [
-    "tests/journeys/test_git_filter_refusal.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T048": {
-   "expected_files": [
-    "src/software_factory/verifiers/local_git.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T049": {
-   "expected_files": [
-    "tests/contract/test_sc_coverage.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T050": {
-   "expected_files": [
-    "tests/support/coverage_map.py"
-   ],
-   "depends_on_packages": []
-  },
-  "T051": {
-   "expected_files": [
-    "README.md",
-    "specs/009-pr-delivery/quickstart.md"
-   ],
-   "depends_on_packages": []
-  },
-  "T052": {
-   "expected_files": [],
-   "depends_on_packages": []
-  },
-  "T053": {
-   "expected_files": [
-    "specs/009-pr-delivery/acceptance-runs.md"
-   ],
-   "depends_on_packages": []
-  },
-  "T054": {
-   "expected_files": [
-    "specs/009-pr-delivery/research.md"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T055": {
-   "expected_files": [
-    "tests/integration/test_store_migration_v5.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T056": {
-   "expected_files": [
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T057": {
-   "expected_files": [
-    "tests/unit/test_config.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T058": {
-   "expected_files": [
-    "src/software_factory/config.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T059": {
-   "expected_files": [
-    "tests/journeys/test_destination.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T060": {
-   "expected_files": [
-    "src/software_factory/cli.py",
-    "src/software_factory/core.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T061": {
-   "expected_files": [
-    "tests/journeys/test_destination.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T062": {
-   "expected_files": [
-    "src/software_factory/cli.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T063": {
-   "expected_files": [
-    "tests/journeys/test_dispatch_tips.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T064": {
-   "expected_files": [
-    "src/software_factory/verifier.py",
-    "src/software_factory/verifiers/local_git.py",
-    "src/software_factory/core.py",
-    "tests/fakes/verifier.py",
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T065": {
-   "expected_files": [
-    "tests/integration/test_github_adapter.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T066": {
-   "expected_files": [
-    "src/software_factory/githost.py",
-    "src/software_factory/githosts/__init__.py",
-    "src/software_factory/githosts/github.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T067": {
-   "expected_files": [
-    "tests/integration/test_github_adapter.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T068": {
-   "expected_files": [
-    "src/software_factory/githosts/github.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T069": {
-   "expected_files": [
-    "tests/integration/test_github_adapter.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T070": {
-   "expected_files": [
-    "src/software_factory/githosts/github.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T071": {
-   "expected_files": [
-    "tests/contract/test_githost_commands.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T072": {
-   "expected_files": [
-    "src/software_factory/githosts/github.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T073": {
-   "expected_files": [
-    "tests/integration/test_github_adapter.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T074": {
-   "expected_files": [
-    "src/software_factory/githosts/github.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T075": {
-   "expected_files": [
-    "tests/unit/test_pr_body.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T076": {
-   "expected_files": [
-    "src/software_factory/pr_body.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T077": {
-   "expected_files": [
-    "tests/unit/test_pr_body.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T078": {
-   "expected_files": [
-    "src/software_factory/pr_body.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T079": {
-   "expected_files": [
-    "tests/unit/test_pr_body.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T080": {
-   "expected_files": [
-    "src/software_factory/pr_body.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T081": {
-   "expected_files": [
-    "tests/journeys/test_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T082": {
-   "expected_files": [
-    "src/software_factory/delivery.py",
-    "src/software_factory/core.py",
-    "src/software_factory/cli.py",
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T083": {
-   "expected_files": [
-    "tests/journeys/test_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T084": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T085": {
-   "expected_files": [
-    "tests/journeys/test_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T086": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T087": {
-   "expected_files": [
-    "tests/journeys/test_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T088": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T089": {
-   "expected_files": [
-    "tests/journeys/test_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T090": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T091": {
-   "expected_files": [
-    "tests/journeys/test_delivery_claims.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T092": {
-   "expected_files": [
-    "src/software_factory/delivery.py",
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T093": {
-   "expected_files": [
-    "tests/journeys/test_delivery_existing_pr.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T094": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T095": {
-   "expected_files": [
-    "tests/journeys/test_delivery_existing_pr.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T096": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T097": {
-   "expected_files": [
-    "tests/journeys/test_delivery_git_hardening.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T098": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T099": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T100": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T101": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T102": {
-   "expected_files": [
-    "src/software_factory/delivery_checks.py",
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T103": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T104": {
-   "expected_files": [
-    "src/software_factory/delivery_checks.py",
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T105": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T106": {
-   "expected_files": [
-    "src/software_factory/delivery_checks.py",
-    "src/software_factory/secrets_scan.py",
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T107": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T108": {
-   "expected_files": [
-    "src/software_factory/delivery_checks.py",
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T109": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T110": {
-   "expected_files": [
-    "src/software_factory/delivery_checks.py",
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T111": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T112": {
-   "expected_files": [
-    "src/software_factory/delivery_checks.py",
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T113": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T114": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T115": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T116": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T117": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T118": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T119": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T120": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T121": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T122": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T123": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T124": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T125": {
-   "expected_files": [
-    "tests/journeys/test_delivery_withheld.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T126": {
-   "expected_files": [
-    "src/software_factory/delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T127": {
-   "expected_files": [
-    "README.md",
-    "docs/architecture.md",
-    "specs/009-pr-delivery/quickstart.md"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T128": {
-   "expected_files": [
-    "tests/support/coverage_map.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T129": {
-   "expected_files": [],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T130": {
-   "expected_files": [
-    "specs/009-pr-delivery/acceptance-runs.md"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T131": {
-   "expected_files": [
-    "tests/integration/test_store_migration_v6.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T132": {
-   "expected_files": [
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T133": {
-   "expected_files": [
-    "tests/unit/test_lifecycle_transitions.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T134": {
-   "expected_files": [
-    "src/software_factory/lifecycle.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T135": {
-   "expected_files": [
-    "tests/journeys/test_landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T136": {
-   "expected_files": [
-    "src/software_factory/landing.py",
-    "src/software_factory/core.py",
-    "src/software_factory/cli.py",
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T137": {
-   "expected_files": [
-    "tests/journeys/test_landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T138": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T139": {
-   "expected_files": [
-    "tests/journeys/test_landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T140": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T141": {
-   "expected_files": [
-    "tests/journeys/test_landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T142": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T143": {
-   "expected_files": [
-    "tests/journeys/test_landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T144": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T145": {
-   "expected_files": [
-    "tests/journeys/test_landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T146": {
-   "expected_files": [
-    "src/software_factory/run_control.py",
-    "src/software_factory/cli.py",
-    "src/software_factory/cli_report.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T147": {
-   "expected_files": [
-    "tests/journeys/test_landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T148": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T149": {
-   "expected_files": [
-    "tests/journeys/test_rescue.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T150": {
-   "expected_files": [
-    "src/software_factory/landing.py",
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T151": {
-   "expected_files": [
-    "tests/journeys/test_rescue.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T152": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T153": {
-   "expected_files": [
-    "tests/journeys/test_rescue.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T154": {
-   "expected_files": [
-    "src/software_factory/cli.py",
-    "src/software_factory/landing.py",
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T155": {
-   "expected_files": [
-    "tests/journeys/test_rescue.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T156": {
-   "expected_files": [
-    "src/software_factory/landing.py",
-    "src/software_factory/cli_codes.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T157": {
-   "expected_files": [
-    "tests/journeys/test_rescue.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T158": {
-   "expected_files": [
-    "src/software_factory/landing.py",
-    "src/software_factory/errors.py",
-    "tests/unit/test_errors.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T159": {
-   "expected_files": [
-    "tests/journeys/test_rescue.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T160": {
-   "expected_files": [
-    "src/software_factory/landing.py",
-    "src/software_factory/errors.py",
-    "tests/unit/test_errors.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T161": {
-   "expected_files": [
-    "tests/unit/test_usage.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T162": {
-   "expected_files": [
-    "src/software_factory/usage.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T163": {
-   "expected_files": [
-    "tests/unit/test_wait_split.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T164": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T165": {
-   "expected_files": [
-    "tests/unit/test_wait_split.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T166": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T167": {
-   "expected_files": [
-    "tests/unit/test_wait_split.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T168": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T169": {
-   "expected_files": [
-    "tests/journeys/test_report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T170": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py",
-    "src/software_factory/githost.py",
-    "src/software_factory/githosts/github.py",
-    "src/software_factory/cli_report.py",
-    "tests/fakes/githost.py",
-    "tests/contract/test_githost_commands.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T171": {
-   "expected_files": [
-    "tests/journeys/test_report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T172": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py",
-    "src/software_factory/githosts/github.py",
-    "tests/fakes/githost.py",
-    "tests/integration/test_github_adapter.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T173": {
-   "expected_files": [
-    "tests/journeys/test_report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T174": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T175": {
-   "expected_files": [
-    "tests/journeys/test_report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T176": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T177": {
-   "expected_files": [
-    "tests/journeys/test_report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T178": {
-   "expected_files": [
-    "src/software_factory/cli_report.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T179": {
-   "expected_files": [
-    "tests/support/coverage_map.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T180": {
-   "expected_files": [],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T181": {
-   "expected_files": [
-    "tests/integration/test_store_migration_v7.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T182": {
-   "expected_files": [
-    "src/software_factory/sqlite_store.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T183": {
-   "expected_files": [
-    "tests/journeys/test_ci_results.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T184": {
-   "expected_files": [
-    "src/software_factory/landing.py",
-    "src/software_factory/githost.py",
-    "src/software_factory/githosts/github.py",
-    "src/software_factory/sqlite_store.py",
-    "tests/fakes/githost.py",
-    "tests/contract/test_githost_commands.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T185": {
-   "expected_files": [
-    "tests/journeys/test_ci_results.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T186": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T187": {
-   "expected_files": [
-    "tests/journeys/test_ci_results.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T188": {
-   "expected_files": [
-    "src/software_factory/landing.py",
-    "src/software_factory/cli_report.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T189": {
-   "expected_files": [
-    "tests/journeys/test_ci_results.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T190": {
-   "expected_files": [
-    "src/software_factory/landing.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T191": {
-   "expected_files": [
-    "tests/unit/test_usage.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T192": {
-   "expected_files": [
-    "src/software_factory/usage.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T193": {
-   "expected_files": [
-    "tests/journeys/test_report_usage.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T194": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py",
-    "src/software_factory/cli_report.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T195": {
-   "expected_files": [
-    "tests/journeys/test_report_usage.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T196": {
-   "expected_files": [
-    "src/software_factory/report_delivery.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T197": {
-   "expected_files": [
-    "README.md",
-    "specs/009-pr-delivery/quickstart.md"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T198": {
-   "expected_files": [
-    "tests/support/coverage_map.py"
-   ],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
-  },
-  "T199": {
-   "expected_files": [],
-   "depends_on_packages": [
-    "src/software_factory"
-   ]
+  "generated_by": "senior-software-engineer review, tasks-stage",
+  "schema_version": 1,
+  "tasks": {
+    "T001": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "specs/009-pr-delivery/research.md"
+      ]
+    },
+    "T002": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/conftest.py",
+        "pyproject.toml",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    "T003": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T004": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T005": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T006": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T007": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T008": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T009": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T010": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T011": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T012": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T013": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T014": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T015": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T016": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T017": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T018": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py",
+        "src/software_factory/errors.py",
+        "tests/unit/test_errors.py"
+      ]
+    },
+    "T019": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T020": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T021": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T022": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py",
+        "src/software_factory/errors.py",
+        "tests/unit/test_errors.py"
+      ]
+    },
+    "T023": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_local_git_verifier.py"
+      ]
+    },
+    "T024": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py",
+        "src/software_factory/verifier.py",
+        "src/software_factory/verification_checks.py",
+        "tests/fakes/verifier.py",
+        "src/software_factory/cli.py",
+        "tests/integration/test_cli_journey.py",
+        "tests/integration/test_verify_order.py",
+        "tests/integration/test_verify_concurrency.py"
+      ]
+    },
+    "T025": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_local_git_verifier.py"
+      ]
+    },
+    "T026": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T027": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_factory_git_hardening.py"
+      ]
+    },
+    "T028": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T029": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_confinement_outcomes.py"
+      ]
+    },
+    "T030": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verification.py",
+        "src/software_factory/cli.py"
+      ]
+    },
+    "T031": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_confinement_outcomes.py"
+      ]
+    },
+    "T032": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verification.py",
+        "src/software_factory/cli.py"
+      ]
+    },
+    "T033": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement_takeover.py"
+      ]
+    },
+    "T034": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verification.py",
+        "src/software_factory/confinement.py",
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T035": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_toolchain_dirs.py"
+      ]
+    },
+    "T036": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/config.py",
+        "src/software_factory/core.py",
+        "src/software_factory/cli.py",
+        "src/software_factory/verifier.py",
+        "src/software_factory/verifiers/local_git.py",
+        "src/software_factory/verification_checks.py",
+        "src/software_factory/verification.py",
+        "src/software_factory/confinement.py",
+        "tests/fakes/verifier.py"
+      ]
+    },
+    "T037": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_toolchain_dirs.py"
+      ]
+    },
+    "T038": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/core.py"
+      ]
+    },
+    "T039": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_toolchain_dirs.py"
+      ]
+    },
+    "T040": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/core.py",
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T041": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_claude_local_args.py"
+      ]
+    },
+    "T042": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_args.py",
+        "src/software_factory/runners/claude_local.py",
+        "src/software_factory/runners/claude_local_control.py",
+        "tests/integration/test_claude_local_launch.py",
+        "tests/contract/test_no_dispatch_allow.py"
+      ]
+    },
+    "T043": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_leftover_commit_hardening.py"
+      ]
+    },
+    "T044": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py",
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T045": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_git_filter_refusal.py"
+      ]
+    },
+    "T046": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/core.py",
+        "src/software_factory/verifiers/local_git.py",
+        "src/software_factory/errors.py",
+        "tests/unit/test_errors.py"
+      ]
+    },
+    "T047": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_git_filter_refusal.py"
+      ]
+    },
+    "T048": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T049": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/contract/test_sc_coverage.py"
+      ]
+    },
+    "T050": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/support/coverage_map.py"
+      ]
+    },
+    "T051": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "README.md",
+        "specs/009-pr-delivery/quickstart.md"
+      ]
+    },
+    "T052": {
+      "depends_on_packages": [],
+      "expected_files": []
+    },
+    "T053": {
+      "depends_on_packages": [],
+      "expected_files": [
+        "specs/009-pr-delivery/acceptance-runs.md"
+      ]
+    },
+    "T054": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "specs/009-pr-delivery/research.md"
+      ]
+    },
+    "T055": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/integration/test_store_migration_v5.py"
+      ]
+    },
+    "T056": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T057": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_config.py"
+      ]
+    },
+    "T058": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/config.py"
+      ]
+    },
+    "T059": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_destination.py"
+      ]
+    },
+    "T060": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py",
+        "src/software_factory/core.py"
+      ]
+    },
+    "T061": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_destination.py"
+      ]
+    },
+    "T062": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py"
+      ]
+    },
+    "T063": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_dispatch_tips.py"
+      ]
+    },
+    "T064": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/verifier.py",
+        "src/software_factory/verifiers/local_git.py",
+        "src/software_factory/core.py",
+        "tests/fakes/verifier.py",
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T065": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/integration/test_github_adapter.py"
+      ]
+    },
+    "T066": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/githost.py",
+        "src/software_factory/githosts/__init__.py",
+        "src/software_factory/githosts/github.py"
+      ]
+    },
+    "T067": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/integration/test_github_adapter.py"
+      ]
+    },
+    "T068": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/githosts/github.py"
+      ]
+    },
+    "T069": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/integration/test_github_adapter.py"
+      ]
+    },
+    "T070": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/githosts/github.py"
+      ]
+    },
+    "T071": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/contract/test_githost_commands.py"
+      ]
+    },
+    "T072": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/githosts/github.py"
+      ]
+    },
+    "T073": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/integration/test_github_adapter.py"
+      ]
+    },
+    "T074": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/githosts/github.py"
+      ]
+    },
+    "T075": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_pr_body.py"
+      ]
+    },
+    "T076": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/pr_body.py"
+      ]
+    },
+    "T077": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_pr_body.py"
+      ]
+    },
+    "T078": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/pr_body.py"
+      ]
+    },
+    "T079": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_pr_body.py"
+      ]
+    },
+    "T080": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/pr_body.py"
+      ]
+    },
+    "T081": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery.py"
+      ]
+    },
+    "T082": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py",
+        "src/software_factory/core.py",
+        "src/software_factory/cli.py",
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T083": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery.py"
+      ]
+    },
+    "T084": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T085": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery.py"
+      ]
+    },
+    "T086": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T087": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery.py"
+      ]
+    },
+    "T088": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T089": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery.py"
+      ]
+    },
+    "T090": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T091": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_claims.py"
+      ]
+    },
+    "T092": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py",
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T093": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_existing_pr.py"
+      ]
+    },
+    "T094": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T095": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_existing_pr.py"
+      ]
+    },
+    "T096": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T097": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_git_hardening.py"
+      ]
+    },
+    "T098": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T099": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T100": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T101": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T102": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery_checks.py",
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T103": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T104": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery_checks.py",
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T105": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T106": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery_checks.py",
+        "src/software_factory/secrets_scan.py",
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T107": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T108": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery_checks.py",
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T109": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T110": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery_checks.py",
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T111": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T112": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery_checks.py",
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T113": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T114": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T115": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T116": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T117": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T118": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T119": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T120": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T121": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T122": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T123": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T124": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T125": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_delivery_withheld.py"
+      ]
+    },
+    "T126": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/delivery.py"
+      ]
+    },
+    "T127": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "README.md",
+        "docs/architecture.md",
+        "specs/009-pr-delivery/quickstart.md"
+      ]
+    },
+    "T128": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/support/coverage_map.py"
+      ]
+    },
+    "T129": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": []
+    },
+    "T130": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "specs/009-pr-delivery/acceptance-runs.md"
+      ]
+    },
+    "T131": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/integration/test_store_migration_v6.py"
+      ]
+    },
+    "T132": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T133": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_lifecycle_transitions.py"
+      ]
+    },
+    "T134": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/lifecycle.py"
+      ]
+    },
+    "T135": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_landing.py"
+      ]
+    },
+    "T136": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py",
+        "src/software_factory/core.py",
+        "src/software_factory/cli.py",
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T137": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_landing.py"
+      ]
+    },
+    "T138": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T139": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_landing.py"
+      ]
+    },
+    "T140": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T141": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_landing.py"
+      ]
+    },
+    "T142": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T143": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_landing.py"
+      ]
+    },
+    "T144": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T145": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_landing.py"
+      ]
+    },
+    "T146": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/run_control.py",
+        "src/software_factory/cli.py",
+        "src/software_factory/cli_report.py"
+      ]
+    },
+    "T147": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_landing.py"
+      ]
+    },
+    "T148": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T149": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_rescue.py"
+      ]
+    },
+    "T150": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py",
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T151": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_rescue.py"
+      ]
+    },
+    "T152": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T153": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_rescue.py"
+      ]
+    },
+    "T154": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/cli.py",
+        "src/software_factory/landing.py",
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T155": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_rescue.py"
+      ]
+    },
+    "T156": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py",
+        "src/software_factory/cli_codes.py"
+      ]
+    },
+    "T157": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_rescue.py"
+      ]
+    },
+    "T158": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py",
+        "src/software_factory/errors.py",
+        "tests/unit/test_errors.py"
+      ]
+    },
+    "T159": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_rescue.py"
+      ]
+    },
+    "T160": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py",
+        "src/software_factory/errors.py",
+        "tests/unit/test_errors.py"
+      ]
+    },
+    "T161": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_usage.py"
+      ]
+    },
+    "T162": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/usage.py"
+      ]
+    },
+    "T163": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_wait_split.py"
+      ]
+    },
+    "T164": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py"
+      ]
+    },
+    "T165": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_wait_split.py"
+      ]
+    },
+    "T166": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py"
+      ]
+    },
+    "T167": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_wait_split.py"
+      ]
+    },
+    "T168": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py"
+      ]
+    },
+    "T169": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_report_delivery.py"
+      ]
+    },
+    "T170": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py",
+        "src/software_factory/githost.py",
+        "src/software_factory/githosts/github.py",
+        "src/software_factory/cli_report.py",
+        "tests/fakes/githost.py",
+        "tests/contract/test_githost_commands.py"
+      ]
+    },
+    "T171": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_report_delivery.py"
+      ]
+    },
+    "T172": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py",
+        "src/software_factory/githosts/github.py",
+        "tests/fakes/githost.py",
+        "tests/integration/test_github_adapter.py"
+      ]
+    },
+    "T173": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_report_delivery.py"
+      ]
+    },
+    "T174": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py"
+      ]
+    },
+    "T175": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_report_delivery.py"
+      ]
+    },
+    "T176": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py"
+      ]
+    },
+    "T177": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_report_delivery.py"
+      ]
+    },
+    "T178": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/cli_report.py"
+      ]
+    },
+    "T179": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/support/coverage_map.py"
+      ]
+    },
+    "T180": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": []
+    },
+    "T181": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/integration/test_store_migration_v7.py"
+      ]
+    },
+    "T182": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/sqlite_store.py"
+      ]
+    },
+    "T183": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_ci_results.py"
+      ]
+    },
+    "T184": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py",
+        "src/software_factory/githost.py",
+        "src/software_factory/githosts/github.py",
+        "src/software_factory/sqlite_store.py",
+        "tests/fakes/githost.py",
+        "tests/contract/test_githost_commands.py"
+      ]
+    },
+    "T185": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_ci_results.py"
+      ]
+    },
+    "T186": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T187": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_ci_results.py"
+      ]
+    },
+    "T188": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py",
+        "src/software_factory/cli_report.py"
+      ]
+    },
+    "T189": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_ci_results.py"
+      ]
+    },
+    "T190": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/landing.py"
+      ]
+    },
+    "T191": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/unit/test_usage.py"
+      ]
+    },
+    "T192": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/usage.py"
+      ]
+    },
+    "T193": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_report_usage.py"
+      ]
+    },
+    "T194": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py",
+        "src/software_factory/cli_report.py"
+      ]
+    },
+    "T195": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/journeys/test_report_usage.py"
+      ]
+    },
+    "T196": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "src/software_factory/report_delivery.py"
+      ]
+    },
+    "T197": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "README.md",
+        "specs/009-pr-delivery/quickstart.md"
+      ]
+    },
+    "T198": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": [
+        "tests/support/coverage_map.py"
+      ]
+    },
+    "T199": {
+      "depends_on_packages": [
+        "src/software_factory"
+      ],
+      "expected_files": []
+    },
+    "T200": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T201": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    }
   }
- }
 }
