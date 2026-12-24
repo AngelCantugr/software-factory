@@ -94,6 +94,8 @@ _COMMIT_CONFIG = (
     "-c",
     "core.attributesFile=/dev/null",
 )
+# A configuration name that gives a filter a program; git lowercases all of it but the filter's name.
+_FILTER_PROGRAM_KEY = re.compile(rb"filter\..*\.(?:clean|smudge|process)", re.DOTALL)
 _CLAUDE_JSON = ".claude.json"
 # Bound on git listings that must be read whole; a longer one is refused, never cut.
 _GIT_LISTING_MAX_BYTES = 1024 * 1024
@@ -743,13 +745,20 @@ class ClaudeLocalControl:
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_ATTR_NOSYSTEM": "1",
+            # A promisor remote in the repository's configuration would otherwise run a program.
+            "GIT_NO_LAZY_FETCH": "1",
         }
         common_dir = self._git_out(
             "-C", args.repo, "rev-parse", "--path-format=absolute", "--git-common-dir", env=env
         )
         git_dir = _worktree_git_dir(Path(common_dir), checkout)
         located = (f"--git-dir={git_dir}", f"--work-tree={checkout}")
-        hooks_off = _hooks_off(self._config_names(*located, env=env))
+        config_names = self._config_names(*located, env=env)
+        # The run's own .gitattributes can select any filter the repository defines. Listed from
+        # the run's worktree, so that includes conditional on its branch are read too.
+        if any(map(_FILTER_PROGRAM_KEY.fullmatch, config_names.split(b"\0"))):
+            raise RunnerError()
+        hooks_off = _hooks_off(config_names)
 
         def git(*argv: str) -> str:
             return self._git_out(*_COMMIT_CONFIG, *hooks_off, *located, *argv, env=env)

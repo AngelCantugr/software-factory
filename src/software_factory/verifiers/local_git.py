@@ -119,9 +119,15 @@ class LocalGitVerifier:
         """See the `Verifier` port. The operator's own settings are never looked at."""
         if not os.path.isdir(repo):
             return False
-        status, _ = self._run([*_ALWAYS_OFF, "-C", repo, "rev-parse", "--git-dir"], (0, 128))
+        status, said = self._run(
+            [*_ALWAYS_OFF, "-C", repo, "rev-parse", "--git-dir"], (0, 128), stderr=subprocess.STDOUT
+        )
         if status != 0:
-            return False
+            # git exits 128 for a repository it cannot read too; only finding none means no filter.
+            found_none = b"fatal: not a git repository (" in said
+            if found_none and not os.path.lexists(os.path.join(repo, ".git")):
+                return False
+            raise GitReadError("git cannot read the repository")
         return self._configures_filter(repo) or (
             base is not None and self._attributes_name_filter(repo, base)
         )
@@ -691,8 +697,12 @@ class LocalGitVerifier:
         timeout: float | None = None,
         stdin: bytes | object | None = None,
         stdout: object | None = None,
+        stderr: int = subprocess.DEVNULL,
     ) -> tuple[int, bytes]:
-        """Run git. `stdin` is bytes or an open file; `stdout` a file to write to, else captured."""
+        """Run git. `stdin` is bytes or an open file; `stdout` a file to write to, else captured.
+
+        `stderr=subprocess.STDOUT` captures what git said along with its output.
+        """
         env = _git_environment()
         git = shutil.which("git", path=env["PATH"])
         if git is None:
@@ -708,7 +718,7 @@ class LocalGitVerifier:
                     else {"stdin": subprocess.DEVNULL if stdin is None else stdin}
                 ),
                 stdout=subprocess.PIPE if stdout is None else stdout,
-                stderr=subprocess.DEVNULL,
+                stderr=stderr,
                 timeout=self._read_timeout if timeout is None else timeout,
                 check=False,
             )

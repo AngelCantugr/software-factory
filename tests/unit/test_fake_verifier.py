@@ -29,6 +29,7 @@ PORT_PARAMETERS = {
         "limits",
         "seconds_left",
         "on_group",
+        "toolchain_dirs",
     ],
     "holder_alive": ["pid", "started_at"],
     "stop_group": ["pgid", "started_at"],

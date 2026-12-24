@@ -763,6 +763,15 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         for args, _kwargs in started
     }
     assert ran == _COMMANDS[operation], f"{operation} ran {ran}"
+    # 009 FR-010: the leftover commit's git also takes no user or system setting and fetches nothing.
+    git_env = dict(allowed)
+    if operation == "collect":
+        git_env.update(
+            GIT_CONFIG_GLOBAL="/dev/null",
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_ATTR_NOSYSTEM="1",
+            GIT_NO_LAZY_FETCH="1",
+        )
     for args, kwargs in started:
         assert isinstance(args, list) and not kwargs.get("shell"), (
             f"commands take a list of arguments and no shell (FR-016): {args!r}"
@@ -772,11 +781,11 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         expected_env = (
             {**allowed, "HOME": str(runner_home)}
             if args[0] == str(tmp_path / "bin" / "claude")
-            else allowed
+            else git_env
         )
         assert kwargs.get("env") == expected_env, (
             f"{args!r} must get exactly PATH, HOME, USER, with HOME the runner home for `claude` "
-            "and the operator HOME for git (FR-016, FR-008)"
+            "and the operator HOME for git, plus the leftover commit's git variables (FR-016, FR-008)"
         )
         assert not any("budget" in str(arg) for arg in args), (
             f"no spend cap may be passed (FR-016): {args!r}"
@@ -787,7 +796,7 @@ def test_observation_commands_use_the_allowlist(tmp_path, monkeypatch, operation
         # added by the Python stand-in's own interpreter (locale coercion, macOS), not the runner
         environment.pop("LC_CTYPE", None)
         environment.pop("__CF_USER_TEXT_ENCODING", None)
-        assert environment in (allowed, {**allowed, "HOME": str(runner_home)}), (
+        assert environment in (git_env, {**allowed, "HOME": str(runner_home)}), (
             "every process must receive exactly PATH, HOME, USER, the HOME being the runner home "
             f"(claude) or the operator home (git), got {environment} (FR-016, FR-008)"
         )
