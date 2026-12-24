@@ -9,7 +9,8 @@ factory freezes it, you approve exactly that frozen order, an interchangeable **
 work, and the factory itself decides whether the result counts as done.
 
 > **Status: early.** The order core, SQLite store, `claude@local` runner, verification and the `sf`
-> CLI are built and merged (specs 001 to 008). The gateway (MCP over HTTP) is not built yet. See
+> CLI are built (specs 001 to 008), and verification commands are now confined (the first part of
+> spec 009; PR delivery is not built yet). The gateway (MCP over HTTP) is not built yet. See
 > [Roadmap](#roadmap).
 
 ## The four ideas
@@ -30,7 +31,8 @@ The factory never merges PRs. Scope is one person on one machine.
   [docs/lifecycle.md](docs/lifecycle.md).
 - **SQLite store** (WAL, `synchronous=FULL`) as the system of record for orders and events.
 - **`claude@local` runner**: launches the Claude CLI on the host, with observation and cancel.
-- **Verification**: a local-git verifier runs the sealed checks and commits the verdict.
+- **Verification**: a local-git verifier runs the sealed checks and commits the verdict. On macOS,
+  each `--verify` command runs [confined](#what-verification-commands-can-use).
 - **`sf` CLI** (`src/software_factory/cli.py`): places, seals, dispatches, and tracks orders from
   the terminal. See [Using the sf CLI](#using-the-sf-cli).
 
@@ -67,7 +69,10 @@ every repository you place orders for:
 uv tool install --editable .
 ```
 
-It needs `git` on your `PATH`. Its data lives in `$SF_HOME` (an absolute path), or `~/.software-factory`
+It needs macOS to run `--verify` commands, and `git` 2.45.0 or later on your `PATH` (see
+[git version](#git-version)). Run `sf` outside Claude Code's command sandbox: a sandbox cannot be
+started inside another, so `sf order status` then reports `verification=confinement_unavailable
+next=run_sf_outside_sandbox` and the order stays unjudged. Its data lives in `$SF_HOME` (an absolute path), or `~/.software-factory`
 when that is unset.
 
 Every command prints `key=value` lines. Add `--json` for one JSON object with the same keys.
@@ -103,9 +108,87 @@ sf order dispatch ord_...
 sf order status ord_...
 ```
 
-The session can edit files in its own checkout and run read-only shell commands. It cannot run tests or
-commit: put tests in `--verify`, and the factory commits what the session leaves. The result is on the
-branch `factory/<order id>`; merging it is up to you.
+The session is given no shell tool, so it cannot run any command: put tests in `--verify`, and the
+factory commits what the session leaves. It may edit files only in its own checkout, and it is denied
+reads of the [credential locations](#what-verification-commands-can-use), the data directory, the
+runner home and the artefact directory. The data directory holds the checkout, so it is denied around
+the way to it: in each folder on that way, a neighbour whose name starts with the same character as
+the next folder on the way (or with a character other than a lower-case letter, a digit, `.`, `_` or
+`-`) is not denied; other orders' directories are denied. These are Claude CLI permission rules, not an
+OS sandbox, and they have **not yet been proven against a live session** (the paid canary run in
+[the 009 quickstart](specs/009-pr-delivery/quickstart.md) is still owed). The result is on the branch
+`factory/<order id>`; merging it is up to you.
+
+The factory's commit of what the session leaves ignores your global and system git settings. A file
+that only your global excludes file ignores (`.DS_Store`, editor files) can now enter that commit.
+The repository's own `.gitignore` and `.git/info/exclude` still apply.
+
+### What verification commands can use
+
+Each `--verify` command runs under `sandbox-exec`, in a new checkout that holds what the verified
+commit reaches and nothing else (no stash, no untracked or ignored files, no installed
+dependencies). Its whole environment is `PATH` (your absolute entries), `USER`, `HOME` and `TMPDIR`.
+
+It **cannot** use:
+
+- **Your home directory.** `HOME` is a new, empty directory: no caches, no tool or git settings.
+  No file under your real home can be read unless it is in `toolchain_dirs`. A command can still
+  read file metadata (names, sizes, dates) of paths you know, and list the folders above its
+  checkout. Checkouts are under `/tmp`, so it sees the names of other files in `/tmp`.
+- **Credentials.** No other environment variable is passed. The Keychain service and your SSH agent
+  are out of reach, and these stay unreadable whatever `toolchain_dirs` says: `~/.ssh`, `~/.aws`,
+  `~/.azure`, `~/.config/gcloud`, `~/.config/gh`, `~/.config/git/credentials`, `~/.git-credentials`,
+  `~/.netrc`, `~/.kube`, `~/.docker/config.json`, `~/.npmrc`, `~/.pypirc`, `~/.claude`,
+  `~/.claude.json`, the keychains and the local user database. `sf`'s data directory, runner home and
+  artefact directory are unreadable too, except the empty marker file that each run puts under
+  `verify/` in the data directory.
+- **This machine over the network.** Connections to loopback or to the machine's own addresses are
+  refused, as are other programs' Unix sockets (the system's name resolver excepted). The profile
+  allows no listening on a TCP port either, so expect a test that starts a local server to fail.
+
+It **can** still connect out to other hosts, the internet and your local network included, so it can
+download dependencies, and it can also send what it can read. It reads `/usr`, `/bin`, `/sbin`,
+`/System`, `/Library`, `/opt/homebrew` (not `/opt/homebrew/var`), `/private/etc`, `/private/var/db`
+and `/private/var/select`, and writes only in its checkout, `HOME` and `TMPDIR`. Processes it leaves
+behind are killed; if one survives, `sf order status` reports `verification=processes_left
+next=retry`.
+
+A program installed under your home (by `uv`, `pyenv`, `nvm` and the like) is found on `PATH` but
+cannot be read until you list its directory in `toolchain_dirs`, in `config.json` in the data
+directory:
+
+```json
+{ "toolchain_dirs": ["/Users/you/.local/bin", "/Users/you/.local/share/uv"] }
+```
+
+The paths above are an example; use the ones on your machine, and for a linked program also the
+directory the link leads to. Entries are absolute (`~` is not expanded). An entry that is your home
+directory, or that holds or lies in a credential location or one of `sf`'s directories, is refused
+with `INVALID_FIELD` when the order is sealed and again before its commands run. The list is frozen
+into the sealed order, so a later edit does not change that order. `order new` and `order seal` print
+it (`toolchain_dirs=none` when empty).
+
+Whether this repository's own `uv run pytest -q`, or HTTPS clients that rely on macOS system trust
+services, work inside the confinement has not been checked. Try your commands on an order before you
+rely on them.
+
+### Repositories with git filters
+
+A repository that uses a git filter, git-lfs and git-crypt included, is refused by `order new` and
+`order seal` with `GIT_FILTER_UNSUPPORTED`. That means either its own git settings (local, worktree
+and the files they include) define a `filter.<name>.clean`, `smudge` or `process`, or a
+`.gitattributes` in the base commit sets `filter=`. A filter in your global settings alone does not
+count. If the run's checkout has a filter defined by the time its work is collected, the factory does
+not commit it.
+
+### git version
+
+In a partial clone, git can run a program named by the remote's settings to fetch a missing object.
+The factory sets `GIT_NO_LAZY_FETCH=1` to stop that, but **only for the verifier's git and the commit
+of what the session leaves**. Dispatch (`git worktree add` and the runner's other git calls) is not
+covered. git 2.45.0 added the variable to its main line, and the 2.43.4 and 2.44.1 security releases
+also honour it; 2.44.0 does not. Older maintenance releases have not been checked. `sf` does not
+check the version, and a git without the variable ignores it silently.
 
 ### What an order may not change: `scope`
 
@@ -151,8 +234,10 @@ at paths and file types only, so it does not notice a test that was emptied or s
 - a file reached through a symlink that was already at the base commit, a directory argument such as
   `tests/`, or a path inside a quoted script such as `bash -c "..."`;
 - against a session that rewrites git's internal object files in the source repository: git does not
-  re-hash the trees it reads, so the difference can come out empty. Closing this needs the session
-  to be sandboxed (issue 72).
+  re-hash the trees it reads, so the difference can come out empty. The session now has no shell and
+  may edit only its checkout (permission rules not yet proven against a live session), but closing
+  this for certain needs an OS sandbox around the session
+  (issue 72).
 
 Other commands:
 
@@ -170,7 +255,7 @@ Other commands:
 | `src/software_factory/` | The core, store, lifecycle, verification, the `sf` CLI (`cli.py`), and the `runners/` and `verifiers/` adapters |
 | `tests/` | `unit`, `contract`, `integration` and `journeys` tests, plus fakes |
 | `acceptance/`, `scripts/` | Opt-in paid acceptance tests against real tools, and helper scripts |
-| `specs/` | One directory per feature (spec, plan, tasks), `001-order-core` to `008-scope-check` |
+| `specs/` | One directory per feature (spec, plan, tasks), `001-order-core` to `009-pr-delivery` |
 | `docs/` | [Architecture](docs/architecture.md), [lifecycle](docs/lifecycle.md), and [explorations](docs/explorations/README.md) |
 | `.specify/` | Spec-kit config and the [constitution](.specify/memory/constitution.md) |
 
@@ -186,7 +271,7 @@ Accepted 2026-12-15 after a council review:
 
 1. **007** `sf` CLI, runner hardening (stripped runner HOME), transcript capture before release. *Built and merged.*
 2. **008** `scope` check kind. *Built and merged.*
-3. **009** PR delivery through a GitHost port.
+3. **009** PR delivery through a GitHost port. *Confined verification built; delivery not yet.*
 4. **010** Advisory Stop hook.
 
 Later ideas (fix budget, reviewer, sandbox runner, standing orders) get a spec only once their

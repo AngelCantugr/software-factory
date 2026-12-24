@@ -90,9 +90,9 @@ Every `[RED]` test is watched failing before its `[GREEN]`; one that passes at o
 
 ### Docs and gates
 
-- [ ] T049 [RED] [US2] Write failing test: every SC of spec 009 delivered so far maps to a collected test, including `macos` ones deselected on Linux — tests/contract/test_sc_coverage.py::test_sc_coverage_009 (SC-003)
-- [ ] T050 [GREEN] [US2] Implement: `SC_COVERAGE_009` with PR 1's entries — tests/support/coverage_map.py (pairs: T049)
-- [ ] T051 [SKIP-TDD: docs] [US2] README.md: run `sf` outside Claude Code's sandbox, what sealed commands cannot use, `toolchain_dirs`, git filter repositories, and the cutover in quickstart.md
+- [x] T049 [RED] [US2] Write failing test: every SC of spec 009 delivered so far maps to a collected test, including `macos` ones deselected on Linux — tests/contract/test_sc_coverage.py::test_sc_coverage_009 (SC-003)
+- [x] T050 [GREEN] [US2] Implement: `SC_COVERAGE_009` with PR 1's entries — tests/support/coverage_map.py (pairs: T049)
+- [x] T051 [SKIP-TDD: docs] [US2] README.md: run `sf` outside Claude Code's sandbox, what sealed commands cannot use, `toolchain_dirs`, git filter repositories, and the cutover in quickstart.md
 - [ ] T052 [VERIFY: check] [US2] The whole suite passes
       check: `uv run pytest -q`
 - [ ] T053 [VERIFY: attest] [US2] FR-013 live canary run by Angel (paid), per quickstart.md, before PR 1 merges (SC-003)
