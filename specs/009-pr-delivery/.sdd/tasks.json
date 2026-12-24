@@ -1577,6 +1577,27 @@
       "expected_files": [
         "src/software_factory/confinement.py"
       ]
+    },
+    "T202": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
+    },
+    "T203": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/confinement.py"
+      ]
+    },
+    "T204": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_confinement.py"
+      ]
     }
   }
 }

@@ -166,31 +166,49 @@ def _start_time(pid: int) -> tuple[int, int] | None:
     return struct.unpack_from("=QQ", buffer, _BSDINFO_START_OFFSET)
 
 
-def _is_marked(pid: int, marker: str) -> bool:
+def _is_marked(pid: int, marker: str) -> bool | None:
+    """Whether ``pid`` runs under the profile of ``marker``; ``None`` when there is no telling."""
     # Both answers must be definite: an unconfined process may read the twin too, and no answer
     # about the twin would otherwise match it.
-    return may_read(pid, marker) is True and may_read(pid, f"{marker}.not") is False
+    reads_marker = may_read(pid, marker)
+    reads_twin = may_read(pid, f"{marker}.not")
+    if reads_marker is None or reads_twin is None:
+        return None
+    return reads_marker and not reads_twin
+
+
+def _other_pids() -> list[int]:
+    own = os.getpid()
+    return [pid for pid in _all_pids() if pid > 1 and pid != own]
 
 
 def marked_processes(marker) -> list[int]:
     """The processes running under the profile that was built with ``marker``."""
     marker = os.path.realpath(marker)
-    own = os.getpid()
-    return [pid for pid in _all_pids() if pid > 1 and pid != own and _is_marked(pid, marker)]
+    return [pid for pid in _other_pids() if _is_marked(pid, marker) is True]
+
+
+def _is_unanswered(pid: int, marker: str) -> bool:
+    """Whether ``pid`` is a live process that may or may not be one of the command's."""
+    started = _start_time(pid)
+    # A process that went, or gave up its pid, while being asked has nothing left to tell.
+    return started is not None and _is_marked(pid, marker) is None and _start_time(pid) == started
 
 
 def _kill_if_still_marked(pid: int, marker: str) -> None:
     started = _start_time(pid)
     # Asked again between two readings of the start time, so that the answer and the signal
     # are about one process even if the pid was reused since the scan.
-    if started is None or not _is_marked(pid, marker) or _start_time(pid) != started:
+    if started is None or _is_marked(pid, marker) is not True or _start_time(pid) != started:
         return
     with suppress(ProcessLookupError, PermissionError):  # still there at the next scan if it matters
         os.kill(pid, signal.SIGKILL)
 
 
 def sweep(marker) -> None:
-    """Kill what a confined command left behind, until two scans in a row find nothing.
+    """Kill what a confined command left behind, until two scans in a row are clean.
+
+    A scan is clean when it finds nothing marked and every live process gave a definite answer.
 
     Raises ``PROCESSES_LEFT`` when something is still there after a bounded number of scans.
     """
@@ -198,7 +216,8 @@ def sweep(marker) -> None:
     clean = 0
     for _ in range(_MAX_SCANS):
         found = marked_processes(marker)
-        clean = 0 if found else clean + 1
+        unclean = found or any(_is_unanswered(pid, marker) for pid in _other_pids())
+        clean = 0 if unclean else clean + 1
         if clean == _CLEAN_SCANS:
             return
         for pid in found:
