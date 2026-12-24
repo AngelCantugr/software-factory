@@ -1059,3 +1059,49 @@ def test_survivor_reports_processes_left(box, monkeypatch):
 
         assert alive(daemon), "the survivor must still be running for this test to mean anything"
         assert outcome == "PROCESSES_LEFT", "a survivor must be reported as processes_left"
+
+
+def test_inconclusive_scan_is_not_clean(box, monkeypatch):
+    """``may_read`` is patched: every process but the test's own child is definitely unmarked."""
+    marker, twin = str(box.marker), f"{box.marker}.not"
+    child = subprocess.Popen(["/bin/sleep", "60"])
+    asked = []
+
+    def answering_about_the_twin(answer):
+        def may_read(pid, path):
+            asked.append((pid, str(path)))
+            if pid != child.pid:
+                return False
+            return True if str(path) == marker else answer
+
+        return may_read
+
+    def sweep_outcome():
+        # No signal is allowed at all, so a faulty sweep cannot reach any process.
+        with only_these_may_be_signalled(monkeypatch, set()):
+            try:
+                confinement.sweep(box.marker)
+            except FactoryError as error:
+                return str(error.code)
+        return "CONFIRMED_GONE"
+
+    try:
+        monkeypatch.setattr(confinement, "may_read", answering_about_the_twin(True))
+        assert sweep_outcome() == "CONFIRMED_GONE", (
+            "a live process that definitely may read the twin is not the command's, "
+            "so it must not stop the sweep from succeeding"
+        )
+
+        asked.clear()
+        monkeypatch.setattr(confinement, "may_read", answering_about_the_twin(None))
+        outcome = sweep_outcome()
+
+        assert child.poll() is None, "the child must stay alive for this test to mean anything"
+        assert (child.pid, twin) in asked, "the sweep must have asked about the child and the twin"
+        assert outcome == "PROCESSES_LEFT", (
+            "a scan with a live process whose answer about the twin is inconclusive is not clean, "
+            f"so the sweep must end in processes_left, not {outcome}"
+        )
+    finally:
+        child.kill()
+        child.wait()
