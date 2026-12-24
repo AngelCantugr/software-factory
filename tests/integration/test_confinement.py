@@ -1089,18 +1089,19 @@ def test_survivor_reports_processes_left(box, monkeypatch):
         assert outcome == "PROCESSES_LEFT", "a survivor must be reported as processes_left"
 
 
-def test_inconclusive_scan_is_not_clean(box, monkeypatch):
+@pytest.mark.parametrize("unanswered", ["marker", "twin"])
+def test_inconclusive_scan_is_not_clean(box, monkeypatch, unanswered):
     """``may_read`` is patched: every process but the test's own child is definitely unmarked."""
     marker, twin = str(box.marker), f"{box.marker}.not"
     child = subprocess.Popen(["/bin/sleep", "60"])
     asked = []
 
-    def answering_about_the_twin(answer):
+    def answering(about_marker, about_twin):
         def may_read(pid, path):
             asked.append((pid, str(path)))
             if pid != child.pid:
                 return False
-            return True if str(path) == marker else answer
+            return about_marker if str(path) == marker else about_twin
 
         return may_read
 
@@ -1114,22 +1115,49 @@ def test_inconclusive_scan_is_not_clean(box, monkeypatch):
         return "CONFIRMED_GONE"
 
     try:
-        monkeypatch.setattr(confinement, "may_read", answering_about_the_twin(True))
+        monkeypatch.setattr(confinement, "may_read", answering(True, True))
         assert sweep_outcome() == "CONFIRMED_GONE", (
             "a live process that definitely may read the twin is not the command's, "
             "so it must not stop the sweep from succeeding"
         )
 
         asked.clear()
-        monkeypatch.setattr(confinement, "may_read", answering_about_the_twin(None))
+        answers = (None, False) if unanswered == "marker" else (True, None)
+        monkeypatch.setattr(confinement, "may_read", answering(*answers))
         outcome = sweep_outcome()
 
         assert child.poll() is None, "the child must stay alive for this test to mean anything"
         assert (child.pid, twin) in asked, "the sweep must have asked about the child and the twin"
         assert outcome == "PROCESSES_LEFT", (
-            "a scan with a live process whose answer about the twin is inconclusive is not clean, "
-            f"so the sweep must end in processes_left, not {outcome}"
+            f"a scan with a live process whose answer about the {unanswered} is inconclusive is "
+            f"not clean, so the sweep must end in processes_left, not {outcome}"
         )
     finally:
         child.kill()
         child.wait()
+
+
+def test_reaped_process_does_not_make_a_scan_unclean(box, monkeypatch):
+    """``may_read`` and the process listing are patched: the sweep is offered only a reaped pid."""
+    child = subprocess.Popen(["/usr/bin/true"])
+    child.wait()
+    asked = []
+
+    def may_read(pid, path):
+        asked.append(pid)
+        return None
+
+    monkeypatch.setattr(confinement, "_all_pids", lambda: [child.pid])
+    monkeypatch.setattr(confinement, "may_read", may_read)
+    # No signal is allowed at all, so a faulty sweep cannot reach any process.
+    with only_these_may_be_signalled(monkeypatch, set()):
+        try:
+            confinement.sweep(box.marker)
+            outcome = "CONFIRMED_GONE"
+        except FactoryError as error:
+            outcome = str(error.code)
+
+    assert child.pid in asked, "the sweep must have asked about the listed pid"
+    assert outcome == "CONFIRMED_GONE", (
+        "a process that has gone is ignored, so its missing answer must not make a scan unclean"
+    )
