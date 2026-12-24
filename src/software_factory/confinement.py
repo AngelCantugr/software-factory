@@ -170,8 +170,10 @@ def _is_marked(pid: int, marker: str) -> bool | None:
     """Whether ``pid`` runs under the profile of ``marker``; ``None`` when there is no telling."""
     # Both answers must be definite: an unconfined process may read the twin too, and no answer
     # about the twin would otherwise match it.
-    reads_marker = may_read(pid, marker)
+    # The twin goes first: entering a sandbox is one-way, so a process that does so between the
+    # two questions can be refused the marker afterwards, but never gain it after losing the twin.
     reads_twin = may_read(pid, f"{marker}.not")
+    reads_marker = may_read(pid, marker)
     if reads_marker is None or reads_twin is None:
         return None
     return reads_marker and not reads_twin
