@@ -146,7 +146,8 @@ It **cannot** use:
   refused, as are other programs' Unix sockets (the system's name resolver excepted). The profile
   allows no listening on a TCP port either, so expect a test that starts a local server to fail.
 
-It **can** still connect out to other hosts, the internet and your local network included, so it can
+It **can** still connect out to other hosts over IPv4, the internet and your local network included
+(IPv6 is refused, because it could be used to reach this machine), so it can
 download dependencies, and it can also send what it can read. It reads `/usr`, `/bin`, `/sbin`,
 `/System`, `/Library`, `/opt/homebrew` (not `/opt/homebrew/var`), `/private/etc`, `/private/var/db`
 and `/private/var/select`, and writes only in its checkout, `HOME` and `TMPDIR`. Processes it leaves

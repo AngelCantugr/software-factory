@@ -82,8 +82,8 @@ _PROFILE_DENIALS_AND_REST = """\
 (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
 (allow system-socket)
 (allow network-bind (subpath (param "WORK")) (subpath (param "VTMP")))
-(allow network-outbound (remote tcp "*:*") (remote udp "*:*"))
-(deny network-outbound (remote tcp "localhost:*") (remote udp "localhost:*"))
+(allow network-outbound (remote tcp4 "*:*") (remote udp4 "*:*"))
+(deny network-outbound (remote tcp4 "localhost:*") (remote udp4 "localhost:*"))
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 (allow network-outbound (subpath (param "WORK")) (subpath (param "VTMP")))
 """

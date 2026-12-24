@@ -389,7 +389,10 @@ def test_local_network_refused(box, monkeypatch):
     assert own == "ping", "a confined command must bind and connect a socket in its checkout"
 
     with listeners() as ports:
-        candidates = [*LOOPBACK_SPELLINGS, *own_network_addresses()]
+        own_addresses = own_network_addresses()
+        # A dual-stack socket reaches an IPv4 address through its mapped spelling too.
+        mapped = [f"::ffff:{a}" for a in own_addresses if "." in a and ":" not in a]
+        candidates = [*LOOPBACK_SPELLINGS, *own_addresses, *mapped]
         control = unconfined_probe("control", CONNECT_PROBE, *ports, *candidates)
         reachable = [a for a in candidates if control[a] == ["OK", "OK"]]
         assert set(LOOPBACK_SPELLINGS) <= set(reachable), f"control: unreachable in {control}"

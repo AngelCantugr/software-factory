@@ -40,8 +40,8 @@ One `sandbox-exec` profile per verification command. Parameters: `WORK` (the com
 (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
 (allow system-socket)
 (allow network-bind (subpath (param "WORK")) (subpath (param "VTMP")))
-(allow network-outbound (remote tcp "*:*") (remote udp "*:*"))
-(deny network-outbound (remote tcp "localhost:*") (remote udp "localhost:*"))
+(allow network-outbound (remote tcp4 "*:*") (remote udp4 "*:*"))
+(deny network-outbound (remote tcp4 "localhost:*") (remote udp4 "localhost:*"))
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
 (allow network-outbound (subpath (param "WORK")) (subpath (param "VTMP")))
 ```
@@ -49,8 +49,10 @@ One `sandbox-exec` profile per verification command. Parameters: `WORK` (the com
 Added per run: a `file-read*` subpath for each sealed toolchain directory, and `file-read-data`
 literals for the parent folders of `WORK`.
 
-The `(remote tcp|udp "localhost:*")` form is required: the same denial written with `remote ip` did
-not block under `deny default`. The credential denials follow the toolchain allowances. The three `deny file-read*` lines were not part of the spike and need
+Outbound is IPv4 only. With `remote tcp` and `remote udp`, which cover IPv6 too, an IPv4-mapped
+spelling (`::ffff:a.b.c.d`) reached this machine: loopback on macOS 26, its own network addresses on
+26 and 27. No rule that kept IPv6 open refused both. The denial written with `remote ip` did not
+block under `deny default`. The credential denials follow the toolchain allowances. The three `deny file-read*` lines were not part of the spike and need
 their own canary tests.
 
 ## Leftover processes (research R3)
