@@ -74,7 +74,7 @@ their own canary tests.
 | Condition | Result | Stored |
 |---|---|---|
 | `sandbox-exec` cannot apply, or the `sandbox_check` self-test fails | `verification=confinement_unavailable`, `next=run_sf_outside_sandbox` | nothing |
-| A marked process survives the sweep | `verification=processes_left` | nothing |
+| A marked process survives the sweep | `verification=processes_left`, `next=retry` | nothing |
 | Otherwise | the command's own result, as today | as today |
 
 ## Canary tests (each must be refused)
