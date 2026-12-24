@@ -53,6 +53,18 @@ The `(remote tcp|udp "localhost:*")` form is required: the same denial written w
 not block under `deny default`. The credential denials follow the toolchain allowances. The three `deny file-read*` lines were not part of the spike and need
 their own canary tests.
 
+## Leftover processes (research R3)
+
+- Before a command starts, `MARKER` and `MARKER.not` both exist as regular files in one directory
+  outside the writable directories. The caller of `build_argv` creates both. The profile allows
+  reading only `MARKER`.
+- A process is marked only when `sandbox_check` says it may read `MARKER` (`True`) and may not read
+  `MARKER.not` (`False`). An inconclusive answer (`None`) is never a match.
+- A process that has gone is ignored. A live process with an inconclusive answer is not signalled,
+  and that scan is not clean.
+- The sweep takes its candidates only from `marked_processes`, rechecks each start time, and
+  signals one pid at a time with `os.kill`.
+
 ## Environment
 
 `PATH`, `USER`, `HOME=VHOME`, `TMPDIR=VTMP`. Nothing else is inherited.
