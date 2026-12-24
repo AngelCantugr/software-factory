@@ -1007,6 +1007,34 @@ def test_inconclusive_twin_is_not_a_match(box, monkeypatch):
         child.wait()
 
 
+def test_process_entering_a_sandbox_mid_scan_is_not_marked(box, monkeypatch):
+    """Read-only: ``may_read`` is patched, and nothing is signalled but the test's own child."""
+    child = subprocess.Popen(["/bin/sleep", "60"])
+    asked = []
+
+    def may_read(pid, path):
+        if pid != child.pid:
+            return False
+        asked.append(str(path))
+        # Unconfined at the first question, in a sandbox that refuses both paths from then on.
+        return len(asked) == 1
+
+    try:
+        monkeypatch.setattr(confinement, "may_read", may_read)
+        found = confinement.marked_processes(box.marker)
+
+        assert child.poll() is None, "the child must stay alive for this test to mean anything"
+        assert f"{box.marker}.not" in asked, "the scan must have asked about the child and the twin"
+        assert found == [], (
+            "a process that entered a sandbox mid-scan was never able to read the marker while "
+            f"refused its twin, so it must not be reported: {found} (child {child.pid}, "
+            f"asked in order {asked})"
+        )
+    finally:
+        child.kill()
+        child.wait()
+
+
 def test_leftover_daemon_killed(box, monkeypatch):
     other_marker = box.marker.parent / "other"
     make_marker(other_marker)
