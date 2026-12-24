@@ -7,6 +7,7 @@ configuration is written to the file directly; nothing here runs `git config`.
 import json
 import logging
 import os
+import pwd
 import random
 import shlex
 import shutil
@@ -557,20 +558,22 @@ with open(sys.argv[1], "a") as handle:
 
     failing = _py("pass", "fail-to-start")
     existed = []
+    was_directory = []
     real_popen = subprocess.Popen
 
     class FailingPopen(real_popen):
         def __init__(self, args, *rest, **kwargs):
             if args == failing:
                 existed.append(Path(kwargs["cwd"]))
-                assert existed[-1].is_dir(), "setup: the command must have a checkout"
+                # Recorded, not asserted: `pytest.raises` below would swallow the failure.
+                was_directory.append(existed[-1].is_dir())
                 raise RuntimeError("injected failure")
             super().__init__(args, *rest, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", FailingPopen)
     with pytest.raises(Exception):  # noqa: B017 - the port allows any exception
         _run_commands(verifier, repo, head, [failing])
-    assert len(existed) == 1, "setup: the failure must happen while the checkout exists"
+    assert was_directory == [True], "setup: the failure must happen while the checkout exists"
     assert not existed[0].exists(), "the checkout must be removed after an exception"
     assert not order_dir.exists(), "the empty parent must be removed after an exception"
 
@@ -607,15 +610,23 @@ def test_setup_failure_raises_and_cleanup_failure_is_swallowed(tmp_path, monkeyp
     finally:
         root.chmod(0o700)
 
-    # The command takes write permission off its parent, so the checkout cannot be removed.
-    order_dir = root / "order-1"
-    lock_parent = "import os; os.chmod('..', 0o500); raise SystemExit(3)"
+    # The command takes write permission off its parent, so its directory cannot be removed.
+    seen = tmp_path / "command-directory"
+    lock_parent = (
+        "import os, sys; open(sys.argv[1], 'w').write(os.path.dirname(os.getcwd())); "
+        "os.chmod('..', 0o500); raise SystemExit(3)"
+    )
+    command_directory = None
     try:
-        results = _run_commands(verifier, repo, head, [_py(lock_parent)])
-        left = (order_dir / "token-1").exists()
+        results = _run_commands(verifier, repo, head, [_py(lock_parent, seen)])
+        command_directory = Path(seen.read_text())
+        left = command_directory.is_dir()
     finally:
-        if order_dir.exists():
-            order_dir.chmod(0o700)
+        if command_directory is None and seen.exists():
+            command_directory = Path(seen.read_text())
+        if command_directory is not None and command_directory.is_dir():
+            command_directory.chmod(0o700)
+            shutil.rmtree(command_directory)
     assert left, "setup: the removal must really have failed"
     assert _outcomes(results) == [("ran", 3)], (
         "a removal failure must be swallowed and the results returned"
@@ -639,8 +650,8 @@ def test_environment_output_and_exit_codes(tmp_path, monkeypatch, capfd, caplog)
 
     verifier = _runner(
         tmp_path,
-        "a command sees only PATH, HOME and USER and no stdin, its output is discarded, "
-        "and only state, exit code and duration come back",
+        "a command sees only PATH, USER, HOME and TMPDIR and no stdin, its output is "
+        "discarded, and only state, exit code and duration come back",
         runner_home=runner_home,
     )
     root = tmp_path / "verify-root"
@@ -716,17 +727,21 @@ with open(sys.argv[3], "w") as handle:
         "duration_ms must be the command's run time in milliseconds"
     )
     pairs = env_out.read_bytes().decode().split("\0")[:-1]
-    assert dict(pair.split("=", 1) for pair in pairs) == {
-        "PATH": os.pathsep.join(
-            entry for entry in path_value.split(os.pathsep) if os.path.isabs(entry)
-        ),
-        "HOME": str(runner_home),
-        "USER": "verify-user",
-    }, (
-        "a command must see exactly PATH (absolute entries only), USER and HOME set to the "
-        "runner home, not the operator's home (FR-008a)"
+    seen_env = dict(pair.split("=", 1) for pair in pairs)
+    assert sorted(seen_env) == ["HOME", "PATH", "TMPDIR", "USER"], (
+        "a command must see exactly PATH, USER, HOME and TMPDIR (009 FR-011)"
+    )
+    assert seen_env["PATH"] == os.pathsep.join(
+        entry for entry in path_value.split(os.pathsep) if os.path.isabs(entry)
+    ), "a command's PATH must hold the absolute entries only"
+    assert seen_env["USER"] == pwd.getpwuid(os.getuid()).pw_name, (
+        "USER must be the account's name, not what the factory's environment says"
     )
     assert str(home) != str(runner_home), "setup: the two homes must differ"
+    assert seen_env["HOME"] not in (str(home), str(runner_home)), (
+        "a command's HOME must be its own, not the operator's or the runner's (009 FR-011)"
+    )
+    assert seen_env["HOME"] != seen_env["TMPDIR"], "HOME and TMPDIR must be separate directories"
     assert stdin_out.read_bytes() == b"", "a command must get no stdin"
 
     assert json.loads(found_out.read_text()) == [], (
@@ -1163,8 +1178,12 @@ def test_clean_and_root_safety(tmp_path, monkeypatch):
     # An order whose verification is running right now, so its claim is live.
     running = tmp_path / "live-running"
     release = tmp_path / "release"
+    # Renamed into place, so that the file is never seen before its content.
     command = _py(
-        "import sys; open(sys.argv[2], 'w').close()\n" + _WAIT_FOR, release, running
+        "import os, sys; open(sys.argv[2] + '.part', 'w').write(os.getcwd()); "
+        "os.rename(sys.argv[2] + '.part', sys.argv[2])\n" + _WAIT_FOR,
+        release,
+        running,
     )
     live_results: list = []
 
@@ -1200,7 +1219,10 @@ def test_clean_and_root_safety(tmp_path, monkeypatch):
         assert not os.path.lexists(root / "order-gone"), (
             "leftovers of an order with no live claim and their empty parent must be removed"
         )
-        assert (root / "order-live" / "token-live" / "report.txt").is_file(), (
+        assert (root / "order-live" / "token-live").is_dir(), (
+            "the directory of an order with a live claim must be left in place"
+        )
+        assert (Path(running.read_text()) / "report.txt").is_file(), (
             "the checkout of an order with a live claim must be left in place"
         )
         assert root.is_dir(), "the verification root itself must remain"
@@ -1520,10 +1542,8 @@ with open(sys.argv[1], "w") as handle:
 
 
 def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
-    """FR-008a: sealed verify commands run with HOME=<runner home>; the adapter's own git
-    calls (reads, clone, checkout) keep the operator's HOME.
-
-    The split itself is plan-sourced: contracts/runner-hardening.md "Verification".
+    """009 FR-011: sealed verify commands get a HOME of their own; the adapter's own git calls
+    (reads, packing, checkout) keep the operator's HOME.
     """
     operator_home = _private_home(tmp_path, monkeypatch)
     runner_home = tmp_path / "runner-home"
@@ -1548,8 +1568,8 @@ def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
 
     verifier = _runner(  # a TypeError for runner_home= becomes pytest.fail in _adapter
         tmp_path,
-        "run_commands() gives verify commands HOME=<runner home> while its git reads, "
-        "clone and checkout keep the operator home",
+        "run_commands() gives verify commands a HOME of their own while its git reads, "
+        "packing and checkout keep the operator home",
         runner_home=runner_home,
     )
 
@@ -1566,8 +1586,8 @@ def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
     assert _outcomes(results) == [("ran", 0)], (
         "setup: the verify command must run to its end"
     )
-    assert seen.read_text() == str(runner_home), (
-        "a sealed verify command must run with HOME set to the runner home (FR-008a)"
+    assert seen.read_text() not in ("", str(runner_home)), (
+        "a sealed verify command must run with a HOME of its own (009 FR-011)"
     )
     assert seen.read_text() != str(operator_home), (
         "a sealed verify command must not see the operator's home (FR-008a)"
@@ -1575,8 +1595,9 @@ def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
 
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     subcommands = {_split_git_argv(call["argv"])[1] for call in calls}
-    assert {"for-each-ref", "clone", "checkout"} <= subcommands, (
-        f"setup: the read, the clone and the checkout must all reach the stand-in git: {sorted(subcommands)}"
+    assert {"for-each-ref", "pack-objects", "index-pack", "checkout"} <= subcommands, (
+        "setup: the read, the packing and the checkout must all reach the stand-in git: "
+        f"{sorted(subcommands)}"
     )
     wrong = sorted(
         {
@@ -1586,7 +1607,7 @@ def test_verify_commands_get_runner_home(tmp_path, monkeypatch):
         }
     )
     assert wrong == [], (
-        "the adapter's own git reads, the throwaway clone and the checkout must keep the "
+        "the adapter's own git reads, the packing and the checkout must keep the "
         f"operator's HOME, but these git calls ran elsewhere: {wrong}"
     )
 

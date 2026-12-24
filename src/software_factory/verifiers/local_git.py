@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import os
+import re
 import shutil
 import signal
 import stat
@@ -38,8 +39,11 @@ _ALWAYS_OFF = (
 )
 # Commands run here, outside the data directory and short enough for a unix socket path.
 _SCRATCH_PARENT = os.path.realpath("/tmp")
-# The files by which a command's processes are found, kept beside the order's runs.
-_MARKERS = ("marker", "marker.not")
+# The files by which a run's processes are found, kept beside the order's runs: `marker-<token>`,
+# and the twin that the confinement does not let a command read.
+_MARKER_PREFIX = "marker-"
+_TWIN_SUFFIX = ".not"
+_OBJECT_ID_LINE = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 class GitReadError(Exception):
@@ -267,13 +271,33 @@ class LocalGitVerifier:
 
         A sweep that fails raises and keeps the order's marker, so that it can be tried again.
         """
-        marker = self._root / order_id / _MARKERS[0]
-        if os.path.lexists(marker):
+        markers = self._left_markers(order_id, root_fd)
+        if markers:
             # Inside another sandbox a sweep would find nothing and pass for clean.
             self._confinement.self_test()
-            self._sweep(marker)
+            for marker in markers:
+                self._sweep(marker)
         _remove_scratch(self._scratch_prefix(order_id))
         _remove(order_id, root_fd)
+
+    def _left_markers(self, order_id: str, root_fd: int) -> list[Path]:
+        """The markers that earlier runs of the order left behind."""
+        try:
+            info = os.stat(order_id, dir_fd=root_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return []
+        if not stat.S_ISDIR(info.st_mode):
+            return []
+        order_fd = os.open(order_id, DIR_FLAGS, dir_fd=root_fd)
+        try:
+            names = os.listdir(order_fd)
+        finally:
+            os.close(order_fd)
+        return [
+            self._root / order_id / name
+            for name in names
+            if name.startswith(_MARKER_PREFIX) and not name.endswith(_TWIN_SUFFIX)
+        ]
 
     def _discard_if_unused(self, name: str, root_fd: int) -> None:
         """Discard an order's leftovers unless a run, in any process, holds its lock."""
@@ -318,7 +342,7 @@ class LocalGitVerifier:
 
     @contextmanager
     def _order_run(self, order_id: str, token: str) -> Iterator[_Run]:
-        """The order's locked directory and marker files, removed on the way out.
+        """The order's locked directory and this run's marker files, removed on the way out.
 
         A failure to remove them is ignored, so that it cannot replace the results or the error
         that is already on its way to the caller.
@@ -327,9 +351,11 @@ class LocalGitVerifier:
         _require_component(token)
         with self._private_root() as root_fd:
             order_fd = _lock_new_checkout(root_fd, order_id, token)
-            run = _Run(self._root / order_id / _MARKERS[0])
+            marker = f"{_MARKER_PREFIX}{token}"
+            names = (marker, f"{marker}{_TWIN_SUFFIX}")
+            run = _Run(self._root / order_id / marker)
             try:
-                for name in _MARKERS:
+                for name in names:
                     os.close(os.open(name, os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=order_fd))
                 yield run
             finally:
@@ -337,7 +363,7 @@ class LocalGitVerifier:
                 _remove(token, order_fd)
                 # With processes perhaps still there, the marker is what a later sweep needs.
                 if not run.unswept:
-                    for name in _MARKERS:
+                    for name in names:
                         _remove(name, order_fd)
                 # Fails, as wanted, while another run's files are still in it.
                 with suppress(OSError):
@@ -365,6 +391,10 @@ class LocalGitVerifier:
             (0,),
             _CHECKOUT_TIMEOUT_SECONDS,
         )
+        # Before the objects arrive: index-pack must know where the history is cut.
+        shallow = self._shallow_list(repo)
+        if shallow is not None:
+            (work / ".git" / "shallow").write_bytes(shallow)
         with pack.open("xb") as packed:
             self._git(
                 repo,
@@ -396,6 +426,35 @@ class LocalGitVerifier:
             "--",
             timeout=_CHECKOUT_TIMEOUT_SECONDS,
         )
+
+    def _shallow_list(self, repo: str) -> bytes | None:
+        """The source's list of the commits where its history is cut, or None if it has all of it.
+
+        A command can read its copy, so a link to another file is refused and so is any content
+        but object ids.
+        """
+        # Not `--git-path shallow`: git would answer with the target of a link.
+        git_dir = self._read(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        path = os.path.join(git_dir.removesuffix(b"\n"), b"shallow")
+        try:
+            # O_NONBLOCK: opening a FIFO must not wait for a writer.
+            shallow_fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise GitReadError("the shallow list cannot be opened") from None
+        try:
+            if not stat.S_ISREG(os.fstat(shallow_fd).st_mode):
+                raise GitReadError("the shallow list is not a regular file")
+            with os.fdopen(shallow_fd, "rb", closefd=False) as shallow:
+                content = shallow.read(_MAX_READ_BYTES + 1)
+        finally:
+            os.close(shallow_fd)
+        if len(content) > _MAX_READ_BYTES:
+            raise GitReadError("the shallow list is over the read limit")
+        if not all(_OBJECT_ID_LINE.fullmatch(line) for line in content.splitlines()):
+            raise GitReadError("the shallow list holds more than object ids")
+        return content
 
     def _run_confined(
         self,
@@ -612,6 +671,8 @@ def _git_environment() -> dict[str, str]:
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_ATTR_NOSYSTEM": "1",
+        # A promisor remote in the source's configuration would otherwise run a program.
+        "GIT_NO_LAZY_FETCH": "1",
     }
 
 

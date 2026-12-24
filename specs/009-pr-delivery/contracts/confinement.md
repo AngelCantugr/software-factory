@@ -67,7 +67,7 @@ their own canary tests.
 
 ## Factory git over a source repository
 
-- The factory's own git, which runs unconfined, never lazy-fetches (`GIT_NO_LAZY_FETCH=1`): a
+- The verifier's own git, which runs unconfined, never lazy-fetches (`GIT_NO_LAZY_FETCH=1`): a
   promisor remote in the source's config would otherwise run a program.
 - It copies no symlinked file from the source into a command's checkout.
 
