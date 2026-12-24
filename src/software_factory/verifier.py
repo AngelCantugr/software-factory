@@ -67,10 +67,13 @@ class Verifier(Protocol):
         seconds_left: float,
         on_group: Callable[[int, int | str | None], None],
     ) -> list[CommandResult]:
-        """Clone and detach at head, run each argv in it, remove it in all cases.
+        """Run each argv, confined, in a new repository of its own detached at `head`.
 
-        Returns one result per argv, in order. Raises (the caller stores nothing) if the checkout
-        cannot be made. `on_group(pgid, started_at)` is called before each wait so the core records
+        That repository holds only what `head` reaches, and it is removed in all cases.
+
+        Returns one result per argv, in order. Raises (the caller stores nothing) if a checkout
+        cannot be made, and `FactoryError` with `CONFINEMENT_UNAVAILABLE` or `PROCESSES_LEFT` if
+        a command cannot be confined or cleared up after. `on_group(pgid, started_at)` is called before each wait so the core records
         the group in the claim.
         """
 
@@ -81,4 +84,7 @@ class Verifier(Protocol):
         """Kill the group only if its start time is readable and matches; True if it is gone."""
 
     def clean(self, order_id: str) -> None:
-        """Remove leftover throwaway directories of the order, and of orders with no live claim."""
+        """Remove leftover throwaway directories of the order, and of orders with no live claim.
+
+        Processes an earlier run left are killed first; see `run_commands` for what it raises.
+        """

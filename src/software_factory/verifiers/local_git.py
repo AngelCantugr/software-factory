@@ -1,20 +1,23 @@
 """Verifier adapter backed by the local git checkout."""
 
 import fcntl
+import hashlib
 import os
 import shutil
 import signal
 import stat
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, Protocol
 
 from software_factory import process_identity
-from software_factory.errors import FactoryError
+from software_factory.errors import FactoryError, ReasonCode
 from software_factory.git_hooks import disable_configured_hooks
 from software_factory.safe_paths import DIR_FLAGS, open_root
 from software_factory.verifier import Change, CommandResult, VerifyLimits
@@ -28,7 +31,15 @@ _WAIT_SLICE_SECONDS = 0.25
 _STOP_WAIT_SECONDS = 5
 _STOP_POLL_SECONDS = 0.02
 _REGULAR_FILE_MODES = (b"100644", b"100755")
-_ALWAYS_OFF = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+_ALWAYS_OFF = (
+    "-c", "core.hooksPath=/dev/null",
+    "-c", "core.fsmonitor=false",
+    "-c", "core.attributesFile=/dev/null",
+)
+# Commands run here, outside the data directory and short enough for a unix socket path.
+_SCRATCH_PARENT = os.path.realpath("/tmp")
+# The files by which a command's processes are found, kept beside the order's runs.
+_MARKERS = ("marker", "marker.not")
 
 
 class GitReadError(Exception):
@@ -42,6 +53,26 @@ class UnsafeRootError(Exception):
     """The verification root cannot be trusted. The message carries no path."""
 
 
+class Confinement(Protocol):
+    """What `software_factory.confinement` provides; the adapter's only way to start a command."""
+
+    def self_test(self) -> None: ...
+
+    def build_argv(self, argv: list[str], *, work, vhome, vtmp, marker) -> list[str]: ...
+
+    def environment(self, *, vhome, vtmp) -> dict[str, str]: ...
+
+    def sweep(self, marker) -> None: ...
+
+
+@dataclass
+class _Run:
+    """One `run_commands` call: its marker, and whether a command may still have processes."""
+
+    marker: Path
+    unswept: bool = False
+
+
 class _TreeEntry(NamedTuple):
     mode: bytes
     kind: bytes
@@ -52,7 +83,7 @@ class _TreeEntry(NamedTuple):
 class LocalGitVerifier:
     """Reads facts from a local repository's commits, never from its working tree.
 
-    Commands run in a throwaway clone under `root`.
+    Each command runs confined, in a new repository of its own outside `root`.
     """
 
     def __init__(
@@ -60,13 +91,15 @@ class LocalGitVerifier:
         root: Path,
         *,
         runner_home: Path,
+        confinement: Confinement,
         read_timeout: float = 30,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        # Absolute because git would resolve a relative clone target against the repository.
+        # Absolute because a confined command is given paths under it.
         self._root = Path(root).absolute()
-        # Sealed verify commands get this as HOME; the adapter's own git calls keep the operator's.
-        self._runner_home = str(runner_home)
+        # Still part of the constructor's contract; 009 FR-011 gives commands a HOME of their own.
+        del runner_home
+        self._confinement = confinement
         self._read_timeout = read_timeout
         self._clock = clock
 
@@ -114,6 +147,8 @@ class LocalGitVerifier:
             "--no-renames",
             "--full-index",
             "--ignore-submodules=none",
+            "--no-ext-diff",
+            "--no-textconv",
             "--end-of-options",
             base,
             head,
@@ -175,13 +210,13 @@ class LocalGitVerifier:
         seconds_left: float,
         on_group: Callable[[int, int | str | None], None],
     ) -> list[CommandResult]:
-        """Run each argv in a shared clone detached at `head`; see the `Verifier` port."""
+        """Run each argv in its own repository detached at `head`; see the `Verifier` port."""
         deadline = self._clock() + timedelta(seconds=seconds_left)
-        env = _command_environment(self._runner_home)
-        with self._throwaway_checkout(repo, head, order_id, token) as checkout:
+        self._confinement.self_test()
+        with self._order_run(order_id, token) as run:
             return [
-                self._run_command(
-                    argv, checkout, env, limits.command_seconds, deadline, on_group
+                self._run_confined(
+                    argv, repo, head, order_id, run, limits.command_seconds, deadline, on_group
                 )
                 for argv in argvs
             ]
@@ -215,7 +250,7 @@ class LocalGitVerifier:
         return True
 
     def clean(self, order_id: str) -> None:
-        """Remove the order's leftover directories and those of orders no run is using.
+        """Kill and remove the order's leftovers and those of orders no run is using.
 
         A run holds a shared lock on its order's directory, which the kernel drops when the
         process dies, so another process sees a live run and not a crashed one.
@@ -223,9 +258,45 @@ class LocalGitVerifier:
         _require_component(order_id)
         with self._private_root() as root_fd:
             # The caller holds this order's claim, so whatever is here was left behind.
-            _remove(order_id, root_fd)
+            self._discard_order(order_id, root_fd)
             for name in os.listdir(root_fd):
-                _remove_if_unused(name, root_fd)
+                self._discard_if_unused(name, root_fd)
+
+    def _discard_order(self, order_id: str, root_fd: int) -> None:
+        """Sweep the processes of an earlier run, then remove what it left on disk.
+
+        A sweep that fails raises and keeps the order's marker, so that it can be tried again.
+        """
+        marker = self._root / order_id / _MARKERS[0]
+        if os.path.lexists(marker):
+            # Inside another sandbox a sweep would find nothing and pass for clean.
+            self._confinement.self_test()
+            self._sweep(marker)
+        _remove_scratch(self._scratch_prefix(order_id))
+        _remove(order_id, root_fd)
+
+    def _discard_if_unused(self, name: str, root_fd: int) -> None:
+        """Discard an order's leftovers unless a run, in any process, holds its lock."""
+        # OSError: not a directory, already gone, or locked by a run. FactoryError: its processes
+        # cannot be swept now, which is no reason to fail the caller's own order.
+        with suppress(OSError, FactoryError):
+            order_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
+            try:
+                fcntl.flock(order_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._discard_order(name, root_fd)
+            finally:
+                os.close(order_fd)
+
+    def _sweep(self, marker: Path) -> None:
+        try:
+            self._confinement.sweep(marker)
+        except OSError:  # the processes cannot be listed, so none can be said to be gone
+            raise FactoryError(ReasonCode.PROCESSES_LEFT) from None
+
+    def _scratch_prefix(self, order_id: str) -> str:
+        """The start of the names of an order's command directories, for finding leftovers."""
+        key = os.fsencode(os.path.realpath(self._root)) + b"\0" + os.fsencode(order_id)
+        return f"sf-{hashlib.sha256(key).hexdigest()[:10]}-"
 
     @contextmanager
     def _private_root(self) -> Iterator[int]:
@@ -246,60 +317,123 @@ class LocalGitVerifier:
             os.close(root_fd)
 
     @contextmanager
-    def _throwaway_checkout(
-        self, repo: str, head: str, order_id: str, token: str
-    ) -> Iterator[Path]:
-        """A clone of `repo` at `head` that is removed on the way out.
+    def _order_run(self, order_id: str, token: str) -> Iterator[_Run]:
+        """The order's locked directory and marker files, removed on the way out.
 
-        A failure to make it raises; a failure to remove it is ignored, so that it cannot
-        replace the results or the error that is already on its way to the caller.
+        A failure to remove them is ignored, so that it cannot replace the results or the error
+        that is already on its way to the caller.
         """
         _require_component(order_id)
         _require_component(token)
-        checkout = self._root / order_id / token
         with self._private_root() as root_fd:
             order_fd = _lock_new_checkout(root_fd, order_id, token)
+            run = _Run(self._root / order_id / _MARKERS[0])
             try:
-                # A clone, not a worktree: its refs and configuration are not the source's.
-                self._run(
-                    [*self._hooks_off(repo), "clone", "--quiet", "--shared"]
-                    + [
-                        "--origin",
-                        "origin",
-                        "--no-checkout",
-                        "--",
-                        repo,
-                        str(checkout),
-                    ],
-                    (0,),
-                    _CHECKOUT_TIMEOUT_SECONDS,
-                )
-                self._git(
-                    str(checkout),
-                    "checkout",
-                    "--quiet",
-                    "--detach",
-                    head,
-                    "--",
-                    timeout=_CHECKOUT_TIMEOUT_SECONDS,
-                )
-                # So a command's `git push` has nowhere in the source to go. The clone
-                # names the remote itself because `clone.defaultRemoteName` can rename it.
-                self._git(str(checkout), "remote", "remove", "origin")
-                yield checkout
+                for name in _MARKERS:
+                    os.close(os.open(name, os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=order_fd))
+                yield run
             finally:
-                # Relative to the descriptors: a command may have swapped a parent for a link.
+                # Relative to the descriptor, so another run's files are never the ones removed.
                 _remove(token, order_fd)
-                # Fails, as wanted, while another run's directory is still in it.
+                # With processes perhaps still there, the marker is what a later sweep needs.
+                if not run.unswept:
+                    for name in _MARKERS:
+                        _remove(name, order_fd)
+                # Fails, as wanted, while another run's files are still in it.
                 with suppress(OSError):
                     os.rmdir(order_id, dir_fd=root_fd)
                 os.close(order_fd)
+
+    @contextmanager
+    def _command_directory(self, order_id: str) -> Iterator[Path]:
+        """A new private directory for one command, removed on the way out."""
+        scratch = Path(
+            tempfile.mkdtemp(prefix=self._scratch_prefix(order_id), dir=_SCRATCH_PARENT)
+        )
+        try:
+            yield scratch
+        finally:
+            _remove_scratch(scratch.name)
+
+    def _check_out(self, repo: str, head: str, work: Path, pack: Path) -> None:
+        """A new repository in `work` holding what `head` reaches and nothing else, at `head`.
+
+        `head` descends from the base commit, so these are also the objects of the base.
+        """
+        self._run(
+            [*_ALWAYS_OFF, "init", "--quiet", "--template=", "--", str(work)],
+            (0,),
+            _CHECKOUT_TIMEOUT_SECONDS,
+        )
+        with pack.open("xb") as packed:
+            self._git(
+                repo,
+                "pack-objects",
+                "--revs",
+                "--stdout",
+                "--quiet",
+                timeout=_CHECKOUT_TIMEOUT_SECONDS,
+                stdin=f"{head}\n".encode(),
+                stdout=packed,
+            )
+        with pack.open("rb") as packed:
+            # --strict: a corrupt or incomplete source must fail here, not under a command.
+            self._git(
+                str(work),
+                "index-pack",
+                "--strict",
+                "--stdin",
+                timeout=_CHECKOUT_TIMEOUT_SECONDS,
+                stdin=packed,
+            )
+        pack.unlink()
+        self._git(
+            str(work),
+            "checkout",
+            "--quiet",
+            "--detach",
+            head,
+            "--",
+            timeout=_CHECKOUT_TIMEOUT_SECONDS,
+        )
+
+    def _run_confined(
+        self,
+        argv: list[str],
+        repo: str,
+        head: str,
+        order_id: str,
+        run: _Run,
+        command_seconds: float,
+        deadline: datetime,
+        on_group: Callable[[int, int | str | None], None],
+    ) -> CommandResult:
+        with self._command_directory(order_id) as scratch:
+            work, home, tmp = scratch / "work", scratch / "home", scratch / "tmp"
+            for directory in (work, home, tmp):
+                directory.mkdir(mode=0o700)
+            self._check_out(repo, head, work, scratch / "pack")
+            env = {
+                **self._confinement.environment(vhome=home, vtmp=tmp),
+                # A relative entry would let a file in the checkout stand in for a program.
+                "PATH": _search_path(),
+            }
+            # Asked here: the wrapper would report a missing program as an exit code of its own.
+            if not _is_program(argv[0], work, env["PATH"]):
+                return CommandResult("not_started", None, 0)
+            confined = self._confinement.build_argv(
+                argv, work=work, vhome=home, vtmp=tmp, marker=run.marker
+            )
+            return self._run_command(
+                confined, work, env, run, command_seconds, deadline, on_group
+            )
 
     def _run_command(
         self,
         argv: list[str],
         checkout: Path,
         env: dict[str, str],
+        run: _Run,
         command_seconds: float,
         deadline: datetime,
         on_group: Callable[[int, int | str | None], None],
@@ -323,13 +457,17 @@ class LocalGitVerifier:
         # Not only a missing program: also no shebang, a file used as a directory, a NUL byte.
         except (OSError, ValueError):
             return CommandResult("not_started", None, 0)
+        run.unswept = True
         try:
             # The new session makes the child's pid the id of its group.
             on_group(process.pid, process_identity.start_time(process.pid))
             exit_code = self._wait(process, stop_at)
+            duration_ms = int((time.monotonic() - started) * 1000)
         finally:
             _kill_group(process)
-        duration_ms = int((time.monotonic() - started) * 1000)
+            # Whatever left the group must be gone before the next command and before a verdict.
+            self._sweep(run.marker)
+            run.unswept = False
         state = "timed_out" if exit_code is None else "ran"
         return CommandResult(state, exit_code, duration_ms)
 
@@ -394,6 +532,8 @@ class LocalGitVerifier:
         *argv: str,
         accepted: tuple[int, ...] = (0,),
         timeout: float | None = None,
+        stdin=None,
+        stdout=None,
     ) -> tuple[int, bytes]:
         """Run one git subcommand in `repo` with everything it could be made to run off."""
         return self._run(
@@ -401,6 +541,8 @@ class LocalGitVerifier:
             + ["-C", repo, *argv],
             accepted,
             timeout,
+            stdin,
+            stdout,
         )
 
     def _hooks_off(self, repo: str) -> list[str]:
@@ -418,8 +560,14 @@ class LocalGitVerifier:
         return [*_ALWAYS_OFF, *disabled]
 
     def _run(
-        self, argv: list[str], accepted: tuple[int, ...], timeout: float | None = None
+        self,
+        argv: list[str],
+        accepted: tuple[int, ...],
+        timeout: float | None = None,
+        stdin: bytes | object | None = None,
+        stdout: object | None = None,
     ) -> tuple[int, bytes]:
+        """Run git. `stdin` is bytes or an open file; `stdout` a file to write to, else captured."""
         env = _git_environment()
         git = shutil.which("git", path=env["PATH"])
         if git is None:
@@ -429,8 +577,12 @@ class LocalGitVerifier:
             done = subprocess.run(
                 [git, *argv],
                 env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
+                **(
+                    {"input": stdin}
+                    if isinstance(stdin, bytes)
+                    else {"stdin": subprocess.DEVNULL if stdin is None else stdin}
+                ),
+                stdout=subprocess.PIPE if stdout is None else stdout,
                 stderr=subprocess.DEVNULL,
                 timeout=self._read_timeout if timeout is None else timeout,
                 check=False,
@@ -444,29 +596,31 @@ class LocalGitVerifier:
         return done.returncode, done.stdout
 
 
-def _base_environment() -> dict[str, str]:
-    """PATH and USER, with the operator's HOME when there is one.
-
-    Relative PATH entries are dropped so a file in a checkout cannot stand in for a program.
-    """
+def _search_path() -> str:
+    """PATH without its relative entries, so a file in a checkout cannot stand in for a program."""
     entries = os.environ.get("PATH", "").split(os.pathsep)
-    env = {name: os.environ[name] for name in ("HOME", "USER") if name in os.environ}
-    env["PATH"] = os.pathsep.join(entry for entry in entries if os.path.isabs(entry))
-    return env
-
-
-def _command_environment(runner_home: str) -> dict[str, str]:
-    """The whole environment of a verify command: its HOME is the runner home, not the operator's."""
-    return {**_base_environment(), "HOME": runner_home}
+    return os.pathsep.join(entry for entry in entries if os.path.isabs(entry))
 
 
 def _git_environment() -> dict[str, str]:
-    """The whole environment of a git call, which keeps the operator's HOME."""
+    """The whole environment of a git call, which takes no user or system setting."""
+    env = {name: os.environ[name] for name in ("HOME", "USER") if name in os.environ}
     return {
-        **_base_environment(),
+        **env,
+        "PATH": _search_path(),
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_ATTR_NOSYSTEM": "1",
     }
+
+
+def _is_program(name: str, work: Path, search_path: str) -> bool:
+    """Whether `name` names an executable file, looked up as the command's own start would."""
+    if os.sep not in name:
+        return shutil.which(name, path=search_path) is not None
+    path = os.path.join(work, name)
+    return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
 def _kill_group(process: subprocess.Popen) -> None:
@@ -517,16 +671,18 @@ def _lock_new_checkout(root_fd: int, order_id: str, token: str) -> int:
             raise
 
 
-def _remove_if_unused(name: str, root_fd: int) -> None:
-    """Remove an order's directory unless a run, in any process, holds its lock."""
-    # OSError: not a directory, already gone, or locked by a run.
-    with suppress(OSError):
-        order_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
-        try:
-            fcntl.flock(order_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            _remove(name, root_fd)
-        finally:
-            os.close(order_fd)
+def _remove_scratch(prefix: str) -> None:
+    """Remove this user's command directories whose names start with `prefix`."""
+    parent_fd = os.open(_SCRATCH_PARENT, DIR_FLAGS)
+    try:
+        for name in os.listdir(parent_fd):
+            if name.startswith(prefix):
+                with suppress(OSError):  # gone since the listing
+                    info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                    if info.st_uid == os.getuid():
+                        _remove(name, parent_fd)
+    finally:
+        os.close(parent_fd)
 
 
 def _remove(name: str, dir_fd: int) -> None:

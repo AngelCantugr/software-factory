@@ -21,7 +21,7 @@ from software_factory.sqlite_store import SqliteStore
 from software_factory.verifier import CommandResult
 from software_factory.verifiers.local_git import LocalGitVerifier
 from tests.fakes.runner import FakeRunner
-from tests.fakes.verifier import FakeVerifier
+from tests.fakes.verifier import FakeVerifier, PassthroughConfinement
 from tests.support import procs_kill, raw_db
 
 T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -85,7 +85,9 @@ class _ProcessVerifier(FakeVerifier):
     def __init__(self, log_path):
         super().__init__(log_path)
         self._processes = LocalGitVerifier(
-            log_path.parent / "verify-root", runner_home=log_path.parent / "verify-home"
+            log_path.parent / "verify-root",
+            runner_home=log_path.parent / "verify-home",
+            confinement=PassthroughConfinement(),
         )
 
     def holder_alive(self, pid, started_at):

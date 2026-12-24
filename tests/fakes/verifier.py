@@ -9,6 +9,8 @@ import json
 import os
 import threading
 
+from software_factory import confinement
+
 _UNSCRIPTED = object()
 
 
@@ -111,3 +113,21 @@ class FakeVerifier:
         except FileNotFoundError:
             return 0
         return sum(1 for r in records if r["method"] == method and r[field] == value)
+
+
+class PassthroughConfinement:
+    """Test-only stand-in that confines nothing, for platforms without ``sandbox-exec``.
+
+    It lives under ``tests`` so that ``cli._core`` cannot construct it.
+    """
+
+    environment = staticmethod(confinement.environment)
+
+    def self_test(self) -> None:
+        pass
+
+    def build_argv(self, argv, **_paths) -> list[str]:
+        return list(argv)
+
+    def sweep(self, marker) -> None:
+        pass

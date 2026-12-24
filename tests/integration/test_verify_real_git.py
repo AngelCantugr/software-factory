@@ -21,6 +21,7 @@ from software_factory.verification_checks import evaluate
 from software_factory.verifier import VerifyLimits
 from software_factory.verifiers.local_git import LocalGitVerifier
 from tests.fakes.runner import FakeRunner
+from tests.fakes.verifier import PassthroughConfinement
 from tests.support import raw_db
 
 FAILING = "def answer():\n    return 0\n"
@@ -107,7 +108,11 @@ def test_story_one_on_a_real_repository(
         {"stub": runner},
         clock=fixed_clock,
         ids=fixed_ids,
-        verifier=LocalGitVerifier(root=verify_root, runner_home=tmp_path / "verify-home"),
+        verifier=LocalGitVerifier(
+            root=verify_root,
+            runner_home=tmp_path / "verify-home",
+            confinement=PassthroughConfinement(),
+        ),
     )
 
     def finished(branch: str) -> str:
@@ -254,7 +259,9 @@ def test_five_thousand_offending_paths_on_a_real_repository(
         "report_path": "report.md",
     }
     verifier = LocalGitVerifier(
-        root=tmp_path / "verify-root", runner_home=tmp_path / "verify-home"
+        root=tmp_path / "verify-root",
+        runner_home=tmp_path / "verify-home",
+        confinement=PassthroughConfinement(),
     )
     # No command is listed, so the budget is never spent.
     budget = SimpleNamespace(
@@ -293,7 +300,11 @@ def test_tree_paths_lists_colliding_names_from_the_tree(tmp_path: Path) -> None:
         entry = f"100644,{blob},{name}"
         _git(repo, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", entry)
     tree = _git(repo, "write-tree")
-    adapter = LocalGitVerifier(root=tmp_path / "root", runner_home=tmp_path / "home")
+    adapter = LocalGitVerifier(
+        root=tmp_path / "root",
+        runner_home=tmp_path / "home",
+        confinement=PassthroughConfinement(),
+    )
 
     assert sorted(adapter.tree_paths(str(repo), tree)) == names, (
         "008 FR-019: every tree path, as git stores it"
