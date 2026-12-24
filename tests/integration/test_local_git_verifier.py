@@ -23,7 +23,7 @@ import pytest
 
 from software_factory.verification_checks import evaluate
 from software_factory.verifier import Change, CommandResult, VerifyLimits
-from tests.fakes.verifier import FakeVerifier
+from tests.fakes.verifier import FakeVerifier, PassthroughConfinement
 
 MIB = 1024 * 1024
 
@@ -69,6 +69,7 @@ def _adapter(tmp_path: Path, behavior: str, **kwargs):
         default_home = tmp_path / "runner-home"
         default_home.mkdir(exist_ok=True)
         kwargs["runner_home"] = default_home
+    kwargs.setdefault("confinement", PassthroughConfinement())
     try:
         return cls(root=tmp_path / "verify-root", **kwargs)
     except TypeError as exc:
@@ -451,8 +452,7 @@ def test_checkout_is_exact_and_always_removed(tmp_path, monkeypatch):
     (repo / "report.txt").write_text("after head\n")
     _commit(repo, "later")
 
-    # The clone and checkout keep the operator's HOME, so the user's own configuration reaches them
-    # (plan-sourced: contracts/runner-hardening.md "Verification"); only commands get the runner home.
+    # The user's own settings define hooks: the factory's git takes none of them (009 FR-010).
     home = _private_home(tmp_path, monkeypatch)
     runner_home = tmp_path / "runner-home"
     runner_home.mkdir()
@@ -483,12 +483,11 @@ def test_checkout_is_exact_and_always_removed(tmp_path, monkeypatch):
 
     verifier = _runner(
         tmp_path,
-        "it runs every argv in a shared clone at <root>/<order_id>/<token>, detached at "
-        "head, and removes it on success, timeout and exception",
+        "it runs every argv in a repository of its own, detached at head, and removes it on "
+        "success, timeout and exception",
         runner_home=runner_home,
     )
     order_dir = tmp_path / "verify-root" / "order-1"
-    checkout = order_dir / "token-1"
     seen = tmp_path / "seen.jsonl"
     observe = """
 import json, os, sys
@@ -498,6 +497,7 @@ with open(sys.argv[1], "a") as handle:
         "cwd": os.path.realpath(os.getcwd()),
         "HOME": os.environ.get("HOME"),
         "HEAD": open(".git/HEAD").read().strip(),
+        "TMPDIR": os.environ.get("TMPDIR"),
         "report": open("report.txt").read(),
         "alternates": open(alternates).read().split() if os.path.exists(alternates) else [],
     }) + "\\n")
@@ -508,43 +508,51 @@ with open(sys.argv[1], "a") as handle:
     assert _outcomes(results) == [("ran", 0), ("ran", 0)], "one result per argv"
     records = [json.loads(line) for line in seen.read_text().splitlines()]
     assert len(records) == 2, "every argv must run"
+    verify_root = os.path.realpath(tmp_path / "verify-root")
     for record in records:
-        assert record["cwd"] == os.path.realpath(checkout), (
-            "a command's working directory must be <root>/<order_id>/<token>"
+        assert os.path.commonpath([record["cwd"], verify_root]) != verify_root, (
+            "a command's checkout must be outside the verification root"
         )
-        assert record["HOME"] == str(runner_home), (
-            "a verify command's HOME must be the runner home, not the operator's (FR-008a)"
+        assert record["HOME"] != str(runner_home), (
+            "a command's HOME must be its own, not the runner home (009 FR-011)"
         )
         assert record["HEAD"] == head, "the checkout must be detached at exactly head"
         assert record["report"] == "at head\n", "the working tree must be head's"
-        assert [os.path.realpath(p) for p in record["alternates"]] == [
-            os.path.realpath(repo / ".git" / "objects")
-        ], "the checkout must be a shared clone borrowing the source's objects"
+        assert record["alternates"] == [], "the checkout must borrow no objects from the source"
+    for name in ("cwd", "HOME", "TMPDIR"):
+        first, second = (record[name] for record in records)
+        assert first != second, f"each command must get its own {name}"
+        assert not os.path.exists(first) and not os.path.exists(second), (
+            f"each command's {name} must be removed"
+        )
     ran = sorted(name for name, marker in markers.items() if marker.exists())
     assert ran == [], f"clone and checkout must run no hook, but these ran: {ran}"
-    assert not checkout.exists(), "the checkout must be removed after success"
     assert not order_dir.exists(), "an empty <order_id> parent must be removed"
 
     # A directory that is not this run's keeps the parent from being empty.
     other = order_dir / "other-token"
     other.mkdir(parents=True)
     _run_commands(verifier, repo, head, [_py("pass")])
-    assert not checkout.exists(), "the run's own checkout must be removed"
+    assert [path.name for path in order_dir.iterdir()] == ["other-token"], (
+        "the run's own files must be removed"
+    )
     assert other.is_dir(), "only an empty <order_id> parent may be removed"
     other.rmdir()
     order_dir.rmdir()
 
     release = tmp_path / "release"
+    used = tmp_path / "used-checkout"
+    record_cwd = "import os, sys\nopen(sys.argv[2], 'w').write(os.getcwd())\n"
     try:
         timed = _run_commands(
-            verifier, repo, head, [_py(_WAIT_FOR, release)], command_seconds=0.5
+            verifier, repo, head, [_py(record_cwd + _WAIT_FOR, release, used)], command_seconds=2
         )
     finally:
         release.touch()
     assert [result.state for result in timed] == ["timed_out"], (
         "a command past command_seconds must be reported timed_out"
     )
-    assert not checkout.exists(), "the checkout must be removed after a timeout"
+    assert not os.path.exists(used.read_text()), "the checkout must be removed after a timeout"
     assert not order_dir.exists(), "the empty parent must be removed after a timeout"
 
     failing = _py("pass", "fail-to-start")
@@ -554,15 +562,16 @@ with open(sys.argv[1], "a") as handle:
     class FailingPopen(real_popen):
         def __init__(self, args, *rest, **kwargs):
             if args == failing:
-                existed.append(checkout.is_dir())
+                existed.append(Path(kwargs["cwd"]))
+                assert existed[-1].is_dir(), "setup: the command must have a checkout"
                 raise RuntimeError("injected failure")
             super().__init__(args, *rest, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", FailingPopen)
     with pytest.raises(Exception):  # noqa: B017 - the port allows any exception
         _run_commands(verifier, repo, head, [failing])
-    assert existed == [True], "setup: the failure must happen while the checkout exists"
-    assert not checkout.exists(), "the checkout must be removed after an exception"
+    assert len(existed) == 1, "setup: the failure must happen while the checkout exists"
+    assert not existed[0].exists(), "the checkout must be removed after an exception"
     assert not order_dir.exists(), "the empty parent must be removed after an exception"
 
 
