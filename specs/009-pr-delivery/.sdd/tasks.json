@@ -1654,6 +1654,44 @@
       "expected_files": [
         "tests/integration/test_confinement_takeover.py"
       ]
+    },
+    "T219": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/integration/test_leftover_commit_hardening.py"
+      ]
+    },
+    "T220": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/runners/claude_local_control.py",
+        "src/software_factory/runners/claude_local.py"
+      ]
+    },
+    "T221": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/journeys/test_git_filter_refusal.py"
+      ]
+    },
+    "T222": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "src/software_factory/verifiers/local_git.py"
+      ]
+    },
+    "T224": {
+      "added_by": "add-task",
+      "depends_on_packages": [],
+      "expected_files": [
+        "tests/unit/test_fake_verifier.py",
+        "tests/unit/test_seal.py",
+        "tests/integration/test_claude_local_text.py"
+      ]
     }
   }
 }
